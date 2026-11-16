@@ -707,7 +707,10 @@ carry `model_selections` use it (`image_enhancer` takes its model from `VISION_M
 ```
 
 > [!NOTE]
-> Thinking support is a property of the model, recorded in the registry's `thinking` field as `null`, `"extended"`, or `"adaptive"`. Claude Opus 5 also carries `thinking_default_on`: its adaptive thinking is on unless a request disables it, so the runtime treats every Opus 5 call as a thinking call and pins temperature to 1. The four OpenAI models document no reasoning parameter and take `thinking: null`.
+> **Prices are a snapshot.** The registry's `price_in` and `price_out` are USD per 1M tokens for the US geo cross-Region profile, taken from the AWS Price List API on the date in the registry's `pricing.as_of` field (currently 2026-11-15). AWS can change them at any time, so confirm current rates on the [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/) before relying on a cost estimate, and update `pricing.as_of` whenever you re-check. `./deploy.sh models` and the wizard's Model guide both show the date and this link.
+
+> [!NOTE]
+> Thinking support is a property of the model, recorded in the registry's `thinking` field as `null`, `"extended"`, or `"adaptive"`. Every Claude 5 and later model also carries `thinking_default_on`: AWS runs adaptive thinking unless a request disables it (and Opus 5.5, Sonnet 5.5 and the Fable models cannot disable it), so the runtime treats every call to them as a thinking call and pins temperature to 1. Opus 4.7 and earlier do not think unless asked. The four OpenAI models document no reasoning parameter and take `thinking: null`.
 >
 > When thinking is active, the content is saved to S3 alongside results: `{session_id}/{specialist_name}/{image}_thinking_{timestamp}.txt`. Nova 2 returns `[REDACTED]` reasoning content — expected, and still billed.
 
@@ -740,7 +743,7 @@ Profiles are named `badgers-{model}-{deployment_id}` — for example `badgers-cl
 
 Every **Converse** model BADGERS ships **except Qwen3 VL 235B** is invoked through a **US geo cross-Region inference profile** (`us.anthropic.…`, `us.amazon.…`, `us.openai.…`, `us.moonshotai.…`, `us.mistral.…`). Geo cross-Region inference means Bedrock picks a destination Region *within the US geography* to process each request. Your deployment Region is the **source** Region; it is not necessarily where the tokens are processed.
 
-For the models whose cards publish a destination table (Sonnet 4.6, Opus 4.6, Nova 2 Lite, Pixtral Large), a source Region of `us-west-2` routes to `us-east-1`, `us-east-2`, or `us-west-2`. The rest document a `us.*` profile without publishing a destination list.
+For the models whose cards publish a destination table (the Claude models, Nova 2 Lite, Pixtral Large), a source Region of `us-west-2` routes to `us-east-1`, `us-east-2`, or `us-west-2`. The rest document a `us.*` profile without publishing a destination list.
 
 **Gemma 4 31B is one exception.** It is served only on the OpenAI-compatible `bedrock-mantle` endpoint (`https://bedrock-mantle.{region}.api.aws/openai/v1`), not Converse, and has no inference profile. The foundation layer signs an OpenAI Chat Completions request with SigV4 (service `bedrock-mantle`) and cost is attributed to the Bedrock **default project** rather than a `us.*` profile. Its regional behavior follows the mantle endpoint, not a `us.*` cross-Region profile.
 

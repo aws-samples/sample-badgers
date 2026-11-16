@@ -185,6 +185,9 @@ def get_transport(model_id: str) -> str:
     return "converse"
 
 
+_DEFAULT_ON_THINKING = re.compile(r"claude-(?:opus|sonnet|haiku|fable|mythos)-(?:[5-9]|[1-9]\d)(?!\d)")
+
+
 def thinking_default_on(model_id: str) -> bool:
     """Whether the model reasons unless the request explicitly turns it off.
 
@@ -196,11 +199,13 @@ def thinking_default_on(model_id: str) -> bool:
     a thinking request. Without this, a wizard-created specialist on such a model inherits
     the specialist default temperature of 0.1 and every call is rejected.
 
-    Claude Opus 5 is the one such model in the current set -- its model card reads
-    "adaptive thinking is on by default; can be disabled". Add here whenever the registry
-    flag is set on a new entry.
+    Every Claude 5 and later model is default-on: Bedrock's adaptive-thinking page says
+    "Adaptive thinking is on by default on Claude 5 and later models", while Opus 4.8 and
+    earlier (including Opus 4.7 and Sonnet 4.6) run without thinking unless asked. So this
+    matches the family and a major version of 5 or higher, and a new Claude 5.x entry needs
+    no edit here. tests/test_model_registry_parity.py fails if it disagrees with the registry.
     """
-    return "claude-opus-5" in model_id.lower()
+    return bool(_DEFAULT_ON_THINKING.search(model_id.lower()))
 
 
 class BedrockClient:

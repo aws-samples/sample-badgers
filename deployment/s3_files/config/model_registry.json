@@ -1,5 +1,15 @@
 {
   "schema_version": 1,
+  "pricing": {
+    "currency": "USD",
+    "unit": "per 1M tokens",
+    "as_of": "2026-11-15",
+    "basis": "On-demand standard rate for the US geo cross-Region profile (the in-Region rate for models with no cross-Region profile), from the AWS Price List API for us-west-2.",
+    "url": "https://aws.amazon.com/bedrock/pricing/",
+    "not_verified": [
+      "google.gemma-4-31b"
+    ]
+  },
   "models": {
     "us.anthropic.claude-opus-4-6-v1": {
       "display_name": "Claude Opus 4.6",
@@ -9,7 +19,7 @@
       "price_out": 27.5,
       "thinking": "adaptive",
       "prompt_caching": true,
-      "status": "active"
+      "status": "retiring"
     },
     "us.anthropic.claude-sonnet-4-6": {
       "display_name": "Claude Sonnet 4.6",
@@ -17,6 +27,16 @@
       "transport": "converse",
       "price_in": 3.3,
       "price_out": 16.5,
+      "thinking": "adaptive",
+      "prompt_caching": true,
+      "status": "active"
+    },
+    "us.anthropic.claude-opus-4-7": {
+      "display_name": "Claude Opus 4.7",
+      "provider": "anthropic",
+      "transport": "converse",
+      "price_in": 5.5,
+      "price_out": 27.5,
       "thinking": "adaptive",
       "prompt_caching": true,
       "status": "active"
@@ -32,12 +52,92 @@
       "prompt_caching": true,
       "status": "active"
     },
+    "us.anthropic.claude-opus-5-5": {
+      "display_name": "Claude Opus 5.5",
+      "provider": "anthropic",
+      "transport": "converse",
+      "price_in": 4.4,
+      "price_out": 22.0,
+      "thinking": "adaptive",
+      "thinking_default_on": true,
+      "prompt_caching": true,
+      "status": "active"
+    },
+    "us.anthropic.claude-sonnet-5": {
+      "display_name": "Claude Sonnet 5",
+      "provider": "anthropic",
+      "transport": "converse",
+      "price_in": 2.2,
+      "price_out": 11.0,
+      "thinking": "adaptive",
+      "thinking_default_on": true,
+      "prompt_caching": true,
+      "status": "active"
+    },
+    "us.anthropic.claude-sonnet-5-5": {
+      "display_name": "Claude Sonnet 5.5",
+      "provider": "anthropic",
+      "transport": "converse",
+      "price_in": 2.2,
+      "price_out": 11.0,
+      "thinking": "adaptive",
+      "thinking_default_on": true,
+      "prompt_caching": true,
+      "status": "active"
+    },
+    "us.anthropic.claude-haiku-5-5": {
+      "display_name": "Claude Haiku 5.5",
+      "provider": "anthropic",
+      "transport": "converse",
+      "price_in": 0.11,
+      "price_out": 0.55,
+      "price_in_long": 0.55,
+      "price_out_long": 2.75,
+      "long_context_threshold": 100000,
+      "thinking": "adaptive",
+      "thinking_default_on": true,
+      "prompt_caching": true,
+      "status": "active"
+    },
+    "us.anthropic.claude-fable-5": {
+      "display_name": "Claude Fable 5",
+      "provider": "anthropic",
+      "transport": "converse",
+      "price_in": 11.0,
+      "price_out": 55.0,
+      "thinking": "adaptive",
+      "thinking_default_on": true,
+      "prompt_caching": true,
+      "status": "active"
+    },
+    "us.anthropic.claude-fable-5-1": {
+      "display_name": "Claude Fable 5.1",
+      "provider": "anthropic",
+      "transport": "converse",
+      "price_in": 11.0,
+      "price_out": 55.0,
+      "thinking": "adaptive",
+      "thinking_default_on": true,
+      "prompt_caching": true,
+      "status": "active"
+    },
+    "us.anthropic.claude-fable-5-2": {
+      "display_name": "Claude Fable 5.2",
+      "provider": "anthropic",
+      "transport": "converse",
+      "price_in": 8.8,
+      "price_out": 44.0,
+      "thinking": "adaptive",
+      "thinking_default_on": true,
+      "prompt_caching": true,
+      "status": "active"
+    },
     "us.amazon.nova-2-lite-v1:0": {
       "display_name": "Amazon Nova 2 Lite",
       "provider": "amazon",
       "transport": "converse",
-      "price_in": 0.3,
-      "price_out": 2.5,
+      "price_in": 0.33,
+      "price_out": 2.75,
       "thinking": "extended",
       "prompt_caching": true,
       "status": "active"

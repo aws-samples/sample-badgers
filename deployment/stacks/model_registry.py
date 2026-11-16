@@ -16,6 +16,7 @@ a Lambda under load.
 
 from __future__ import annotations
 
+import datetime
 import json
 from pathlib import Path
 from typing import Any
@@ -275,6 +276,39 @@ def _validate(models: dict[str, Any], source: Path) -> None:
             )
 
 
+def _validate_pricing(notice: Any, models: dict[str, Any], source: Path) -> None:
+    """Reject a malformed pricing notice. The notice itself is optional."""
+    if notice is None:
+        return
+    where = f"{source}: 'pricing'"
+    if not isinstance(notice, dict):
+        raise RegistryError(f"{where} must be an object")
+    for field in ("currency", "unit", "as_of", "basis", "url"):
+        if not isinstance(notice.get(field), str) or not notice[field].strip():
+            raise RegistryError(f"{where}: '{field}' must be a non-empty string")
+    try:
+        datetime.date.fromisoformat(notice["as_of"])
+    except ValueError as exc:
+        raise RegistryError(f"{where}: 'as_of' must be an ISO date (YYYY-MM-DD)") from exc
+    if not notice["url"].startswith("https://"):
+        raise RegistryError(f"{where}: 'url' must be an https link to official documentation")
+    unknown = [m for m in notice.get("not_verified", []) if m not in models]
+    if unknown:
+        raise RegistryError(f"{where}: 'not_verified' names models not in the registry: {unknown}")
+
+
+def pricing_notice(path: Path | str | None = None) -> dict[str, Any] | None:
+    """The registry's pricing provenance: when the prices were checked, and where to re-check.
+
+    Prices are a snapshot and AWS changes them, so every place that shows a price should
+    also show this notice.
+    """
+    source = Path(path) if path else _DEFAULT_PATH
+    load_registry(source)  # validates the file, including the notice
+    notice = json.loads(source.read_text(encoding="utf-8")).get("pricing")
+    return dict(notice) if isinstance(notice, dict) else None
+
+
 def load_registry(path: Path | str | None = None) -> dict[str, dict[str, Any]]:
     """Load and validate the registry, returning ``{model_id: spec}``.
 
@@ -302,6 +336,7 @@ def load_registry(path: Path | str | None = None) -> dict[str, dict[str, Any]]:
         raise RegistryError(f"{source}: 'models' must be an object")
 
     _validate(models, source)
+    _validate_pricing(raw.get("pricing"), models, source)
     return models
 
 

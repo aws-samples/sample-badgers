@@ -4,6 +4,23 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **Moved Opus 4.6 to Opus 4.7 and added the Claude 5 models.** Added Claude Opus 4.7,
+  Opus 5.5, Sonnet 5, Sonnet 5.5, Haiku 5.5, and Fable 5, 5.1 and 5.2 to the model
+  registry (prices from the AWS Price List API, geo profile). Opus 4.6 is now `retiring`:
+  still provisioned and granted so older manifests keep working, but not offered. The
+  correlation and war-map specialists, the agent runtime default and the UI pricing
+  defaults now use Opus 4.7. **Sonnet 4.6 is unchanged**: no Sonnet 4.7 exists, and no
+  specialist has been reassigned to a Claude 5 model yet.
+  Behaviour to know before assigning one: AWS runs adaptive thinking by default on every
+  Claude 5 and later model, so the runtime treats each call as a thinking call and pins
+  temperature to 1 (`thinking_default_on`, now matched by family and version instead of
+  by name). Opus 5.5, Sonnet 5.5 and the Fable models cannot turn thinking off, and none
+  of the Claude 5 models accepts fixed-budget `budget_tokens`. Haiku 5.5 bills prompts
+  over 100,000 tokens at a higher long-context rate. Deploying adds an application
+  inference profile and IAM grants per new model, and the model preflights now check all
+  eight, so an account that blocks any one of them fails preflight until it is allowed
+  or the entry is set to `disabled`. Check an account first with `./deploy.sh models
+  discover`.
 - **Bound AgentCore Runtime networking to the VPC.** Full and Headless now
   place the runtime in private VPC subnets behind a dedicated runtime security
   group, with AgentCore interface endpoints. The optional Full UI remains

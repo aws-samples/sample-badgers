@@ -1,7 +1,7 @@
 """Correlation Specialist Lambda - Correlates multiple specialist outputs into correlation_specialist XML.
 
 This specialist takes S3 URIs of specialist XML outputs and correlates them into
-a correlation_specialist XML structure using Opus 4.6 with adaptive thinking.
+a correlation_specialist XML structure using Opus 4.7 with adaptive thinking.
 """
 
 import json
