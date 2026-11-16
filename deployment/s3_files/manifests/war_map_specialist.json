@@ -43,8 +43,10 @@
             "war_map_help.xml",
             "war_map_verification_process.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 0,
+        "examples": {
+            "max": 2,
+            "images": []
+        },
         "analysis_text": "war and battle map content",
         "expected_output_tokens": 6000,
         "model_selections": {

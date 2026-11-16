@@ -141,10 +141,12 @@ class SpecialistFoundation:
             system_prompt = self._load_system_prompt(image_dimensions, audit_mode)
 
             # Step 4: Load example images
-            example_images = self._load_example_images()
+            conversation_script, example_images = self._load_examples()
 
             # Step 5: Build message chain
-            messages = self._build_message_chain(target_image_b64, example_images)
+            messages = self._build_message_chain(
+                target_image_b64, example_images, conversation_script
+            )
 
             # Step 5.5: Dynamic token estimation (if enabled via env var)
             max_tokens_override = None
@@ -227,8 +229,7 @@ class SpecialistFoundation:
             "name": self.config.get("name", "unknown"),
             "description": self.config.get("description", ""),
             "model_id": self.config.get("model_id", "unknown"),
-            "max_examples": self.config.get("max_examples", 0),
-            "examples_path": self.config.get("examples_path", ""),
+            "examples": self.config.get("examples"),
             "prompt_files": self.config.get("prompt_files", []),
         }
 
@@ -259,11 +260,6 @@ class SpecialistFoundation:
             wrapper_path = Path(self.config["wrapper_path"])
             if not wrapper_path.exists():
                 raise AnalysisError(f"Wrapper file not found: {wrapper_path}")
-
-            # Validate examples directory exists (optional)
-            examples_path = Path(self.config["examples_path"])
-            if not examples_path.exists():
-                self.logger.warning("Examples directory not found: %s", examples_path)
 
             return True
 
@@ -326,7 +322,6 @@ class SpecialistFoundation:
                     for path_key in [
                         "prompt_base_path",
                         "prompt_specialist_prompt_base_path",
-                        "examples_path",
                         "wrapper_path",
                     ]:
                         if path_key in specialist_config:
@@ -471,21 +466,25 @@ class SpecialistFoundation:
         except Exception as e:
             raise AnalysisError(f"Failed to load system prompt: {e}") from e
 
-    def _load_example_images(self) -> List[str]:
-        """Load example images for few-shot learning."""
+    def _load_examples(self) -> tuple:
+        """Load the few-shot examples the manifest selects: ``(script, [base64 images])``.
+
+        A listed example that cannot be loaded fails the analysis: the manifest names exactly
+        what to use, so it is never silently dropped.
+        """
         try:
-            self.logger.debug("Loading example images")
-            return self.message_builder.load_example_images(
-                self.config["examples_path"],
-                self.config["max_examples"],
-                self.image_processor,
-            )
+            self.logger.debug("Loading few-shot examples")
+            assets = self.prompt_loader.load_examples(self.config)
+            images = [self.image_processor.image_to_base64(raw) for raw in assets.images]
+            return assets.script, images
         except Exception as e:
-            self.logger.warning("Failed to load example images: %s", e)
-            return []  # Continue without examples
+            raise AnalysisError(f"Failed to load few-shot examples: {e}") from e
 
     def _build_message_chain(
-        self, target_image: str, examples: List[str]
+        self,
+        target_image: str,
+        examples: List[str],
+        conversation_script: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Build the message chain for Bedrock invocation."""
         try:
@@ -494,7 +493,7 @@ class SpecialistFoundation:
                 target_image,
                 examples,
                 self.config["analysis_text"],
-                self.config["max_examples"],
+                conversation_script,
             )
         except Exception as e:
             raise AnalysisError(f"Failed to build message chain: {e}") from e

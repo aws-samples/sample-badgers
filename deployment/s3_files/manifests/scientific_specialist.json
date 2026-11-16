@@ -41,8 +41,15 @@
             "latex_formulas/latex_help.xml",
             "latex_formulas/latex_two_step_verfication_process.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 3,
+        "examples": {
+            "max": 2,
+            "conversation": "latex_conversation_example.xml",
+            "images": [
+                "latex_formulas/few-shot-images/example-latex-formula-1.png",
+                "latex_formulas/few-shot-images/example-latex-formula-2.png",
+                "latex_formulas/few-shot-images/example-latex-formula-3.png"
+            ]
+        },
         "analysis_text": "scientific formulas and expressions",
         "expected_output_tokens": 3000,
         "model_selections": {

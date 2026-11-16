@@ -282,7 +282,7 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
         return data?.output?.message?.content?.[0]?.text ?? '';
     }
 
-    function buildManifest({ specialistName, description, details, primaryModel, fallback1, fallback2, enhancement, exampleCount = 0 }) {
+    function buildManifest({ specialistName, description, details, primaryModel, fallback1, fallback2, enhancement, exampleFiles = [] }) {
         const short = shortNameOf(specialistName);
         const manifest = {
             tool: {
@@ -313,8 +313,13 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
                 description,
                 prompt_specialist_prompt_base_path: 'prompts',
                 prompt_files: PROMPT_TYPES.map(t => `${short}_${t}.xml`),
-                examples_path: 'prompts',
-                max_examples: exampleCount,
+                // At most 2 examples are used per call (each adds input tokens to every call); the
+                // conversation script frames them so the model does not analyze an example.
+                examples: {
+                    max: Math.min(exampleFiles.length, 2),
+                    ...(exampleFiles.length ? { conversation: `${short}_conversation_example.xml` } : {}),
+                    images: exampleFiles.map(file => `few-shot-images/${file}`),
+                },
                 analysis_text: (details || description || short).toString().trim().slice(0, 120),
                 expected_output_tokens: 2500,
                 model_selections: {
@@ -470,7 +475,8 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
             const form = req.body || {};
             const specialistName = sanitizeName(form.displayName);
             if (!specialistName) return res.json({ error: 'Specialist name is required' });
-            const exampleCount = Number(form.exampleCount) || 0;
+            const exampleCount = Math.min(Number(form.exampleCount) || 0, 6);
+            const exampleFiles = Array.from({ length: exampleCount }, (_, i) => `example_${i + 1}.png`);
             await assertModelsAvailable([form.primaryModel, form.fallback1, form.fallback2]);
             res.json({
                 specialist_name: specialistName,
@@ -481,7 +487,7 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
                     enabled: true,
                     wizard_managed: true,
                 },
-                manifest: buildManifest({ ...form, specialistName, exampleCount }),
+                manifest: buildManifest({ ...form, specialistName, exampleFiles }),
                 schema: buildSchema({ ...form, specialistName }),
                 files_to_write: [
                     'custom_specialists/specialist_registry.json',
@@ -518,7 +524,13 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
             }
 
             await assertModelsAvailable([form.primaryModel, form.fallback1, form.fallback2]);
-            const manifest = buildManifest({ ...form, specialistName, exampleCount: examples.length });
+            // Name each uploaded example up front: the manifest lists the files that are written.
+            const exampleFiles = examples.map((item, i) => {
+                let ext = extname(String((item || {}).name || '')).toLowerCase();
+                if (!/^\.[a-z0-9]+$/.test(ext)) ext = '.png';
+                return `example_${i + 1}${ext}`;
+            });
+            const manifest = buildManifest({ ...form, specialistName, exampleFiles });
             const manifestPath = safePath('manifests', `${specialistName}.json`);
             await writeFile(manifestPath, JSON.stringify(manifest, null, 4), 'utf-8');
             out.push(`✓ manifest  custom_specialists/manifests/${specialistName}.json`);
@@ -541,13 +553,14 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
                 for (let i = 0; i < examples.length; i++) {
                     const item = examples[i] || {};
                     const b64 = String(item.data || '').split(',').pop();
-                    if (!b64) continue;
-                    let ext = extname(String(item.name || '')).toLowerCase();
-                    if (!/^\.[a-z0-9]+$/.test(ext)) ext = '.png';
-                    await writeFile(safePath('prompts', specialistName, 'few-shot-images', `example_${i + 1}${ext}`), Buffer.from(b64, 'base64'));
+                    if (!b64) throw new Error(`Example image ${i + 1} has no data`);
+                    await writeFile(safePath('prompts', specialistName, 'few-shot-images', exampleFiles[i]), Buffer.from(b64, 'base64'));
                     written++;
                 }
-                out.push(`✓ examples  ${written} image(s)`);
+                // The script that frames the examples; the manifest names it.
+                const script = await readFile(resolve(BUILTIN_PROMPTS_DIR, 'shared', 'few_shot_conversation.xml'), 'utf-8');
+                await writeFile(safePath('prompts', specialistName, `${short}_conversation_example.xml`), script, 'utf-8');
+                out.push(`✓ examples  ${written} image(s) and their conversation script`);
             }
 
             // Registry is shared across every custom specialist: read, replace

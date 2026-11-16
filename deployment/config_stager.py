@@ -28,10 +28,12 @@ from foundation.prompt_keys import (
     CORE_PROMPT_FILES,
     PromptReferenceError,
     default_key,
+    manifest_examples,
     manifest_prompt_defaults,
     manifest_prompt_entries,
     prompt_key,
 )
+from foundation.message_chain_builder import MessageChainError, parse_conversation_script
 from foundation.model_selection import (
     dynamic_tokens_config,
     max_tokens_from,
@@ -133,6 +135,61 @@ def validate_prompt_references(
             "Prompt references are invalid:\n  - " + "\n  - ".join(problems)
         )
     return warnings
+
+
+def validate_examples(source_root: Path, specialists: tuple[str, ...] | list[str]) -> None:
+    """Fail when a manifest's few-shot ``examples`` block cannot be used.
+
+    The block must be well formed (at most two examples per call, a conversation script whenever
+    images are listed), every listed image must exist and not be empty, and the conversation
+    script must parse into a dialogue with exactly one example block and one target block. An
+    empty ``images`` list is valid: it is how a specialist runs without examples.
+    """
+
+    problems: list[str] = []
+    for specialist in specialists:
+        manifest_path = source_root / "manifests" / f"{specialist}.json"
+        if not manifest_path.is_file():
+            continue
+        try:
+            body = json.loads(manifest_path.read_text(encoding="utf-8")).get("specialist")
+        except (OSError, json.JSONDecodeError):
+            continue  # reported by validate_prompt_references
+        if not isinstance(body, dict):
+            continue
+        try:
+            examples = manifest_examples(body)
+        except PromptReferenceError as error:
+            problems.append(f"{specialist}: {error}")
+            continue
+        if not examples:
+            continue
+        for entry in examples["images"]:
+            try:
+                path = source_root / "prompts" / prompt_key(specialist, entry)
+            except PromptReferenceError as error:
+                problems.append(str(error))
+                continue
+            if not path.is_file() or path.stat().st_size == 0:
+                problems.append(f"{specialist}: example image '{entry}' is missing or empty")
+        conversation = examples["conversation"]
+        if conversation:
+            try:
+                path = source_root / "prompts" / prompt_key(specialist, conversation)
+            except PromptReferenceError as error:
+                problems.append(str(error))
+                continue
+            if not path.is_file():
+                problems.append(f"{specialist}: conversation script '{conversation}' is missing")
+                continue
+            try:
+                parse_conversation_script(path.read_text(encoding="utf-8"))
+            except MessageChainError as error:
+                problems.append(f"{specialist}: conversation script '{conversation}': {error}")
+    if problems:
+        raise ConfigurationStagingError(
+            "Few-shot examples are invalid:" + chr(10) + "  - " + (chr(10) + "  - ").join(problems)
+        )
 
 
 def validate_manifest_settings(
@@ -335,6 +392,7 @@ def stage_profile_config(
 
     validate_prompt_references(source_root, profile.specialists)
     validate_manifest_settings(source_root, profile.specialists)
+    validate_examples(source_root, profile.specialists)
 
     # Direct specialist packs need no workflow control plane. Any profile that
     # owns agent orchestration or a deterministic workflow runner stages these

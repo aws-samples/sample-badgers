@@ -43,8 +43,14 @@
             "visual_help.xml",
             "visual_dictionary.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 2,
+        "examples": {
+            "max": 2,
+            "conversation": "shared/few_shot_conversation.xml",
+            "images": [
+                "few-shot-images/example-charts-graphs.png",
+                "few-shot-images/example-visual-diagrams-1.png"
+            ]
+        },
         "analysis_text": "general visual content",
         "expected_output_tokens": 4000,
         "model_selections": {

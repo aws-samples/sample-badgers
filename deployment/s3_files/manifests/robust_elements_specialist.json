@@ -41,8 +41,10 @@
             "robust_elements_format.xml",
             "robust_elements_help.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 0,
+        "examples": {
+            "max": 2,
+            "images": []
+        },
         "analysis_text": "document elements with coordinates",
         "expected_output_tokens": 3500,
         "model_selections": {

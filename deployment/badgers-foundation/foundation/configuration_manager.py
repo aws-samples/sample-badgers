@@ -9,6 +9,11 @@ import os
 from typing import Dict, Any, Optional
 from pathlib import Path
 
+try:
+    from .prompt_keys import PromptReferenceError, manifest_examples
+except ImportError:  # Imported as a top-level module in some layouts.
+    from foundation.prompt_keys import PromptReferenceError, manifest_examples
+
 
 class ConfigurationError(Exception):
     """Raised when configuration loading or validation fails."""
@@ -147,8 +152,6 @@ class ConfigurationManager:
             "model_id",
             "prompt_base_path",
             "prompt_files",
-            "examples_path",
-            "max_examples",
             "analysis_text",
             "wrapper_path",
         ]
@@ -165,13 +168,10 @@ class ConfigurationManager:
                 f"Specialist '{specialist_type}': 'prompt_files' must be a list"
             )
 
-        if (
-            not isinstance(specialist_config["max_examples"], int)
-            or specialist_config["max_examples"] < 0
-        ):
-            raise ConfigurationError(
-                f"Specialist '{specialist_type}': 'max_examples' must be a non-negative integer"
-            )
+        try:
+            manifest_examples(specialist_config)
+        except PromptReferenceError as error:
+            raise ConfigurationError(f"Specialist '{specialist_type}': {error}") from error
 
     def _validate_global_settings(self, global_settings: Dict[str, Any]) -> None:
         """Validate global settings configuration."""

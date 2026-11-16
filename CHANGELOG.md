@@ -4,6 +4,21 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **Few-shot examples work in a deployed Lambda.** The manifests declared `examples_path` and
+  `max_examples` (up to 6), but the loader only listed a local directory that deployed Lambdas
+  never had and S3 mode never fetched images, so no specialist ever sent an example to the model.
+  A manifest now declares an `examples` block: the example images in priority order, a `max` of at
+  most 2 used per call, and the conversation script that frames them so the model does not mistake
+  an example for the page. The images and script are read from the config bucket; a listed file
+  that cannot be loaded fails the call, and the staging check validates the block, the files and
+  the script. Eight specialists now send examples: charts, code block, decision tree, diagram,
+  general visual analysis, handwriting, scientific and table (the first two images of each; the
+  decision tree and table scripts were rewritten from numbered prose into the step format, wording
+  kept, and code block and general visual analysis use a new shared script). The other vision
+  specialists declare an empty list, which is where real example files go. Output changes for
+  those eight, and each call carries two more images. The custom specialist wizard writes the
+  same block for the images it uploads. Rebuild the foundation layer and redeploy.
+
 - **Output limits and temperature are configurable per specialist, and a model only gets the
   parameters it accepts.** `expected_output_tokens` is the typical output length behind the
   pricing calculator (page 1,000, classify 500, and so on); sending it as a limit would have cut

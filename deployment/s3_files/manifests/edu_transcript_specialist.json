@@ -42,8 +42,10 @@
             "edu_transcript_format.xml",
             "edu_transcript_help.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 0,
+        "examples": {
+            "max": 2,
+            "images": []
+        },
         "analysis_text": "educational transcripts",
         "expected_output_tokens": 5000,
         "model_selections": {
