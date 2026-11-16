@@ -47,6 +47,7 @@
         },
         "analysis_text": "MADS 2.1 metadata",
         "expected_output_tokens": 2000,
+        "requires": ["vision"],
         "model_selections": {
             "primary": "us.anthropic.claude-sonnet-4-6",
             "fallback_list": [

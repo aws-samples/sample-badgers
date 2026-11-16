@@ -57,6 +57,7 @@
         },
         "analysis_text": "handwritten text",
         "expected_output_tokens": 3000,
+        "requires": ["vision"],
         "model_selections": {
             "primary": "us.anthropic.claude-sonnet-4-6",
             "fallback_list": [

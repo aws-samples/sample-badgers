@@ -47,6 +47,7 @@
         },
         "analysis_text": "educational transcripts",
         "expected_output_tokens": 5000,
+        "requires": ["vision"],
         "model_selections": {
             "primary": "us.anthropic.claude-sonnet-4-6",
             "fallback_list": [

@@ -710,6 +710,46 @@ carry `model_selections` use it (`image_enhancer` takes its model from `VISION_M
 ```
 
 > [!NOTE]
+### Mapping specialists onto the models your account can use
+
+A manifest's `model_selections` is an ordered list of preferred models. Whether the account can
+invoke them is a fact only a real call shows, so `./deploy.sh preflight` now maps every selected
+specialist onto a verified model before anything is built:
+
+1. It uses the saved account check (`./deploy.sh models discover`) if it is under 24 hours old,
+   otherwise it runs a fresh one.
+2. For each specialist it keeps the manifest's entries that the account can invoke and that meet
+   what the specialist `requires`. `"requires": ["vision"]` means the specialist sends the page to
+   the model, so only a model that accepts images qualifies (24 specialists, including
+   `region_inspector` and `image_enhancer`; `correlation_specialist`, `pptx_gestalt_specialist`,
+   `docx_structure_specialist` and `xlsx_processor` do not need it).
+3. The first kept entry becomes the primary, the rest the fallbacks, each with its own thinking
+   settings. When the primary changed, the report says why and how to choose differently.
+4. A model whose access could not be verified (throttled, or the Mantle endpoint), or whose image
+   support the Bedrock catalog does not state, is used only after you confirm it:
+   `./deploy.sh models map confirm --unverified MODEL` or `--unknown-vision MODEL`. A confirmation
+   never overrides a real denial.
+5. The result is saved in the deployment state as `desired_model_mapping` and baked into the
+   **staged** copy of each manifest when the release is built, so the specialists run on exactly
+   the models that were verified. The manifests in the repository are not edited. The image
+   enhancer's and the XLSX processor's inference profile come from the same mapping.
+
+A specialist with no usable model is *unresolved* and the deployment stops: every specialist must
+run on a model, and a specialist that reads pages cannot run without one that accepts images.
+Remap it, or remove it from the deployment:
+
+```bash
+./deploy.sh models map set SPECIALIST MODEL_ID[,FALLBACK_ID...] --state FILE --profile PRODUCT
+./deploy.sh models map set SPECIALIST --clear   --state FILE --profile PRODUCT   # back to the manifest's list
+./deploy.sh models map show --state FILE
+```
+
+A remap may use any active registry model the account can use, and is checked like the rest. The
+choice is remembered and applied again each time the mapping is resolved. The mapping does not
+yet scope what is provisioned: every active registry model still gets an inference profile and an
+IAM grant, so the existing access and invocation checks still fail the preflight for a blocked
+model that no specialist uses.
+
 > **Prices are a snapshot.** The registry's `price_in` and `price_out` are USD per 1M tokens for the US geo cross-Region profile, taken from the AWS Price List API on the date in the registry's `pricing.as_of` field (currently 2026-11-15). AWS can change them at any time, so confirm current rates on the [Amazon Bedrock pricing page](https://aws.amazon.com/bedrock/pricing/) before relying on a cost estimate, and update `pricing.as_of` whenever you re-check. `./deploy.sh models` and the wizard's Model guide both show the date and this link.
 
 > [!NOTE]

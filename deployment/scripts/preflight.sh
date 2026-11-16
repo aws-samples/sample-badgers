@@ -184,6 +184,7 @@ run_preflight() {
     _preflight_run service-quotas "Applicable service quota headroom" preflight_service_quotas
     _preflight_run model-access "Configured model availability" preflight_model_access
     _preflight_run model-invocation "Configured model invocation" preflight_model_invocation
+    _preflight_run model-mapping "Model for every selected specialist" preflight_model_mapping
     if [ "${BADGERS_SKIP_XRAY:-}" = "1" ]; then
       _preflight_skip xray-decision "X-Ray tracing capacity"
     else

@@ -52,6 +52,7 @@
         },
         "analysis_text": "code block content",
         "expected_output_tokens": 3000,
+        "requires": ["vision"],
         "model_selections": {
             "primary": "us.anthropic.claude-sonnet-4-6",
             "fallback_list": [

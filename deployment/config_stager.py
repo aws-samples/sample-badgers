@@ -38,6 +38,7 @@ from foundation.message_chain_builder import MessageChainError, parse_conversati
 from foundation.model_selection import (
     dynamic_tokens_config,
     max_tokens_from,
+    requirements_from,
     temperature_from,
 )
 from foundation.workflow_planner import validate_release_configuration
@@ -271,6 +272,7 @@ def validate_manifest_settings(
             lambda: max_tokens_from(body),
             lambda: temperature_from(body, 0.1),
             lambda: dynamic_tokens_config(body),
+            lambda: requirements_from(body),
         ):
             try:
                 check()
@@ -396,12 +398,61 @@ def _stage_workflow_configuration(
         ) from error
 
 
+def _apply_model_mapping(
+    profile: ResolvedProfile, destination: Path, mapping: object
+) -> None:
+    """Write each specialist's resolved ``model_selections`` into its staged manifest.
+
+    Only the staged copy changes; the source manifests keep the preferred models. A mapping with
+    an unresolved specialist, one made for another product, or one that does not cover a staged
+    specialist that declares a model is refused: the release must carry exactly the models that
+    were verified.
+    """
+
+    if not isinstance(mapping, dict) or not isinstance(mapping.get("specialists"), dict):
+        raise ConfigurationStagingError("The saved model mapping is invalid; run ./deploy.sh models map.")
+    unresolved = mapping.get("unresolved") or {}
+    if unresolved:
+        raise ConfigurationStagingError(
+            "These specialists have no usable model, so the release cannot be built: "
+            + ", ".join(sorted(unresolved))
+            + ". Run ./deploy.sh models map to remap them, or remove them from the deployment."
+        )
+    if mapping.get("profile") and mapping["profile"] != profile.name:
+        raise ConfigurationStagingError(
+            f"The saved model mapping was made for the {mapping['profile']} product, "
+            f"not {profile.name}. Run ./deploy.sh models map again."
+        )
+    staged: dict[str, tuple[Path, dict]] = {}
+    for specialist in profile.specialists:
+        path = destination / "manifests" / f"{specialist}.json"
+        if not path.is_file():
+            continue
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        body = manifest.get("specialist") if isinstance(manifest, dict) else None
+        if isinstance(body, dict) and body.get("model_selections"):
+            staged[specialist] = (path, manifest)
+    missing = sorted(set(staged) - set(mapping["specialists"]))
+    if missing:
+        raise ConfigurationStagingError(
+            "The saved model mapping does not cover: " + ", ".join(missing)
+            + ". The selection changed since it was made; run ./deploy.sh models map again."
+        )
+    for specialist, (path, manifest) in staged.items():
+        selections = mapping["specialists"][specialist].get("model_selections")
+        if not isinstance(selections, dict) or not selections.get("primary"):
+            raise ConfigurationStagingError(f"The saved model mapping for {specialist} is invalid.")
+        manifest["specialist"]["model_selections"] = selections
+        path.write_text(json.dumps(manifest, indent=4, ensure_ascii=False) + chr(10), encoding="utf-8")
+
+
 def stage_profile_config(
     profile: ResolvedProfile,
     destination: Path,
     *,
     source_root: Path = _DEFAULT_SOURCE,
     routing_configuration: dict[str, object] | None = None,
+    model_mapping: dict[str, object] | None = None,
 ) -> tuple[str, ...]:
     """Create a minimal, complete runtime configuration directory.
 
@@ -448,6 +499,9 @@ def stage_profile_config(
     validate_prompt_references(source_root, profile.specialists)
     validate_manifest_settings(source_root, profile.specialists)
     validate_examples(source_root, profile.specialists)
+
+    if model_mapping is not None:
+        _apply_model_mapping(profile, destination, model_mapping)
 
     # What was copied is what will be uploaded, so check it, not only the source: a reference
     # that resolves in the repository but was left out of the copy (markdown, for one) would

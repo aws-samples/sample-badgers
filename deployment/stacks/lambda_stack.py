@@ -66,9 +66,12 @@ class LambdaSpecialistStack(Stack):
         enabled_specialists: Optional[set[str]] = None,
         resource_name_prefix: str = "badgers",
         config_prefix: str = "",
+        resolved_models: Optional[dict[str, str]] = None,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
+
+        self.resolved_models = dict(resolved_models or {})
 
         self.deployment_tags = deployment_tags
         self.execution_role = execution_role
@@ -171,6 +174,16 @@ class LambdaSpecialistStack(Stack):
         # agentic enhancer Lambda (image_enhancer) which bundles its own deps.
         # The build_enhancement_layer.sh script is retained on disk but not deployed.
         self.enhancement_layer = None
+
+    def _primary_model(self, specialist_name: str) -> str:
+        """The model a specialist runs on: the verified mapping's choice, else its manifest's."""
+        if specialist_name in self.resolved_models:
+            return self.resolved_models[specialist_name]
+        manifest = json.loads(
+            Path(f"./s3_files/manifests/{specialist_name}.json").read_text(encoding="utf-8")
+        )
+        primary = manifest["specialist"]["model_selections"]["primary"]
+        return primary if isinstance(primary, str) else primary["model_id"]
 
     @staticmethod
     def _assert_layer_not_stale(layer_path: Path) -> None:
@@ -415,16 +428,17 @@ class LambdaSpecialistStack(Stack):
                 self.inference_profiles_stack.model_profiles_param_name
             )
 
-        # The image enhancer is the documented exception: it is a container, not
-        # manifest-aware, and drives Strands' BedrockModel directly, so it takes its model as
-        # a single env var rather than reading the map.
+        # The image enhancer drives Strands' BedrockModel directly, so it takes the inference
+        # profile ARN of its model as a single env var rather than reading the map. The model
+        # is the one the manifest names, or the one the verified model mapping chose for this
+        # deployment: the same source the staged manifest was built from, so the two agree.
         if self.inference_profiles_stack and func_name == "image_enhancer":
             environment["VISION_MODEL"] = self.inference_profiles_stack.profile_arn(
-                "us.anthropic.claude-sonnet-4-6"
+                self._primary_model(func_name)
             )
         if self.inference_profiles_stack and func_name == "xlsx_processor":
             environment["XLSX_VISION_MODEL"] = self.inference_profiles_stack.profile_arn(
-                "us.anthropic.claude-sonnet-4-6"
+                self._primary_model(func_name)
             )
 
         # DOCX rendering needs a writable LibreOffice profile and temporary PDF

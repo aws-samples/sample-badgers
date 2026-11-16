@@ -218,6 +218,28 @@ def dynamic_tokens_config(config: Dict[str, Any]) -> Dict[str, Any]:
     return {"weights": dict(weights), "thresholds": [dict(t) for t in thresholds]}
 
 
+#: What a specialist can require of the model it runs on. ``vision`` means the model must
+#: accept image input; a specialist that sends the page to the model needs it.
+VALID_REQUIREMENTS = frozenset({"vision"})
+
+
+def requirements_from(config: Dict[str, Any]) -> List[str]:
+    """Read the manifest's optional ``requires`` list (for example ``["vision"]``).
+
+    The model mapping only offers a specialist models that meet every requirement it names.
+    An unknown requirement raises, so a typo cannot silently lift a restriction.
+    """
+    value = config.get("requires", [])
+    if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+        raise ValueError("requires must be a list of requirement names")
+    unknown = sorted(set(value) - VALID_REQUIREMENTS)
+    if unknown:
+        raise ValueError(
+            f"unknown requirement(s) {unknown}; valid requirements are {sorted(VALID_REQUIREMENTS)}"
+        )
+    return list(dict.fromkeys(value))
+
+
 def temperature_from(config: Dict[str, Any], default: float) -> float:
     """Read the manifest's optional ``temperature`` (0 to 1), or ``default``.
 

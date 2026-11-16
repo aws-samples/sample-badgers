@@ -104,6 +104,7 @@
         "description": "Targeted re-reading of flagged page regions at full model input resolution",
         "enhancement_eligible": false,
         "is_gateway_tool": true,
+        "requires": ["vision"],
         "model_selections": {
             "primary": "us.anthropic.claude-sonnet-4-6",
             "fallback_list": [
