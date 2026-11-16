@@ -34,7 +34,7 @@
         "enhancement_eligible": false,
         "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
-            "../shared/gestalt_perception_foundation.xml",
+            "shared/gestalt_perception_foundation.xml",
             "diagrams_gestalt.xml",
             "diagrams_job_role.xml",
             "diagrams_context.xml",

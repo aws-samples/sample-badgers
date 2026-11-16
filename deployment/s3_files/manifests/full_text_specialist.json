@@ -42,8 +42,8 @@
         "max_retries": 3,
         "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
-            "../shared/gestalt_perception_foundation.xml",
-            "../shared/uncertainty_flags.xml",
+            "shared/gestalt_perception_foundation.xml",
+            "shared/uncertainty_flags.xml",
             "full_text_gestalt.xml",
             "full_text_job_role.xml",
             "full_text_context.xml",

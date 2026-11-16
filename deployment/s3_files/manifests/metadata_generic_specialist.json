@@ -33,7 +33,7 @@
         "description": "Analyzes document images to extract generic metadata information",
         "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
-            "../shared/gestalt_perception_foundation.xml",
+            "shared/gestalt_perception_foundation.xml",
             "metadata_generic_gestalt.xml",
             "metadata_job_role.xml",
             "metadata_context.xml",

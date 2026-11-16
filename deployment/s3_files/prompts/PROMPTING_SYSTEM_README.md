@@ -15,6 +15,14 @@ This document explains the design principles, structure, and rationale behind th
 4. Create a new configuration release with deployment Step 3, then redeploy
    each affected consumer so it pins the new release.
 
+A manifest's `prompt_files` entries take one of two forms. `name.xml` is relative to the
+specialist's own folder (`prompts/<specialist>/name.xml`). `shared/name.xml` is rooted at the
+shared folder (`prompts/shared/name.xml`). Entries containing `..`, `.`, empty segments, a
+backslash or a leading slash are rejected, because S3 keys are not paths and such a key would
+never match a staged object. Every listed file must exist and be non-empty: the staging step
+fails on a missing, empty or malformed reference, and a specialist fails at runtime rather than
+running on a partial prompt.
+
 Prompts are deployment configuration, not an editable runtime input. The
 [deployment reference](../../DEPLOYMENT_README.md#-redeploying) explains the
 release and redeployment sequence; [Lambda specialists](../../lambdas/LAMBDA_SPECIALISTS.md)

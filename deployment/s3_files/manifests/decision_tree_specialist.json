@@ -33,7 +33,7 @@
         "description": "Analyzes clinical decision trees and medical workflow diagrams",
         "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
-            "../shared/gestalt_perception_foundation.xml",
+            "shared/gestalt_perception_foundation.xml",
             "decision_tree_gestalt.xml",
             "decision_tree_job_role.xml",
             "decision_tree_context.xml",

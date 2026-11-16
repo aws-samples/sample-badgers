@@ -34,8 +34,8 @@
         "enhancement_eligible": true,
         "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
-            "../shared/gestalt_perception_foundation.xml",
-            "../shared/uncertainty_flags.xml",
+            "shared/gestalt_perception_foundation.xml",
+            "shared/uncertainty_flags.xml",
             "handwriting_math_gestalt.xml",
             "handwriting_math_context.xml",
             "handwriting_math_format.xml",

@@ -14,6 +14,7 @@ import boto3
 
 from foundation.bedrock_client import BedrockClient
 from foundation.model_selection import max_tokens_from, parse_model_selection
+from foundation.prompt_keys import prompt_key
 from foundation.s3_config_loader import config_key, load_manifest_from_s3
 from foundation import job_state, operation_state
 
@@ -319,12 +320,17 @@ def _load_correlation_prompts(s3, config_bucket: str, config: dict) -> str:
 
     prompts = []
     for filename in prompt_files:
-        key = config_key(f"prompts/correlation_specialist/{filename}")
+        key = config_key(f"prompts/{prompt_key('correlation_specialist', filename)}")
         try:
             response = s3.get_object(Bucket=config_bucket, Key=key)
-            prompts.append(response["Body"].read().decode("utf-8"))
+            content = response["Body"].read().decode("utf-8")
         except Exception as e:
-            logger.warning("Could not load prompt %s: %s", key, e)
+            # A missing prompt must stop the specialist: correlating with a partial
+            # or empty system prompt silently corrupts the merged page structure.
+            raise RuntimeError(f"Could not load prompt s3://{config_bucket}/{key}: {e}") from e
+        if not content.strip():
+            raise RuntimeError(f"Prompt s3://{config_bucket}/{key} is empty")
+        prompts.append(content)
 
     return "\n\n".join(prompts)
 

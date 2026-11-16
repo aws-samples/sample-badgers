@@ -33,7 +33,7 @@
         "description": "Analyzes code block images to extract and document code structure and syntax",
         "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
-            "../shared/gestalt_perception_foundation.xml",
+            "shared/gestalt_perception_foundation.xml",
             "code_block_gestalt.xml",
             "code_block_job_role.xml",
             "code_block_context.xml",

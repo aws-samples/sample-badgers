@@ -33,7 +33,7 @@
         "description": "Analyze educational transcripts of various sorts.",
         "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
-            "../shared/gestalt_perception_foundation.xml",
+            "shared/gestalt_perception_foundation.xml",
             "edu_transcript_gestalt.xml",
             "edu_transcript_job_role.xml",
             "edu_transcript_context.xml",

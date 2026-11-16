@@ -32,7 +32,7 @@
         "description": "Classifies PDF page content to determine appropriate specialist tools",
         "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
-            "../shared/gestalt_perception_foundation.xml",
+            "shared/gestalt_perception_foundation.xml",
             "classify_pdf_content_gestalt.xml",
             "classification_job_role.xml",
             "classification_context.xml",

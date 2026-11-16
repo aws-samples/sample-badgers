@@ -9,6 +9,10 @@ import logging
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 
+try:
+    from .prompt_keys import PromptReferenceError, SHARED_PREFIX, prompt_key
+except ImportError:  # Imported as a top-level module in some layouts.
+    from foundation.prompt_keys import PromptReferenceError, SHARED_PREFIX, prompt_key
 # Find project root
 # This file is in badgers-foundation/foundation/, so parent.parent gets us to badgers-foundation/
 PROJECT_ROOT = Path(__file__).parent.parent.resolve()
@@ -216,7 +220,16 @@ class PromptLoader:
             raise PromptLoadError(f"Failed to load prompt files: {e}") from e
 
     def _load_prompt_files_from_s3(self, files: List[str]) -> str:
-        """Load and combine prompt files from S3."""
+        """Load and combine prompt files from S3.
+
+        Every file the manifest lists must load. A missing or empty file is an error, not a
+        warning: a specialist must never run on a partial prompt because of a typo or a key
+        that was never staged.
+        """
+        if not files:
+            raise PromptLoadError(
+                f"{self.specialist_name}: the manifest lists no prompt files"
+            )
         combined_prompt = ""
         loaded_files = 0
 
@@ -225,17 +238,17 @@ class PromptLoader:
                 content = self._load_prompt_from_s3(
                     self.s3_bucket, self.specialist_name, file_path, self.custom
                 )
-                if content.strip():
-                    combined_prompt += content + "\n\n"
-                    loaded_files += 1
-                    self.logger.debug("Loaded prompt file from S3: %s", file_path)
-                else:
-                    self.logger.warning("Empty prompt file: %s", file_path)
             except self._S3ConfigError as e:
-                self.logger.warning("Could not load prompt file %s: %s", file_path, e)
-
-        if loaded_files == 0:
-            raise PromptLoadError("No valid prompt files were loaded from S3")
+                raise PromptLoadError(
+                    f"{self.specialist_name}: could not load prompt file '{file_path}': {e}"
+                ) from e
+            if not content.strip():
+                raise PromptLoadError(
+                    f"{self.specialist_name}: prompt file '{file_path}' is empty"
+                )
+            combined_prompt += content + "\n\n"
+            loaded_files += 1
+            self.logger.debug("Loaded prompt file from S3: %s", file_path)
 
         self.logger.info(
             "Combined %d prompt files from S3 into %d characters",
@@ -251,24 +264,31 @@ class PromptLoader:
         if not base_path_obj.exists():
             raise PromptLoadError(f"Prompt base path not found: {base_path}")
 
+        if not files:
+            raise PromptLoadError("The manifest lists no prompt files")
+
         combined_prompt = ""
         loaded_files = 0
         for file_path in files:
-            full_path = base_path_obj / file_path
-
-            if full_path.exists():
-                content = self._read_file(full_path)
-                if content.strip():
-                    combined_prompt += content + "\n\n"
-                    loaded_files += 1
-                    self.logger.debug("Loaded prompt file: %s", file_path)
-                else:
-                    self.logger.warning("Empty prompt file: %s", file_path)
+            try:
+                prompt_key(self.specialist_name or base_path_obj.name, file_path)
+            except PromptReferenceError as e:
+                raise PromptLoadError(str(e)) from e
+            # base_path is the specialist's own prompt folder, so a rooted
+            # "shared/<file>" entry lives in the sibling shared folder.
+            if file_path.startswith(SHARED_PREFIX):
+                full_path = base_path_obj.parent / file_path
             else:
-                self.logger.warning("Prompt file not found: %s", full_path)
+                full_path = base_path_obj / file_path
 
-        if loaded_files == 0:
-            raise PromptLoadError("No valid prompt files were loaded")
+            if not full_path.exists():
+                raise PromptLoadError(f"Prompt file not found: {full_path}")
+            content = self._read_file(full_path)
+            if not content.strip():
+                raise PromptLoadError(f"Prompt file is empty: {full_path}")
+            combined_prompt += content + "\n\n"
+            loaded_files += 1
+            self.logger.debug("Loaded prompt file: %s", file_path)
 
         self.logger.info(
             "Combined %d prompt files into %d characters",
