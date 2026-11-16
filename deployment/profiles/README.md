@@ -43,8 +43,7 @@ the source-release and publication policy.
 specialists marked `default_enabled: false` remain available through an
 eligible explicit pack or direct selection without forcing their container
 image into every Full deployment. The paired `workbook-analysis` pack is
-Headless-only because its Vision enrichment stage must run inside the private
-durable workflow.
+available in every product, like the DOCX and PPTX processors.
 
 `headless.json` selects curated specialist packs and is wired into the
 deployment engine. Headless synthesizes and deploys its selected specialists,
@@ -94,7 +93,7 @@ Lambda, Gateway, and runtime stages on the next deploy.
 Every agent profile also has a persisted desired routing configuration. Use `w`
 to choose validated templates: the default PDF/image workflow, plus native
 DOCX and PPTX workflows when their processors are selected and the
-Headless XLSX workflow when the Workbook Analysis pack is selected. The optional
+native XLSX workflow when the Workbook Analysis pack is selected. The optional
 `./deploy.sh configure --ui` planner presents desired specialist, routing,
 tag, and observability records in one local review flow. The planner keeps its
 desired state local; `deploy.sh` applies the reviewed choice. The no-added-

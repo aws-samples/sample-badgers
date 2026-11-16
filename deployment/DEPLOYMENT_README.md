@@ -259,8 +259,8 @@ the same deployment ID and marks its dependent configuration and service
 stages for reconciliation. Selecting a container specialist such as DOCX,
 PPTX, or XLSX automatically adds the ECR/image-build dependency. The routing
 menu can enable the standard PDF/image workflow and native DOCX/PPTX workflows
-when their required processors are selected; the paired native XLSX workflow is
-available only in Headless. You can also run one step directly — for example `./badgers-headless/deploy.sh 6` or
+when their required processors are selected; the paired native XLSX workflow
+is offered the same way when the Workbook Analysis pack is selected. You can also run one step directly — for example `./badgers-headless/deploy.sh 6` or
 `./badgers-full/deploy.sh resume` — while deployment identity selection remains
 interactive.
 
