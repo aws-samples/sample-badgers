@@ -176,11 +176,6 @@
             "expected_output_tokens": 1000,
             "default_model": "Claude Sonnet 4.6"
         },
-        "remediation_specialist": {
-            "prompt_tokens": 6315,
-            "expected_output_tokens": 6000,
-            "default_model": "Claude Opus 4.7"
-        },
         "robust_elements_specialist": {
             "prompt_tokens": 3014,
             "expected_output_tokens": 3500,
