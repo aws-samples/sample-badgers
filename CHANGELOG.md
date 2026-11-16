@@ -4,6 +4,15 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **The wizard can view, remap and confirm each specialist's model.** The Model guide page gains
+  "Models for this configuration": map the selected specialists against the latest account check,
+  see each specialist's primary and fallbacks with the reason a primary was replaced, choose a
+  different primary (or go back to the manifest order), and confirm a model whose access or image
+  support could not be verified. It uses the same code as `./deploy.sh models map`, requires a real
+  account check under 24 hours old, flags a mapping that no longer matches the selected specialists,
+  and marks the configuration upload and specialist deployment to run again when the mapping
+  changes. New routes: `GET /api/model-mapping`, `POST /api/model-mapping/resolve|set|confirm`.
+
 - **Every specialist is mapped onto a model the account can verifiably use, or the deployment
   stops.** A manifest's `model_selections` was only a preference: a blocked primary was found by a
   failed call at run time. `./deploy.sh preflight` now checks each selected specialist's ordered
