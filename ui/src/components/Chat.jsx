@@ -327,9 +327,9 @@ class S3AttachmentAdapter {
     // native planners, PDFs use native-first analysis, and an image is a
     // single page. The server verifies byte-level coherence after upload.
     const name = file.name.toLowerCase()
-    const okExt = /\.(pdf|docx|pptx|png|jpe?g|tiff?|webp|gif)$/.test(name)
+    const okExt = /\.(pdf|docx|pptx|xlsx|png|jpe?g|tiff?|webp|gif)$/.test(name)
     if (!okExt) {
-      const message = 'Supported extensions: DOCX, PPTX, PDF, PNG, JPEG, TIFF, WebP, and GIF'
+      const message = 'Supported extensions: DOCX, PPTX, XLSX, PDF, PNG, JPEG, TIFF, WebP, and GIF'
       this.notify({ state: 'error', filename: file.name, message })
       throw new Error(message)
     }
