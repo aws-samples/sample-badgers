@@ -272,9 +272,6 @@ def _initialize_specialist_from_env(specialist_name: str):
         with open(manifest_path, encoding="utf-8") as f:
             manifest = json.load(f)
         config = manifest["specialist"]
-        config["prompt_base_path"] = str(
-            Path("/var/task") / config["prompt_base_path"]
-        )
         config_source = "local"
 
     specialist = object.__new__(SpecialistFoundation)

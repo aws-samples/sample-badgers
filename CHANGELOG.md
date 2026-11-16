@@ -4,6 +4,19 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **Every prompt file is named by a manifest, and the unused ones are gone.** The staging check now
+  fails on any file under `prompts/` or `defaults/` that no manifest names (markdown, which is
+  documentation, excepted), and on a prompt reference to a markdown file, which is never staged;
+  it also re-checks the staged tree itself, not only the source. Removed: the `cuneiform_specialist`
+  and `media_rights` prompt folders (no manifest, schema or code), `table-combined-prompt.xml`, the
+  empty `mads_schema.md`, the MARC21 schema nothing loaded, a duplicate of `schemas/badgers-elements.xsd`
+  inside the elements prompts, the two classify help files, and the war map worked-example file
+  (never loaded; it remains in git history). The three classify guidance items that existed nowhere
+  else were merged into `classification_rules.xml`, and the MADS compliance guide (renamed `.xml`
+  so it is staged) is now part of the MADS prompt, which changes MADS output. The dead
+  `prompt_specialist_prompt_base_path` field is gone from every manifest, the wizard and the loaders:
+  where a prompt lives follows from the specialist and the entry alone. Rebuild the foundation layer.
+
 - **Few-shot examples work in a deployed Lambda.** The manifests declared `examples_path` and
   `max_examples` (up to 6), but the loader only listed a local directory that deployed Lambdas
   never had and S3 mode never fetched images, so no specialist ever sent an example to the model.

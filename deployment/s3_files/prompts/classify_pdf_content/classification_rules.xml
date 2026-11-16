@@ -6,6 +6,9 @@
     <rule>Note relationships between different content areas if relevant.</rule>
     <rule>Be thorough but concise - capture all significant content without padding.</rule>
     <rule>If content is unclear due to image quality, say so honestly.</rule>
+    <rule>Be specific: instead of "a table", write "a table showing monthly expenses with columns for category, amount, and date".</rule>
+    <rule>If image quality is poor, say so and describe what you can make out; do not guess at what you cannot.</rule>
+    <rule>Say explicitly when you see handwritten mathematics (handwritten equations, algebraic working, labelled geometric figures, function graphs): it routes to a different specialist than prose handwriting.</rule>
     <rule>Use proper JSON formatting with no syntax errors.</rule>
 </classification_rules>
 

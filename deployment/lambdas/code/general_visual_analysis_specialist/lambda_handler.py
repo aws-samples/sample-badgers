@@ -212,7 +212,6 @@ def _load_config_from_local() -> dict:
     config: dict[str, Any] = manifest["specialist"]
 
     # Resolve all paths relative to /var/task
-    config["prompt_base_path"] = str(Path("/var/task") / config["prompt_base_path"])
 
     logger.info("Loaded config from local filesystem")
     return config

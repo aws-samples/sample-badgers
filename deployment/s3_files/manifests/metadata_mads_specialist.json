@@ -31,7 +31,6 @@
     "specialist": {
         "name": "metadata_mads_specialist",
         "description": "Analyzes document images to extract MADS 2.1 compliant metadata",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "mads_job_role.xml",
             "mads_context.xml",
@@ -39,7 +38,8 @@
             "mads_tasks_extraction.xml",
             "mads_format.xml",
             "mads_dictionary.xml",
-            "mads_user_guidelines.xml"
+            "mads_user_guidelines.xml",
+            "mads_schema_compliance.xml"
         ],
         "examples": {
             "max": 2,

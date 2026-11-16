@@ -311,7 +311,6 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
             specialist: {
                 name: specialistName,
                 description,
-                prompt_specialist_prompt_base_path: 'prompts',
                 prompt_files: PROMPT_TYPES.map(t => `${short}_${t}.xml`),
                 // At most 2 examples are used per call (each adds input tokens to every call); the
                 // conversation script frames them so the model does not analyze an example.

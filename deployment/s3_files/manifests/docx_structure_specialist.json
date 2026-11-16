@@ -45,7 +45,6 @@
   "specialist": {
     "name": "docx_structure_specialist",
     "description": "Derives evidence-backed structural, referential, and optional layout relationship enrichments from a native DOCX graph.",
-    "prompt_specialist_prompt_base_path": "prompts",
     "prompt_files": [
       "docx_structure_prompt.xml"
     ],

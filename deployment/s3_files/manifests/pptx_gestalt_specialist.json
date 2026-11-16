@@ -41,7 +41,6 @@
   "specialist": {
     "name": "pptx_gestalt_specialist",
     "description": "Derives evidence-backed spatial and structural relationship enrichments from a native PowerPoint slide scene graph.",
-    "prompt_specialist_prompt_base_path": "prompts",
     "prompt_files": [
       "pptx_gestalt_prompt.xml"
     ],

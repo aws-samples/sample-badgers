@@ -114,9 +114,7 @@ def test_a_missing_core_file_stops_the_specialist(
 def test_local_mode_reads_the_same_core_prompts_from_s3_files(real_foundation) -> None:
     prompt_loader = real_foundation("foundation.prompt_loader")
     loader = prompt_loader.PromptLoader(config_source="local", specialist_name=SPECIALIST)
-    config = dict(_manifest())
-    config["prompt_base_path"] = str(S3_FILES / "prompts" / SPECIALIST)
-    prompt = loader.load_system_prompt(config, None, audit_mode=True)
+    prompt = loader.load_system_prompt(_manifest(), None, audit_mode=True)
     assert RULES_MARKER in prompt and AUDIT_MARKER in prompt
 
 

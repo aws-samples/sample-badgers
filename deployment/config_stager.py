@@ -28,6 +28,7 @@ from foundation.prompt_keys import (
     CORE_PROMPT_FILES,
     PromptReferenceError,
     default_key,
+    manifest_example_entries,
     manifest_examples,
     manifest_prompt_defaults,
     manifest_prompt_entries,
@@ -53,8 +54,15 @@ _DEFAULT_SOURCE = _DEPLOYMENT_DIR / "s3_files"
 _MARKDOWN_SUFFIXES = {".md", ".markdown"}
 
 
+def _is_documentation(entry: str) -> bool:
+    return Path(entry).suffix.lower() in _MARKDOWN_SUFFIXES
+
+
 def validate_prompt_references(
-    source_root: Path, specialists: tuple[str, ...] | list[str]
+    source_root: Path,
+    specialists: tuple[str, ...] | list[str],
+    *,
+    log_warnings: bool = True,
 ) -> list[str]:
     """Fail when a staged manifest names a prompt file that cannot be loaded.
 
@@ -109,6 +117,12 @@ def validate_prompt_references(
                     f"(expected {default_path})"
                 )
         for entry in entries:
+            if _is_documentation(entry):
+                problems.append(
+                    f"{specialist}: prompt file '{entry}' is a markdown file; markdown is "
+                    "documentation and is never staged, so use .xml or .txt"
+                )
+                continue
             try:
                 relative = prompt_key(specialist, entry)
             except PromptReferenceError as error:
@@ -128,13 +142,53 @@ def validate_prompt_references(
                     f"{specialist}: prompt file '{entry}' is missing "
                     f"(expected {source_root / 'prompts' / relative})"
                 )
-    for warning in warnings:
-        logger.warning(warning)
+    if log_warnings:
+        for warning in warnings:
+            logger.warning(warning)
     if problems:
         raise ConfigurationStagingError(
             "Prompt references are invalid:\n  - " + "\n  - ".join(problems)
         )
     return warnings
+
+
+def validate_no_unreferenced_prompts(source_root: Path) -> None:
+    """Fail when a file under ``prompts/`` or ``defaults/`` is named by no manifest.
+
+    Every prompt, example image, conversation script and default must be declared by a manifest
+    (``prompt_files``, ``prompt_slots``, ``examples`` or ``prompt_defaults``). A file nothing
+    names is never loaded, so it only misleads whoever edits it expecting an effect. Markdown is
+    documentation and is not staged, so it is not checked.
+    """
+
+    referenced: set[Path] = set()
+    for manifest_path in sorted((source_root / "manifests").glob("*.json")):
+        specialist = manifest_path.stem
+        try:
+            body = json.loads(manifest_path.read_text(encoding="utf-8")).get("specialist") or {}
+            for entry in manifest_prompt_entries(body) + manifest_example_entries(body):
+                referenced.add(source_root / "prompts" / prompt_key(specialist, entry))
+            for entry in manifest_prompt_defaults(body):
+                referenced.add(source_root / default_key(specialist, entry))
+        except (OSError, json.JSONDecodeError, PromptReferenceError, AttributeError):
+            continue  # a bad manifest is reported by the other checks
+    orphans: list[str] = []
+    for base in ("prompts", "defaults"):
+        directory = source_root / base
+        if not directory.is_dir():
+            continue
+        for path in sorted(directory.rglob("*")):
+            if (
+                path.is_file()
+                and path.suffix.lower() not in _MARKDOWN_SUFFIXES
+                and path not in referenced
+            ):
+                orphans.append(path.relative_to(source_root).as_posix())
+    if orphans:
+        raise ConfigurationStagingError(
+            "These files are named by no manifest, so nothing loads them. Declare each in a "
+            "manifest or delete it:" + chr(10) + "  - " + (chr(10) + "  - ").join(orphans)
+        )
 
 
 def validate_examples(source_root: Path, specialists: tuple[str, ...] | list[str]) -> None:
@@ -390,9 +444,17 @@ def stage_profile_config(
         _copy_tree_if_present(source_root, f"defaults/{specialist}", destination)
         staged.append(specialist)
 
+    validate_no_unreferenced_prompts(source_root)
     validate_prompt_references(source_root, profile.specialists)
     validate_manifest_settings(source_root, profile.specialists)
     validate_examples(source_root, profile.specialists)
+
+    # What was copied is what will be uploaded, so check it, not only the source: a reference
+    # that resolves in the repository but was left out of the copy (markdown, for one) would
+    # otherwise pass here and fail in the first request.
+    validate_core_prompts(destination)
+    validate_prompt_references(destination, profile.specialists, log_warnings=False)
+    validate_examples(destination, profile.specialists)
 
     # Direct specialist packs need no workflow control plane. Any profile that
     # owns agent orchestration or a deterministic workflow runner stages these

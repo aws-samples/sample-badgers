@@ -31,7 +31,6 @@
     "specialist": {
         "name": "page_specialist",
         "description": "Analyzes page images to classify page types and extract page-specific information",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "page_types/page_type_job_role.xml",
             "page_types/page_type_dictionary.xml",

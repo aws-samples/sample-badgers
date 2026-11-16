@@ -14,7 +14,6 @@ try:
     from .prompt_keys import (
         CORE_PROMPT_FILES,
         PromptReferenceError,
-        SHARED_PREFIX,
         default_key,
         manifest_prompt_defaults,
         prompt_key,
@@ -25,7 +24,6 @@ except ImportError:  # Imported as a top-level module in some layouts.
     from foundation.prompt_keys import (
         CORE_PROMPT_FILES,
         PromptReferenceError,
-        SHARED_PREFIX,
         default_key,
         manifest_prompt_defaults,
         prompt_key,
@@ -58,6 +56,7 @@ class PromptLoader:
         s3_bucket: Optional[str] = None,
         specialist_name: Optional[str] = None,
         custom: bool = False,
+        config_root: Optional[Path] = None,
     ):
         """
         Initialize the prompt loader.
@@ -67,12 +66,17 @@ class PromptLoader:
             s3_bucket: S3 bucket name (required if config_source='s3')
             specialist_name: Specialist name (required if config_source='s3')
             custom: Whether this is a custom specialist (affects S3 paths)
+            config_root: Local mode only. The configuration tree to read prompts, defaults,
+                core prompts and examples from; the repository's ``s3_files`` by default.
         """
         self.logger = logging.getLogger(__name__)
         self.config_source = config_source
         self.s3_bucket = s3_bucket
         self.specialist_name = specialist_name
         self.custom = custom
+        self._config_root = (
+            Path(config_root) if config_root else PROJECT_ROOT.parent / "s3_files"
+        )
 
         if config_source == "s3":
             if not s3_bucket:
@@ -122,22 +126,12 @@ class PromptLoader:
             # Step 1: Load all core system files
             core_prompt_files = self.load_core_system_files()
 
-            # Step 2: Load and compose specialist-specific prompts
-            # Get the prompt base path from config (could be prompt_base_path or prompt_specialist_prompt_base_path)
-            prompt_base_key = None
-            for key in ["prompt_base_path", "prompt_specialist_prompt_base_path"]:
-                if key in specialist_config:
-                    prompt_base_key = key
-                    break
-
-            if not prompt_base_key:
-                raise PromptLoadError("No prompt base path found in specialist config")
-
-            specialist_prompt_base_path = specialist_config[prompt_base_key]
+            # Step 2: Load and compose specialist-specific prompts. The manifest names every
+            # file; where they live follows from the specialist and the entry alone.
             composed_specialist_prompt = self.load_prompt_files(
-                specialist_prompt_base_path,
                 specialist_config["prompt_files"],
                 manifest_prompt_defaults(specialist_config),
+                specialist_config.get("name"),
             )
 
             # Step 3: Start with the wrapper template
@@ -232,7 +226,7 @@ class PromptLoader:
                     for entry in selected
                 ]
             else:
-                root = PROJECT_ROOT.parent / "s3_files" / "prompts"
+                root = self._config_root / "prompts"
                 script = (root / prompt_key(name, examples["conversation"])).read_text(
                     encoding="utf-8"
                 )
@@ -268,15 +262,18 @@ class PromptLoader:
         return result
 
     def load_prompt_files(
-        self, base_path: str, files: List[str], defaults: Optional[List[str]] = None
+        self,
+        files: List[str],
+        defaults: Optional[List[str]] = None,
+        specialist_name: Optional[str] = None,
     ) -> str:
         """
         Load and combine multiple prompt files from local or S3.
 
         Args:
-            base_path: Base directory path for prompt files (ignored for S3)
-            files: List of prompt file paths relative to base_path
+            files: The manifest's prompt file entries (specialist-relative or ``shared/``)
             defaults: Entries of ``files`` that have a default stand-in if absent
+            specialist_name: Local mode only, when the loader was built without one
 
         Returns:
             Combined prompt content
@@ -288,7 +285,9 @@ class PromptLoader:
             if self.config_source == "s3":
                 return self._load_prompt_files_from_s3(files, defaults or [])
             else:
-                return self._load_prompt_files_from_local(base_path, files, defaults or [])
+                return self._load_prompt_files_from_local(
+                    files, defaults or [], specialist_name
+                )
 
         except Exception as e:
             raise PromptLoadError(f"Failed to load prompt files: {e}") from e
@@ -335,13 +334,12 @@ class PromptLoader:
         return combined_prompt.strip()
 
     def _load_prompt_files_from_local(
-        self, base_path: str, files: List[str], defaults: List[str]
+        self, files: List[str], defaults: List[str], specialist_name: Optional[str] = None
     ) -> str:
-        """Load and combine prompt files from local filesystem."""
-        base_path_obj = Path(base_path)
-        if not base_path_obj.exists():
-            raise PromptLoadError(f"Prompt base path not found: {base_path}")
-
+        """Load and combine prompt files from the local configuration tree."""
+        name = self.specialist_name or specialist_name
+        if not name:
+            raise PromptLoadError("A specialist name is required to load local prompts")
         if not files:
             raise PromptLoadError("The manifest lists no prompt files")
 
@@ -349,25 +347,16 @@ class PromptLoader:
         loaded_files = 0
         for file_path in files:
             try:
-                prompt_key(self.specialist_name or base_path_obj.name, file_path)
+                full_path = self._config_root / "prompts" / prompt_key(name, file_path)
+                fallback = self._config_root / default_key(name, file_path)
             except PromptReferenceError as e:
                 raise PromptLoadError(str(e)) from e
-            # base_path is the specialist's own prompt folder, so a rooted
-            # "shared/<file>" entry lives in the sibling shared folder.
-            if file_path.startswith(SHARED_PREFIX):
-                full_path = base_path_obj.parent / file_path
-            else:
-                full_path = base_path_obj / file_path
 
-            if not full_path.exists() and file_path in defaults:
-                fallback = PROJECT_ROOT.parent / "s3_files" / default_key(
-                    self.specialist_name or base_path_obj.name, file_path
+            if not full_path.exists() and file_path in defaults and fallback.is_file():
+                self.logger.warning(
+                    "Prompt file %s not found; using its default %s", full_path, fallback
                 )
-                if fallback.is_file():
-                    self.logger.warning(
-                        "Prompt file %s not found; using its default %s", full_path, fallback
-                    )
-                    full_path = fallback
+                full_path = fallback
             if not full_path.exists():
                 raise PromptLoadError(f"Prompt file not found: {full_path}")
             content = self._read_file(full_path)
@@ -449,10 +438,9 @@ class PromptLoader:
 
     def _load_core_system_files_from_local(self) -> Dict[str, str]:
         """Load the same core prompt files from the repository's ``s3_files`` tree."""
-        config_root = PROJECT_ROOT.parent / "s3_files"
         result: Dict[str, str] = {}
         for name, relative_key in CORE_PROMPT_FILES.items():
-            path = config_root / relative_key
+            path = self._config_root / relative_key
             if not path.is_file():
                 raise PromptLoadError(f"Core prompt file not found: {path}")
             content = self._read_file(path)

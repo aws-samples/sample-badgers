@@ -32,7 +32,6 @@
         "name": "editorial_specialist",
         "description": "Analyzes document images to identify and correct editorial issues like spacing and formatting",
         "enhancement_eligible": true,
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "editorial_prompt.xml"
         ],

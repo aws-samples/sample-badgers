@@ -31,7 +31,6 @@
     "specialist": {
         "name": "code_block_specialist",
         "description": "Analyzes code block images to extract and document code structure and syntax",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "code_block_gestalt.xml",

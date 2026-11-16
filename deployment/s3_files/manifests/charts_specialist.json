@@ -32,7 +32,6 @@
         "name": "charts_specialist",
         "description": "Analyzes chart and graph images to extract data visualizations and structured information",
         "enhancement_eligible": false,
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "charts_gestalt.xml",

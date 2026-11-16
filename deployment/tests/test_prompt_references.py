@@ -152,7 +152,7 @@ def test_s3_prompt_loader_combines_all_listed_files(
     _module, loader = _s3_prompt_loader(
         monkeypatch, real_foundation, {"demo/a.xml": "<a/>", "shared/s.xml": "<s/>"}
     )
-    assert loader.load_prompt_files("ignored", ["shared/s.xml", "a.xml"]) == "<s/>\n\n<a/>"
+    assert loader.load_prompt_files(["shared/s.xml", "a.xml"]) == "<s/>\n\n<a/>"
 
 
 def test_s3_prompt_loader_fails_when_any_listed_file_is_missing(
@@ -160,7 +160,7 @@ def test_s3_prompt_loader_fails_when_any_listed_file_is_missing(
 ) -> None:
     module, loader = _s3_prompt_loader(monkeypatch, real_foundation, {"demo/a.xml": "<a/>"})
     with pytest.raises(module.PromptLoadError, match="shared/absent.xml"):
-        loader.load_prompt_files("ignored", ["a.xml", "shared/absent.xml"])
+        loader.load_prompt_files(["a.xml", "shared/absent.xml"])
 
 
 def test_s3_prompt_loader_fails_on_an_empty_file_and_on_an_empty_list(
@@ -168,9 +168,9 @@ def test_s3_prompt_loader_fails_on_an_empty_file_and_on_an_empty_list(
 ) -> None:
     module, loader = _s3_prompt_loader(monkeypatch, real_foundation, {"demo/blank.xml": "   "})
     with pytest.raises(module.PromptLoadError, match="empty"):
-        loader.load_prompt_files("ignored", ["blank.xml"])
+        loader.load_prompt_files(["blank.xml"])
     with pytest.raises(module.PromptLoadError, match="no prompt files"):
-        loader.load_prompt_files("ignored", [])
+        loader.load_prompt_files([])
 
 
 def test_local_prompt_loader_resolves_shared_and_fails_loudly(
@@ -184,9 +184,11 @@ def test_local_prompt_loader_resolves_shared_and_fails_loudly(
     (tmp_path / "prompts" / "shared").mkdir()
     (tmp_path / "prompts" / "shared" / "s.xml").write_text("<s/>", encoding="utf-8")
 
-    loader = prompt_loader.PromptLoader(config_source="local", specialist_name="demo")
-    assert loader.load_prompt_files(str(specialist_dir), ["shared/s.xml", "a.xml"]) == "<s/>\n\n<a/>"
+    loader = prompt_loader.PromptLoader(
+        config_source="local", specialist_name="demo", config_root=tmp_path
+    )
+    assert loader.load_prompt_files(["shared/s.xml", "a.xml"]) == "<s/>\n\n<a/>"
     with pytest.raises(prompt_loader.PromptLoadError, match="not found"):
-        loader.load_prompt_files(str(specialist_dir), ["a.xml", "gone.xml"])
+        loader.load_prompt_files(["a.xml", "gone.xml"])
     with pytest.raises(prompt_loader.PromptLoadError):
-        loader.load_prompt_files(str(specialist_dir), ["../shared/s.xml"])
+        loader.load_prompt_files(["../shared/s.xml"])
