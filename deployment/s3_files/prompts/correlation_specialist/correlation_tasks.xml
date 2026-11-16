@@ -94,6 +94,15 @@ Updated for schema_version 2.0 — hierarchical content_tree.
     </task>
 
     <task>
+        <n>Carry review data</n>
+        <description>Specialists may report how well they read the page. Keep that report out of the page content and carry it into the output:</description>
+        <sub_task>Scan every specialist output for a CONFIDENCE_ASSESSMENT block and for human_review_flags blocks. Set them aside; none of their text belongs in the content_tree.</sub_task>
+        <sub_task>Build one confidence_assessment per specialist that wrote one, and one merged human_review_flags list, as the Carry review data rule describes.</sub_task>
+        <sub_task>Check each flag against the region_inspector result, if there is one, and set the flag's status and resolution as the Resolved and open flags rule describes.</sub_task>
+        <sub_task>If no specialist produced any review data, add no review element.</sub_task>
+    </task>
+
+    <task>
         <n>Assemble the unified_document</n>
         <description>Build the final output:</description>
         <sub_task>Root element: unified_document with session_id, page number, and schema_version="2.0".</sub_task>
@@ -101,6 +110,7 @@ Updated for schema_version 2.0 — hierarchical content_tree.
         <sub_task>Content_tree: the hierarchical structure you've built.</sub_task>
         <sub_task>Cross_reference_index: grouped by type (by_chart, by_table, by_diagram, by_note).</sub_task>
         <sub_task>Raw_outputs: S3 URIs for all source specialist results.</sub_task>
+        <sub_task>Review: the confidence assessments and merged flags from the previous task, only when there are any.</sub_task>
         <sub_task>Summary: 2-4 sentences describing what was correlated, element count, tree depth, key relationships.</sub_task>
     </task>
 
@@ -116,6 +126,8 @@ Updated for schema_version 2.0 — hierarchical content_tree.
         <sub_task>Every Caption has a parent_ref pointing to its Figure or Table.</sub_task>
         <sub_task>No enrichments were summarized or truncated.</sub_task>
         <sub_task>schema_version="2.0" is present on the root element.</sub_task>
+        <sub_task>No CONFIDENCE_ASSESSMENT or human_review_flags wording appears inside any text, alt_text or caption tag.</sub_task>
+        <sub_task>Every flag in the review element has a status, and every resolved flag has a resolution.</sub_task>
     </task>
 
 </tasks>

@@ -13,6 +13,10 @@ KEY CHANGES FROM v1:
   - List substructure expressed with nested <element> children
   - Enrichments still attach inside each element (unchanged pattern)
   - schema_version="2.0" on root for downstream routing
+
+ADDED (additive, schema_version stays "2.0"):
+  - Optional <review> after <raw_outputs>: the specialists' confidence assessments and the
+    merged review flags. Omitted entirely when no specialist produced any.
 -->
 
 <response_format>
@@ -293,6 +297,45 @@ KEY CHANGES FROM v1:
             <output specialist="elements" s3_uri="{ELEMENTS_URI}"/>
             <output specialist="{OTHER}" s3_uri="{OTHER_URI}"/>
         </raw_outputs>
+
+        <!-- OPTIONAL. Include only when a specialist output contained a CONFIDENCE_ASSESSMENT or
+             human_review_flags block; otherwise omit the whole element. The same flag shape is
+             used inside an assessment and directly under review. -->
+        <review>
+            <confidence_assessment specialist="{SPECIALIST_NAME}">
+                <task_confidence>{0.0-1.0}</task_confidence>
+                <confidence_rationale>{why this score}</confidence_rationale>
+                <human_review_flags>
+                    <flag status="open">
+                        <region_id>{ELEMENT_OR_CELL_ID}</region_id>
+                        <location>{where to find it}</location>
+                        <concern>{what is uncertain}</concern>
+                    </flag>
+                </human_review_flags>
+                <extraction_gaps>
+                    <gap>{content that may have been missed}</gap>
+                </extraction_gaps>
+                <quality_factors>
+                    <image_quality>{note}</image_quality>
+                    <legibility>{note}</legibility>
+                </quality_factors>
+            </confidence_assessment>
+            <human_review_flags>
+                <flag status="open">
+                    <region_id>{ELEMENT_OR_CELL_ID}</region_id>
+                    <region x1="{0-1}" y1="{0-1}" x2="{0-1}" y2="{0-1}"/>
+                    <task>transcribe</task>
+                    <concern>{what is uncertain}</concern>
+                </flag>
+                <flag status="resolved">
+                    <region_id>{ELEMENT_OR_CELL_ID}</region_id>
+                    <region x1="{0-1}" y1="{0-1}" x2="{0-1}" y2="{0-1}"/>
+                    <task>transcribe</task>
+                    <concern>{what was uncertain}</concern>
+                    <resolution>{the region_inspector reading and its confidence}</resolution>
+                </flag>
+            </human_review_flags>
+        </review>
 
         <summary>{2-4 sentence description: specialists correlated, element count, tree depth, key relationships}</summary>
 

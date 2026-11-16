@@ -125,6 +125,24 @@ Updated for schema_version 2.0 — hierarchical content_tree.
     </rule>
 
     <!-- ============================================================
+         REVIEW DATA RULES
+         ============================================================ -->
+    <rule priority="critical">
+        <name>Review data is not document content</name>
+        <description>A specialist's output may end with a CONFIDENCE_ASSESSMENT block (written when audit mode is on) and/or a human_review_flags block. These are reports about how well the page was read, never text from the page. Never place any of their words inside a text, alt_text or caption tag, never create an element for them in the content_tree, and never count them toward "No elements omitted".</description>
+    </rule>
+
+    <rule priority="high">
+        <name>Carry review data into the review element</name>
+        <description>When at least one specialist output contains a CONFIDENCE_ASSESSMENT or human_review_flags block, add one review element to the unified_document, after raw_outputs and before summary. - For each CONFIDENCE_ASSESSMENT, add a confidence_assessment element with a specialist attribute naming the specialist that wrote it. Copy task_confidence, confidence_rationale, extraction_gaps and quality_factors exactly; use lowercase element names; keep the flags it contains. - Merge every human_review_flags block (the top-level ones and those inside assessments) into one human_review_flags element directly under review, keeping each flag's region_id, location, region box, task and concern. Where two flags have the same region_id and concern, keep one. - Never invent a confidence value, a flag or a region box, never round or reword them, and never add a review element when no specialist produced any of this data.</description>
+    </rule>
+
+    <rule priority="high">
+        <name>Resolved and open flags</name>
+        <description>Every flag carries a status attribute. Set status="resolved" and add a resolution element (the reading and its confidence) when a region_inspector result for that flag's region was accepted under the Region inspection results rule. Otherwise set status="open". A flag whose region was re-read but not accepted stays open and its resolution notes the alternate reading. A flag's region_id usually names a content_tree element or cell; keep it exactly so a reviewer can find the element.</description>
+    </rule>
+
+    <!-- ============================================================
          OUTPUT RULES
          ============================================================ -->
     <rule priority="critical">
