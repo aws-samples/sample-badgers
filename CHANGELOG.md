@@ -4,6 +4,17 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **The model access and invocation preflights check only the models the deployment will call.**
+  They looped over every active registry model, so a model the account blocks, even one no
+  specialist uses, stopped the deployment. They now run after the model mapping and check the
+  primary and fallbacks it saved, plus the agent runtime's configured model when the product
+  includes the runtime (the agent has one model and no fallback, so a blocked agent model is
+  now caught here instead of on the first chat message). New command:
+  `python3 deployment/model_mapping.py used-models [--agent]`. Not included: provisioning is
+  unchanged, so inference profiles, IAM grants and the wizard's model lists still cover every
+  active model, and the agent's model is checked but not yet remapped. See
+  `SCOPED_PROVISIONING.md` in the badgers-adjustment folder.
+
 - **The correlation specialist now carries the specialists' confidence and review flags into the
   content tree.** With audit mode on, specialists append a confidence assessment, and some always
   append localized review flags; both are reports about the reading and, with the core rules now

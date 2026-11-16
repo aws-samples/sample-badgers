@@ -119,11 +119,14 @@ them, so those prompts never fire, and starts at the first outstanding step.
 > visualizes completed work and the remaining `r` path; it does not depict an
 > AWS account or a live deployment.
 
-Step 2 runs two Bedrock preflights before any stack is created, both driven by the model
-registry: `preflight_model_access` checks each Converse model's `us.*` geo profile or
-in-Region catalog availability, and `preflight_model_invocation` sends a minimal Converse
-request (`"hi"`, 64 output tokens) to each compatible model as the operator and judges the
-result by exit code. Mantle models, such as Gemma 4 31B, are reported as not
+Step 2 runs three Bedrock preflights before any stack is created. `preflight_model_mapping`
+runs first and maps every selected specialist onto a model the account can use. The other two
+then check only the models this deployment will call: the primary and fallbacks in that saved
+mapping, plus the agent runtime's configured model when the product includes the runtime. A
+model the account blocks but nothing uses is not checked. `preflight_model_access` checks each
+Converse model's `us.*` geo profile or in-Region catalog availability, and
+`preflight_model_invocation` sends a minimal Converse request (`"hi"`, 64 output tokens) to each
+compatible model as the operator and judges the result by exit code. Mantle models, such as Gemma 4 31B, are reported as not
 invocation-tested because they intentionally have neither inference profiles nor a Converse endpoint. Either failing stops the
 deploy with the models named. The invocation preflight runs on *your* credentials, so for
 the OpenAI models the deploying principal needs `bedrock:InvokeModel` on

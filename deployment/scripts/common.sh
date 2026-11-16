@@ -1688,37 +1688,35 @@ preflight_service_quotas() {
 # hardcoded list held exactly one entry — "us.anthropic.claude-sonnet-4-5-20250514-v1:0",
 # a model that does not exist (real Sonnet 4.5 is 20250929) — and nothing noticed, because
 # neither preflight in this section was ever called from anywhere.
-_BADGERS_MODEL_REGISTRY="${DEPLOYMENT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/s3_files/config/model_registry.json"
+#
+# Which models are checked: the ones this deployment will call, not every active registry model.
+# That is each selected specialist's primary and fallbacks in the saved model mapping, plus the
+# agent runtime's configured model when the product includes the runtime. A model the account
+# blocks but nothing here uses no longer stops the deployment. The mapping must therefore run
+# first (preflight_model_mapping), so these checks read a mapping made for this run.
 
-# Emits "<model_id> <foundation_model_id> <transport>" per active model.
+# Emits "<model_id> <foundation_model_id> <transport>" per model the deployment will call.
 #
 # `mantle` models are deliberately included so callers can state that they
 # were considered, but they cannot be checked through inference profiles or
 # bedrock-runtime Converse: their OpenAI-compatible endpoint is a different
 # transport entirely.
-_badgers_active_models() {
-  python3 -c "
-import json,sys
-path=sys.argv[1]
-try:
-    models=json.load(open(path))['models']
-except Exception as e:
-    print('REGISTRY_ERROR '+str(e).replace(chr(10),' '), file=sys.stderr); sys.exit(1)
-for mid,spec in models.items():
-    if spec.get('status')!='active': continue
-    base=mid.split('.',1)[1] if mid.startswith(('us.','eu.','jp.','au.','in.')) else mid
-    print(mid, base, spec.get('transport', 'converse'))
-" "${_BADGERS_MODEL_REGISTRY}"
+_badgers_required_models() {
+  local agent_args=()
+  [ "${RUNTIME_ENABLED:-0}" = "1" ] && agent_args=(--agent)
+  python3 "${DEPLOYMENT_DIR}/model_mapping.py" used-models \
+    --state "$(state_file)" ${agent_args[@]+"${agent_args[@]}"}
 }
 
 preflight_model_access() {
   log_info "Checking Bedrock model availability in ${AWS_REGION}..."
 
   local missing=() model_id base_id transport rows
-  rows="$(_badgers_active_models)" || {
-    log_error "Could not read model registry: ${_BADGERS_MODEL_REGISTRY}"
+  rows="$(_badgers_required_models)" || {
+    log_error "Could not work out which models this deployment uses (see above)."
     return 1
   }
+  log_info "Checking the $(printf '%s\n' "${rows}" | grep -c .) model(s) this deployment will call."
 
   # Converse models usually use a US geo cross-Region profile (us.*). The
   # question for those models is not "is the base model in this Region's
@@ -1817,8 +1815,8 @@ preflight_model_invocation() {
   log_info "Testing model invocations (this may take 10-20 seconds)..."
   local failed=0 rows model_id _base transport
 
-  rows="$(_badgers_active_models)" || {
-    log_error "Could not read model registry: ${_BADGERS_MODEL_REGISTRY}"
+  rows="$(_badgers_required_models)" || {
+    log_error "Could not work out which models this deployment uses (see above)."
     return 1
   }
 
