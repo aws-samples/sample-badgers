@@ -21,7 +21,8 @@ from defusedxml.common import DefusedXmlException
 from foundation import job_state
 from foundation.bedrock_client import BedrockClient
 from foundation.model_selection import max_tokens_from, parse_model_selection
-from foundation.s3_config_loader import load_manifest_from_s3, load_prompt_from_s3
+from foundation.prompt_keys import manifest_prompt_defaults
+from foundation.s3_config_loader import load_manifest_from_s3, load_prompt_with_default
 
 logger = logging.getLogger()
 logger.setLevel(getattr(logging, os.environ.get("LOGGING_LEVEL", "INFO").upper()))
@@ -238,11 +239,13 @@ def _load_prompt(bucket: str, config: dict[str, Any]) -> str:
     files = config.get("prompt_files") or []
     if not files:
         raise ValueError("PPTX Gestalt manifest has no prompt files")
+    defaults = manifest_prompt_defaults(config)
     parts = []
     for filename in files:
-        # load_prompt_from_s3 honours the release prefix and the shared/ root, and raises
-        # when a listed file is absent, so a partial prompt can never be used.
-        content = load_prompt_from_s3(bucket, "pptx_gestalt_specialist", filename)
+        # Honours the release prefix and the shared/ root. A file absent from the bucket is
+        # replaced by its declared default (logged); with no default this raises, so a
+        # partial prompt can never be used.
+        content = load_prompt_with_default(bucket, "pptx_gestalt_specialist", filename, defaults)
         if not content.strip():
             raise ValueError(f"PPTX Gestalt prompt file '{filename}' is empty")
         parts.append(content)

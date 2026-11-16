@@ -197,13 +197,15 @@ def load_deployed_visual_configuration(
     if not config_bucket:
         raise VisualAnalysisError("CONFIG_BUCKET is required for Vision analysis.")
     try:
-        from foundation.s3_config_loader import load_manifest_from_s3, load_prompt_from_s3
+        from foundation.prompt_keys import manifest_prompt_defaults
+        from foundation.s3_config_loader import load_manifest_from_s3, load_prompt_with_default
 
         manifest = load_manifest_from_s3(config_bucket, specialist_name)
         specialist = manifest["specialist"]
         prompt_files = specialist["prompt_files"]
+        defaults = manifest_prompt_defaults(specialist)
         prompt_parts = [
-            load_prompt_from_s3(config_bucket, specialist_name, str(prompt_file))
+            load_prompt_with_default(config_bucket, specialist_name, str(prompt_file), defaults)
             for prompt_file in prompt_files
         ]
     except Exception as error:

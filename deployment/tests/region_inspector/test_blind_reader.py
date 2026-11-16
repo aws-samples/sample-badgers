@@ -4,7 +4,29 @@ The Bedrock call itself is not exercised here — it needs the foundation layer 
 tests cover the prompt construction and the defensive response parsing, which are pure.
 """
 
+import json
+import sys
+import types
+from pathlib import Path
+
+import pytest
+
 import blind_reader as br
+
+S3_FILES = Path(__file__).resolve().parents[2] / "s3_files"
+
+
+def _shipped_prompts() -> dict:
+    """The prompts exactly as the manifest declares them, read from the shipped files."""
+    manifest = json.loads((S3_FILES / "manifests" / "region_inspector.json").read_text(encoding="utf-8"))
+    slots = manifest["specialist"]["prompt_slots"]
+    return {
+        slot: (S3_FILES / "prompts" / "region_inspector" / filename).read_text(encoding="utf-8").strip()
+        for slot, filename in slots.items()
+    }
+
+
+PROMPTS = _shipped_prompts()
 
 
 # --- property 5: the reading prompt carries no concern, candidates, or specialist name ---
@@ -15,7 +37,7 @@ def test_prompt_excludes_concern_and_candidates():
     candidates = ["18", "16"]
     specialist = "tables"
     for task in ("transcribe", "assign_rows"):
-        prompt = br.build_prompt_text(task)
+        prompt = br.build_prompt_text(task, PROMPTS)
         assert concern not in prompt
         assert specialist not in prompt
         for candidate in candidates:
@@ -24,25 +46,25 @@ def test_prompt_excludes_concern_and_candidates():
 
 def test_prompt_excludes_word_candidates():
     concern = "Could be 'Smith' or 'Smyth'"
-    prompt = br.build_prompt_text("transcribe")
+    prompt = br.build_prompt_text("transcribe", PROMPTS)
     assert concern not in prompt
     assert "Smith" not in prompt
     assert "Smyth" not in prompt
 
 
 def test_prompt_allows_unreadable_and_placeholder():
-    prompt = br.build_prompt_text("transcribe")
+    prompt = br.build_prompt_text("transcribe", PROMPTS)
     assert "UNREADABLE" in prompt
     assert "[?]" in prompt
 
 
 def test_assign_rows_prompt_mentions_ticks():
-    assert "tick" in br.build_prompt_text("assign_rows").lower()
-    assert "tick" not in br.build_prompt_text("transcribe").lower()
+    assert "tick" in br.build_prompt_text("assign_rows", PROMPTS).lower()
+    assert "tick" not in br.build_prompt_text("transcribe", PROMPTS).lower()
 
 
 def test_messages_carry_image_then_instruction():
-    msgs = br.build_messages("QUJD", "transcribe")
+    msgs = br.build_messages("QUJD", "transcribe", PROMPTS)
     assert len(msgs) == 1
     content = msgs[0]["content"]
     assert content[0]["type"] == "image"
@@ -80,21 +102,70 @@ def test_parse_reading_non_json_falls_back_to_raw_text():
     assert parsed["per_character"] == []
 
 
-# --- S3 prompts are editable; the in-code fallback must not drift from the shipped files ---
+# --- prompts come from the manifest; no prompt text lives in the module ---
 
 
-def test_in_code_defaults_match_shipped_s3_files():
-    from pathlib import Path
+def test_the_module_carries_no_prompt_text():
+    assert not hasattr(br, "_DEFAULTS")
+    assert not hasattr(br, "default_prompts")
+    assert not hasattr(br, "PROMPT_FILES")
 
-    prompts_dir = (
-        Path(__file__).resolve().parents[2]
-        / "s3_files"
-        / "prompts"
-        / "region_inspector"
-    )
-    for slot, filename in br.PROMPT_FILES.items():
-        shipped = (prompts_dir / filename).read_text().strip()
-        assert shipped == br.default_prompts()[slot], f"fallback drift in {slot}"
+
+def _fake_foundation(monkeypatch, responses):
+    """Stub the lazily imported foundation modules and record every load."""
+    calls = []
+
+    def load(bucket, specialist, entry, defaults=(), custom=False):
+        calls.append((bucket, specialist, entry, tuple(defaults)))
+        return responses[entry]
+
+    keys = types.ModuleType("foundation.prompt_keys")
+    keys.manifest_prompt_defaults = lambda body: body.get("prompt_defaults", [])
+    loader = types.ModuleType("foundation.s3_config_loader")
+    loader.load_prompt_with_default = load
+    package = types.ModuleType("foundation")
+    monkeypatch.setitem(sys.modules, "foundation", package)
+    monkeypatch.setitem(sys.modules, "foundation.prompt_keys", keys)
+    monkeypatch.setitem(sys.modules, "foundation.s3_config_loader", loader)
+    return calls
+
+
+def test_load_prompts_reads_every_slot_the_manifest_maps(monkeypatch):
+    br.clear_prompt_cache()
+    calls = _fake_foundation(monkeypatch, {"a.txt": " A ", "b.txt": "B", "c.txt": "C"})
+    config = {
+        "prompt_slots": {"system": "a.txt", "transcribe": "b.txt", "assign_rows": "c.txt"},
+        "prompt_defaults": ["a.txt"],
+    }
+    assert br.load_prompts("bucket", config) == {"system": "A", "transcribe": "B", "assign_rows": "C"}
+    assert [c[2] for c in calls] == ["a.txt", "b.txt", "c.txt"]
+    assert all(c[0] == "bucket" and c[1] == "region_inspector" and c[3] == ("a.txt",) for c in calls)
+    br.clear_prompt_cache()
+
+
+@pytest.mark.parametrize(
+    "config",
+    [{}, {"prompt_slots": {"system": "a.txt"}}, {"prompt_slots": {"system": "a", "transcribe": "b"}}],
+)
+def test_load_prompts_requires_all_three_slots_in_the_manifest(config):
+    br.clear_prompt_cache()
+    with pytest.raises(ValueError, match="prompt_slots"):
+        br.load_prompts("bucket", config)
+
+
+def test_load_prompts_requires_a_config_bucket():
+    br.clear_prompt_cache()
+    config = {"prompt_slots": {"system": "a", "transcribe": "b", "assign_rows": "c"}}
+    with pytest.raises(ValueError, match="CONFIG_BUCKET"):
+        br.load_prompts("", config)
+
+
+def test_the_shipped_manifest_maps_all_slots_and_defaults_exist():
+    manifest = json.loads((S3_FILES / "manifests" / "region_inspector.json").read_text(encoding="utf-8"))
+    body = manifest["specialist"]
+    assert set(body["prompt_slots"]) == set(br.REQUIRED_SLOTS)
+    for filename in body["prompt_defaults"]:
+        assert (S3_FILES / "defaults" / "region_inspector" / filename).read_text(encoding="utf-8").strip()
 
 
 def test_custom_prompts_flow_through_and_still_exclude_concern():

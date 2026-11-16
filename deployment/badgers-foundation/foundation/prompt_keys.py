@@ -17,6 +17,7 @@ exactly one definition.
 from __future__ import annotations
 
 SHARED_PREFIX = "shared/"
+DEFAULTS_PREFIX = "defaults/"
 
 # The core prompt files every foundation specialist's system prompt is built from. The keys
 # are the names ``PromptLoader.load_system_prompt`` looks up; the values are locations
@@ -34,6 +35,46 @@ CORE_PROMPT_FILES = {
 
 class PromptReferenceError(ValueError):
     """Raised when a manifest prompt reference cannot name a staged prompt file."""
+
+
+def default_key(specialist_name: str, entry: str) -> str:
+    """Return the default-prompt location (relative to the configuration root) for ``entry``.
+
+    A manifest can name some of its prompt files in ``prompt_defaults``. A default mirrors the
+    prompt it stands in for: ``defaults/<specialist>/<file>`` or ``defaults/shared/<file>``.
+    """
+
+    return f"{DEFAULTS_PREFIX}{prompt_key(specialist_name, entry)}"
+
+
+def manifest_prompt_entries(body: dict) -> list[str]:
+    """Return every prompt file a specialist manifest body declares, in order.
+
+    ``prompt_files`` is a list of entries. ``prompt_slots`` maps a name the specialist's code
+    asks for (for example ``system``) to an entry, for specialists that need named pieces.
+    """
+
+    entries: list[str] = []
+    files = body.get("prompt_files")
+    if files is not None:
+        if not isinstance(files, list):
+            raise PromptReferenceError("prompt_files must be a list")
+        entries.extend(files)
+    slots = body.get("prompt_slots")
+    if slots is not None:
+        if not isinstance(slots, dict) or not all(isinstance(k, str) for k in slots):
+            raise PromptReferenceError("prompt_slots must map slot names to prompt files")
+        entries.extend(slots.values())
+    return entries
+
+
+def manifest_prompt_defaults(body: dict) -> list[str]:
+    """Return the entries a manifest body says have a default prompt file."""
+
+    defaults = body.get("prompt_defaults", [])
+    if not isinstance(defaults, list):
+        raise PromptReferenceError("prompt_defaults must be a list")
+    return defaults
 
 
 def prompt_key(specialist_name: str, entry: str) -> str:

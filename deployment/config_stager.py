@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import shutil
 import sys
 from pathlib import Path
@@ -23,8 +24,18 @@ _FOUNDATION_DIR = _DEPLOYMENT_DIR / "badgers-foundation"
 if str(_FOUNDATION_DIR) not in sys.path:
     sys.path.insert(0, str(_FOUNDATION_DIR))
 
-from foundation.prompt_keys import CORE_PROMPT_FILES, PromptReferenceError, prompt_key
+from foundation.prompt_keys import (
+    CORE_PROMPT_FILES,
+    PromptReferenceError,
+    default_key,
+    manifest_prompt_defaults,
+    manifest_prompt_entries,
+    prompt_key,
+)
 from foundation.workflow_planner import validate_release_configuration
+
+
+logger = logging.getLogger(__name__)
 
 
 class ConfigurationStagingError(ValueError):
@@ -37,16 +48,25 @@ _MARKDOWN_SUFFIXES = {".md", ".markdown"}
 
 def validate_prompt_references(
     source_root: Path, specialists: tuple[str, ...] | list[str]
-) -> None:
-    """Fail when a staged manifest names a prompt file that does not exist.
+) -> list[str]:
+    """Fail when a staged manifest names a prompt file that cannot be loaded.
 
-    Every ``prompt_files`` entry must resolve (see ``foundation.prompt_keys``) to a
-    non-empty file under ``prompts/``. This is the deploy-time half of the runtime rule that
-    a specialist never runs on a missing or partial prompt, so a typo is caught before
-    anything is uploaded, not after the first request fails.
+    Every prompt entry (``prompt_files`` and ``prompt_slots``) must resolve (see
+    ``foundation.prompt_keys``) to a non-empty file under ``prompts/``, or be listed in
+    ``prompt_defaults`` with a non-empty default under ``defaults/``. This is the deploy-time
+    half of the runtime rule that a specialist never runs on a missing or partial prompt, so a
+    typo is caught before anything is uploaded, not after the first request fails.
+
+    Returns warnings, one per prompt that will be served from its default. They are also
+    logged; a default is a working fallback, not an error, but it should never go unnoticed.
     """
 
     problems: list[str] = []
+    warnings: list[str] = []
+
+    def usable(path: Path) -> bool:
+        return path.is_file() and bool(path.read_text(encoding="utf-8").strip())
+
     for specialist in specialists:
         manifest_path = source_root / "manifests" / f"{specialist}.json"
         if not manifest_path.is_file():
@@ -57,29 +77,57 @@ def validate_prompt_references(
             problems.append(f"{specialist}: manifest could not be read: {error}")
             continue
         body = manifest.get("specialist") if isinstance(manifest, dict) else None
-        if not isinstance(body, dict) or "prompt_files" not in body:
+        if not isinstance(body, dict):
             continue
-        entries = body["prompt_files"]
-        if not isinstance(entries, list):
-            problems.append(f"{specialist}: prompt_files must be a list")
+        try:
+            entries = manifest_prompt_entries(body)
+            defaults = manifest_prompt_defaults(body)
+        except PromptReferenceError as error:
+            problems.append(f"{specialist}: {error}")
             continue
+        for entry in defaults:
+            if entry not in entries:
+                problems.append(
+                    f"{specialist}: prompt_defaults lists '{entry}', which is not a prompt file"
+                )
+                continue
+            try:
+                default_path = source_root / default_key(specialist, entry)
+            except PromptReferenceError as error:
+                problems.append(str(error))
+                continue
+            if not usable(default_path):
+                problems.append(
+                    f"{specialist}: the default for '{entry}' is missing or empty "
+                    f"(expected {default_path})"
+                )
         for entry in entries:
             try:
                 relative = prompt_key(specialist, entry)
             except PromptReferenceError as error:
                 problems.append(str(error))
                 continue
-            path = source_root / "prompts" / relative
-            if not path.is_file():
-                problems.append(
-                    f"{specialist}: prompt file '{entry}' is missing (expected {path})"
+            if usable(source_root / "prompts" / relative):
+                continue
+            if entry in defaults and usable(source_root / default_key(specialist, entry)):
+                warnings.append(
+                    f"{specialist}: prompt file '{entry}' is not in prompts/, so its default "
+                    "will be used"
                 )
-            elif not path.read_text(encoding="utf-8").strip():
+            elif (source_root / "prompts" / relative).is_file():
                 problems.append(f"{specialist}: prompt file '{entry}' is empty")
+            else:
+                problems.append(
+                    f"{specialist}: prompt file '{entry}' is missing "
+                    f"(expected {source_root / 'prompts' / relative})"
+                )
+    for warning in warnings:
+        logger.warning(warning)
     if problems:
         raise ConfigurationStagingError(
             "Prompt references are invalid:\n  - " + "\n  - ".join(problems)
         )
+    return warnings
 
 
 def validate_core_prompts(source_root: Path) -> None:
@@ -227,6 +275,7 @@ def stage_profile_config(
         "contracts",
         "wrappers",
         "prompts/shared",
+        "defaults/shared",
     ):
         _copy_tree_if_present(source_root, directory, destination)
 
@@ -240,6 +289,7 @@ def stage_profile_config(
         if manifest.is_file():
             _copy_file(source_root, f"manifests/{specialist}.json", destination)
         _copy_tree_if_present(source_root, f"prompts/{specialist}", destination)
+        _copy_tree_if_present(source_root, f"defaults/{specialist}", destination)
         staged.append(specialist)
 
     validate_prompt_references(source_root, profile.specialists)

@@ -23,6 +23,13 @@ never match a staged object. Every listed file must exist and be non-empty: the 
 fails on a missing, empty or malformed reference, and a specialist fails at runtime rather than
 running on a partial prompt.
 
+Some specialists need named pieces of prompt instead of one composed prompt. They declare
+`prompt_slots`, a map from the slot name their code asks for (for example `system`) to a prompt
+file, in place of or beside `prompt_files`; slot files follow the same rules. A manifest can also
+list files in `prompt_defaults`: if such a file is absent from the config bucket the runtime
+uses `defaults/<specialist>/<file>` and logs a warning, and without a default it fails. No prompt
+text is written in a handler.
+
 Prompts are deployment configuration, not an editable runtime input. The
 [deployment reference](../../DEPLOYMENT_README.md#-redeploying) explains the
 release and redeployment sequence; [Lambda specialists](../../lambdas/LAMBDA_SPECIALISTS.md)
