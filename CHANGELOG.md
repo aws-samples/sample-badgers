@@ -48,7 +48,7 @@
 - **Every specialist is mapped onto a model the account can verifiably use, or the deployment
   stops.** A manifest's `model_selections` was only a preference: a blocked primary was found by a
   failed call at run time. `./deploy.sh preflight` now checks each selected specialist's ordered
-  list against the account (a saved check under 24 hours old, else a fresh one), keeps the entries
+  list against the account (always a fresh check; the wizard and hand remaps reuse a saved one under 24 hours old), keeps the entries
   that are available and meet the specialist's new `requires` list (`["vision"]` for the 24
   specialists that send page images to the model), promotes the next entry when the primary is not
   usable and says why and how to change it, and refuses a deployment in which any specialist has no
