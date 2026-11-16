@@ -29,12 +29,14 @@ from urllib.parse import parse_qs, urlparse
 
 try:
     from . import (
+        model_discovery,
         observability_configuration,
         routing_configuration,
         specialist_selection,
         tag_configuration,
     )
 except ImportError:
+    import model_discovery
     import observability_configuration
     import routing_configuration
     import specialist_selection
@@ -42,6 +44,7 @@ except ImportError:
 
 
 _DEPLOYMENT_ID = re.compile(r"^[a-z][a-z0-9-]{0,15}$")
+_REGION = re.compile(r"^[a-z]{2}(?:-[a-z]+)+-[0-9]$")
 _PROFILES = frozenset({"full", "headless", "specialists"})
 _MAX_BODY_BYTES = 64 * 1024
 _MAX_EXECUTION_OUTPUT_BYTES = 512 * 1024
@@ -479,6 +482,105 @@ def configuration(repo_root: Path, deployment_id: str, profile: str) -> dict[str
             "tag_revision": state.get("tag_configuration_revision", 0),
         },
     }
+
+
+_MODEL_CHECK_LOCK = threading.Lock()
+
+
+def _default_region() -> str:
+    for name in ("AWS_REGION", "AWS_DEFAULT_REGION"):
+        value = os.environ.get(name, "")
+        if _REGION.fullmatch(value):
+            return value
+    return ""
+
+
+def _checked_region(value: object) -> str:
+    region = str(value or "").strip() or _default_region()
+    if not region:
+        raise UIError("Enter an AWS Region (for example us-west-2) to check model availability.")
+    if not _REGION.fullmatch(region):
+        raise UIError("That does not look like an AWS Region. Use a name such as us-west-2.")
+    return region
+
+
+def models_overview(repo_root: Path, region: str | None = None) -> dict[str, Any]:
+    """The model guide merged with the latest saved account check. Read-only, works offline."""
+
+    region = (region or "").strip()
+    if region and not _REGION.fullmatch(region):
+        raise UIError("That does not look like an AWS Region. Use a name such as us-west-2.")
+    try:
+        registry = model_discovery.load_registry()
+        guide = model_discovery.load_guide()
+    except (model_discovery.DiscoveryError, model_discovery.RegistryError) as error:
+        raise UIError(str(error)) from error
+    usage = model_discovery.manifest_usage()
+    availability = model_discovery.latest_availability(repo_root, region or _default_region() or None)
+    found = (availability or {}).get("models", {})
+    rows: list[dict[str, Any]] = []
+    for model_id, spec in model_discovery.active_models(registry).items():
+        seen = found.get(model_id, {})
+        used = usage.get(model_id, {})
+        info = guide.get(model_id, {})
+        rows.append(
+            {
+                "model_id": model_id,
+                "display_name": spec.get("display_name", model_id),
+                "provider": spec.get("provider"),
+                "transport": spec.get("transport", "converse"),
+                "thinking": spec.get("thinking"),
+                "prompt_caching": bool(spec.get("prompt_caching")),
+                "price_in": spec.get("price_in"),
+                "price_out": spec.get("price_out"),
+                "summary": info.get("summary", ""),
+                "tradeoffs": list(info.get("tradeoffs", [])),
+                "primary_for": len(used.get("primary", [])),
+                "fallback_for": len(used.get("fallback", [])),
+                "vision": seen.get("vision"),
+                "access": seen.get("access")
+                or {"state": model_discovery.UNVERIFIED, "reason": "Not checked yet.", "hint": "", "detail": ""},
+            }
+        )
+    checked = None
+    if availability:
+        checked = {
+            "account": availability.get("account", ""),
+            "region": availability.get("region", ""),
+            "generated_at": availability.get("generated_at", ""),
+            "probed": bool(availability.get("probed", True)),
+        }
+    try:
+        pricing = model_discovery.pricing_notice()
+    except model_discovery.RegistryError as error:
+        raise UIError(str(error)) from error
+    return {"default_region": _default_region(), "checked": checked, "pricing": pricing, "models": rows}
+
+
+def check_model_availability(repo_root: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    """Run the read-only account check with the server's own AWS credentials.
+
+    Credentials never reach the browser. The check lists the Bedrock catalog and makes a
+    tiny ``converse`` call per model unless ``catalog_only`` is set.
+    """
+
+    region = _checked_region(payload.get("region"))
+    if not _MODEL_CHECK_LOCK.acquire(blocking=False):
+        raise UIError("A model check is already running. Wait for it to finish.")
+    try:
+        try:
+            result = model_discovery.discover(
+                model_discovery.load_registry(),
+                region,
+                clients=model_discovery._make_clients(region),
+                probe=not bool(payload.get("catalog_only")),
+            )
+        except (model_discovery.DiscoveryError, model_discovery.RegistryError) as error:
+            raise UIError(str(error)) from error
+        model_discovery.save_availability(repo_root, result)
+    finally:
+        _MODEL_CHECK_LOCK.release()
+    return models_overview(repo_root, region)
 
 
 def configurations(repo_root: Path) -> list[dict[str, str]]:
@@ -1037,6 +1139,39 @@ _HTML = (
 )
 
 
+_MODELS_SECTION = r"""
+<section id="models" class="view"><p class="ey">Reference</p><div class="head"><div><h1>Model guide</h1><p class="sub">What each model costs, what it supports, and which ones this AWS account can actually use. The check is read-only and runs on this computer with your own AWS credentials.</p></div></div><div class="card"><div class="pad"><div class="models-toolbar"><div class="field"><label for="models-region">AWS Region</label><input id="models-region" placeholder="us-west-2" autocomplete="off" spellcheck="false"></div><label class="access-choice"><input id="models-catalog-only" type="checkbox"> Catalog only (no test calls)</label><button class="btn primary" id="models-check">Check my account</button></div><p class="sub" id="models-status">Not checked yet.</p><p class="sub" id="models-pricing"></p><div class="models-filters"><label><input type="checkbox" id="models-only-available"> Only models this account can use</label><label><input type="checkbox" id="models-only-vision"> Vision only</label></div></div><div id="models-list"></div></div></section>
+"""
+
+_MODELS_CSS = r"""
+.models-toolbar{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}.models-filters{display:flex;gap:18px;font-size:12px;margin-top:8px;flex-wrap:wrap}.model-row{align-items:flex-start;gap:14px}.model-row .copy{flex:1;min-width:0}.model-row small{display:block;color:var(--m);margin-top:2px}.model-row .model-why{color:#a02525}.model-pills{display:flex;flex-direction:column;gap:6px;align-items:flex-end}.pill.bad{background:#fdecec;color:#a02525}.model-row details{margin-top:4px;font-size:12px}.model-row ul{margin:4px 0 0 18px;padding:0;color:var(--m)}
+"""
+
+_MODELS_SCRIPT = r"""
+let modelState=null;
+const MODEL_STATES={available:['g','Available'],denied:['bad','Blocked'],not_enabled:['bad','Not enabled'],not_in_region:['bad','Not in this Region'],throttled:['a','Inconclusive'],unverified:['','Not checked'],error:['bad','Error']};
+function renderPricingNote(){let box=document.querySelector('#models-pricing'),p=modelState&&modelState.pricing;box.textContent='';if(!p)return;box.append(`Prices are ${p.currency} ${p.unit}, as of ${p.as_of}, and AWS can change them. Check current rates in the official `);if(/^https:\/\//.test(p.url)){let link=document.createElement('a');link.href=p.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Amazon Bedrock pricing';box.append(link)}else box.append('Amazon Bedrock pricing documentation');box.append('.');if(p.not_verified&&p.not_verified.length)box.append(` Not verified against AWS: ${p.not_verified.join(', ')}.`)}
+function modelMoney(value){return typeof value==='number'?'$'+value.toFixed(2):'—'}
+function renderModels(){if(!modelState)return;renderPricingNote();let checked=modelState.checked,region=document.querySelector('#models-region');if(!region.value&&modelState.default_region)region.value=modelState.default_region;document.querySelector('#models-status').textContent=checked?`Checked ${checked.generated_at} · account ${checked.account||'unknown'} · ${checked.region}${checked.probed?'':' · catalog only, no test calls'}`:'Not checked yet. Choose a Region and select Check my account.';let onlyAvailable=document.querySelector('#models-only-available').checked,onlyVision=document.querySelector('#models-only-vision').checked;let rows=modelState.models.filter(m=>(!onlyAvailable||m.access.state==='available')&&(!onlyVision||m.vision===true));document.querySelector('#models-list').innerHTML=rows.length?rows.map(m=>{let st=MODEL_STATES[m.access.state]||['','Not checked'],vision=m.vision===true?['g','Vision']:m.vision===false?['','No image input']:['','Vision unknown'],why=m.access.state!=='available'&&m.access.state!=='unverified'?`<small class="model-why">${esc(m.access.reason)} ${esc(m.access.hint)}</small>`:'';return `<div class="row model-row"><div class="copy"><b>${esc(m.display_name)}</b><small>${esc(m.model_id)}</small><small>${esc(m.summary)}</small>${why}<small>${modelMoney(m.price_in)} in / ${modelMoney(m.price_out)} out per 1M tokens · Thinking: ${esc(m.thinking||'none')} · Primary for ${m.primary_for}, fallback for ${m.fallback_for} specialists</small>${m.tradeoffs.length?`<details><summary>Tradeoffs</summary><ul>${m.tradeoffs.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`:''}</div><div class="model-pills"><span class="pill ${st[0]}">${esc(st[1])}</span><span class="pill ${vision[0]}">${esc(vision[1])}</span></div></div>`}).join(''):'<div class="row"><div class="copy"><b>No models match</b><small>Clear a filter, or run the account check first.</small></div></div>'}
+async function loadModels(){let region=document.querySelector('#models-region').value.trim();try{modelState=await api('/api/models'+(region?`?region=${encodeURIComponent(region)}`:''));renderModels()}catch(e){toast(e.message)}}
+document.querySelector('#models-check').onclick=async()=>{let button=document.querySelector('#models-check');button.disabled=true;button.textContent='Checking…';document.querySelector('#models-status').textContent='Checking this account. This can take up to a minute…';try{modelState=await api('/api/models/discover',{method:'POST',body:JSON.stringify({region:document.querySelector('#models-region').value.trim(),catalog_only:document.querySelector('#models-catalog-only').checked})});renderModels();toast('Model check complete.')}catch(e){renderModels();document.querySelector('#models-status').textContent=e.message;toast(e.message)}finally{button.disabled=false;button.textContent='Check my account'}};
+document.querySelectorAll('#models-only-available,#models-only-vision').forEach(x=>x.onchange=renderModels);
+document.querySelectorAll('[data-v="models"]').forEach(x=>x.addEventListener('click',loadModels));
+"""
+
+_HTML = (
+    _HTML.replace(
+        '<button class="nav" data-v="tutorial">How it works</button>',
+        '<button class="nav" data-v="models">Model guide</button>'
+        '<button class="nav" data-v="tutorial">How it works</button>',
+    )
+    .replace('</main></div><div id="pack-modal"', _MODELS_SECTION + '</main></div><div id="pack-modal"')
+    .replace("</style>", _MODELS_CSS + "\n</style>")
+    .replace("</script></body></html>", _MODELS_SCRIPT + "\n</script></body></html>")
+)
+
+
+
 class ConfigurationServer(ThreadingHTTPServer):
     """A private loopback server carrying its per-process browser capability."""
 
@@ -1122,6 +1257,10 @@ class ConfigurationHandler(BaseHTTPRequestHandler):
             return save_tags(root, payload or {})
         if action == "delete_configuration":
             return delete_configuration(root, payload or {})
+        if action == "models":
+            return models_overview(root, str(query.get("region", [""])[0]))
+        if action == "models_discover":
+            return check_model_availability(root, payload or {})
         if action == "deployment_status":
             return self.server.deployment_runner.status()
         if action == "deployment_preflight":
@@ -1164,6 +1303,8 @@ class ConfigurationHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, self._route("configuration"))
             elif parsed.path == "/api/plan":
                 self._json(HTTPStatus.OK, self._route("plan"))
+            elif parsed.path == "/api/models":
+                self._json(HTTPStatus.OK, self._route("models"))
             elif parsed.path == "/api/deployment/status":
                 self._json(HTTPStatus.OK, self._route("deployment_status"))
             else:
@@ -1191,6 +1332,7 @@ class ConfigurationHandler(BaseHTTPRequestHandler):
                 "/api/packs": "save_pack",
                 "/api/packs/delete": "delete_pack",
                 "/api/configuration/delete": "delete_configuration",
+                "/api/models/discover": "models_discover",
                 "/api/deployment/preflight": "deployment_preflight",
                 "/api/deployment/apply": "deployment_apply",
             }
