@@ -19,6 +19,9 @@ from __future__ import annotations
 SHARED_PREFIX = "shared/"
 DEFAULTS_PREFIX = "defaults/"
 
+# Few-shot examples add input tokens to every call, so a specialist may use at most this many.
+MAX_EXAMPLES_PER_CALL = 2
+
 # The core prompt files every foundation specialist's system prompt is built from. The keys
 # are the names ``PromptLoader.load_system_prompt`` looks up; the values are locations
 # relative to the configuration root (``s3_files/`` in the repository, the release prefix in
@@ -65,6 +68,59 @@ def manifest_prompt_entries(body: dict) -> list[str]:
         if not isinstance(slots, dict) or not all(isinstance(k, str) for k in slots):
             raise PromptReferenceError("prompt_slots must map slot names to prompt files")
         entries.extend(slots.values())
+    return entries
+
+
+def manifest_examples(body: dict) -> dict | None:
+    """Return a manifest body's validated few-shot ``examples`` block, or ``None`` if absent.
+
+    ``{"max": 2, "conversation": "<script>", "images": ["<image>", ...]}``. ``max`` is how many
+    of the listed images one call uses (0 to ``MAX_EXAMPLES_PER_CALL``), taken in order.
+    ``images`` may be empty: the specialist then runs without examples, and this is where real
+    example files are added later. ``conversation`` is the script that frames the examples (see
+    ``foundation.message_chain_builder``) and is required whenever images are listed. Every entry
+    follows the prompt-file rules: specialist-relative, or rooted at ``shared/``.
+    """
+
+    block = body.get("examples")
+    if block is None:
+        return None
+    if not isinstance(block, dict):
+        raise PromptReferenceError("examples must be an object")
+    unknown = sorted(set(block) - {"max", "conversation", "images"})
+    if unknown:
+        raise PromptReferenceError(f"examples has unknown field(s) {unknown}")
+    maximum = block.get("max")
+    if (
+        isinstance(maximum, bool)
+        or not isinstance(maximum, int)
+        or not 0 <= maximum <= MAX_EXAMPLES_PER_CALL
+    ):
+        raise PromptReferenceError(
+            f"examples.max must be an integer from 0 to {MAX_EXAMPLES_PER_CALL}"
+        )
+    images = block.get("images", [])
+    if not isinstance(images, list) or any(not isinstance(item, str) for item in images):
+        raise PromptReferenceError("examples.images must be a list of file names")
+    conversation = block.get("conversation")
+    if conversation is not None and not isinstance(conversation, str):
+        raise PromptReferenceError("examples.conversation must be a file name")
+    if images and not conversation:
+        raise PromptReferenceError(
+            "examples.images needs examples.conversation, the script that frames the examples"
+        )
+    return {"max": maximum, "conversation": conversation, "images": list(images)}
+
+
+def manifest_example_entries(body: dict) -> list[str]:
+    """Every file the manifest's examples block names (images, then the conversation script)."""
+
+    examples = manifest_examples(body)
+    if not examples:
+        return []
+    entries = list(examples["images"])
+    if examples["conversation"]:
+        entries.append(examples["conversation"])
     return entries
 
 

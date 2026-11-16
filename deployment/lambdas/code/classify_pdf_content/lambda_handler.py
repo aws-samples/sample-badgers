@@ -282,7 +282,6 @@ def _load_config_from_local() -> dict:
 
     # Resolve all paths relative to /var/task
     config["prompt_base_path"] = str(Path("/var/task") / config["prompt_base_path"])
-    config["examples_path"] = str(Path("/var/task") / config["examples_path"])
 
     logger.info("Loaded config from local filesystem")
     return config

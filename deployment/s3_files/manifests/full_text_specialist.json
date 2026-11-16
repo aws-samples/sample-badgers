@@ -53,8 +53,10 @@
             "full_text_help.xml",
             "full_text_dictionary.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 0,
+        "examples": {
+            "max": 2,
+            "images": []
+        },
         "analysis_text": "full text content",
         "expected_output_tokens": 6000,
         "output_extension": "xml",

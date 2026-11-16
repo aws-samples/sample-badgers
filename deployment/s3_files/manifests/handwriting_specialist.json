@@ -45,8 +45,17 @@
             "handwriting_tasks.xml",
             "handwriting_verification.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 3,
+        "examples": {
+            "max": 2,
+            "conversation": "handwriting_conversation_example.xml",
+            "images": [
+                "few-shot-examples/thomas-jefferson.jpeg",
+                "few-shot-examples/book-annotations-1.jpg",
+                "few-shot-examples/organized-handwriting-grid.png",
+                "few-shot-examples/ruled-paper-bleed-through.jpg",
+                "few-shot-examples/multiple.gif"
+            ]
+        },
         "analysis_text": "handwritten text",
         "expected_output_tokens": 3000,
         "model_selections": {

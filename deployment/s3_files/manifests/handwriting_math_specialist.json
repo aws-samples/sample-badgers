@@ -46,8 +46,10 @@
             "handwriting_math_dictionary.xml",
             "handwriting_math_verification.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 3,
+        "examples": {
+            "max": 2,
+            "images": []
+        },
         "analysis_text": "handwritten mathematical content",
         "expected_output_tokens": 8000,
         "model_selections": {

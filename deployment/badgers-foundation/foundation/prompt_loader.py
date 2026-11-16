@@ -6,6 +6,7 @@ Supports both local file system and S3-based loading.
 """
 
 import logging
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 
@@ -17,7 +18,9 @@ try:
         default_key,
         manifest_prompt_defaults,
         prompt_key,
+        manifest_examples,
     )
+    from .message_chain_builder import MessageChainError, parse_conversation_script
 except ImportError:  # Imported as a top-level module in some layouts.
     from foundation.prompt_keys import (
         CORE_PROMPT_FILES,
@@ -26,7 +29,9 @@ except ImportError:  # Imported as a top-level module in some layouts.
         default_key,
         manifest_prompt_defaults,
         prompt_key,
+        manifest_examples,
     )
+    from foundation.message_chain_builder import MessageChainError, parse_conversation_script
 # Find project root
 # This file is in badgers-foundation/foundation/, so parent.parent gets us to badgers-foundation/
 PROJECT_ROOT = Path(__file__).parent.parent.resolve()
@@ -34,6 +39,14 @@ PROJECT_ROOT = Path(__file__).parent.parent.resolve()
 
 class PromptLoadError(Exception):
     """Raised when prompt loading fails."""
+
+
+@dataclass(frozen=True)
+class ExampleAssets:
+    """The few-shot examples a call uses: the framing script and the raw example images."""
+
+    script: Optional[str] = None
+    images: List[bytes] = field(default_factory=list)
 
 
 class PromptLoader:
@@ -71,11 +84,13 @@ class PromptLoader:
             from foundation.s3_config_loader import (
                 config_key,
                 load_core_prompt_from_s3,
+                load_example_bytes_from_s3,
                 load_prompt_with_default,
                 S3ConfigError,
             )
 
             self._load_prompt_from_s3 = load_prompt_with_default
+            self._load_example_bytes = load_example_bytes_from_s3
             self._load_core_prompt_from_s3 = load_core_prompt_from_s3
             self._config_key = config_key
             self._S3ConfigError = S3ConfigError
@@ -190,6 +205,49 @@ class PromptLoader:
 
         except Exception as e:
             raise PromptLoadError(f"Failed to load system prompt: {e}") from e
+
+    def load_examples(self, specialist_config: Dict[str, Any]) -> ExampleAssets:
+        """Load the few-shot examples the manifest's ``examples`` block selects.
+
+        Takes the first ``examples.max`` images, in the order listed, and the conversation
+        script that frames them. A specialist with no ``examples``, a ``max`` of 0 or an empty
+        image list gets none. Any listed file that cannot be loaded, or a script that is not
+        valid, raises: the manifest names exactly what to use.
+        """
+        try:
+            examples = manifest_examples(specialist_config)
+        except PromptReferenceError as e:
+            raise PromptLoadError(str(e)) from e
+        if not examples or examples["max"] == 0 or not examples["images"]:
+            return ExampleAssets()
+        selected = examples["images"][: examples["max"]]
+        name = self.specialist_name or specialist_config.get("name") or ""
+        try:
+            if self.config_source == "s3":
+                script = self._load_prompt_from_s3(
+                    self.s3_bucket, name, examples["conversation"], [], self.custom
+                )
+                images = [
+                    self._load_example_bytes(self.s3_bucket, name, entry, self.custom)
+                    for entry in selected
+                ]
+            else:
+                root = PROJECT_ROOT.parent / "s3_files" / "prompts"
+                script = (root / prompt_key(name, examples["conversation"])).read_text(
+                    encoding="utf-8"
+                )
+                images = [(root / prompt_key(name, entry)).read_bytes() for entry in selected]
+            parse_conversation_script(script)
+        except (OSError, PromptReferenceError, MessageChainError) as e:
+            raise PromptLoadError(f"{name}: could not load few-shot examples: {e}") from e
+        except Exception as e:
+            if self.config_source == "s3" and isinstance(e, self._S3ConfigError):
+                raise PromptLoadError(f"{name}: could not load few-shot examples: {e}") from e
+            raise
+        if any(not image for image in images):
+            raise PromptLoadError(f"{name}: a few-shot example image is empty")
+        self.logger.info("Loaded %d few-shot example image(s) for %s", len(images), name)
+        return ExampleAssets(script=script, images=images)
 
     def replace_placeholders(self, text: str, placeholders: Dict[str, str]) -> str:
         """

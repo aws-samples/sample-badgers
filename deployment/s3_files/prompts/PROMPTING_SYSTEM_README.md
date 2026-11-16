@@ -23,6 +23,37 @@ never match a staged object. Every listed file must exist and be non-empty: the 
 fails on a missing, empty or malformed reference, and a specialist fails at runtime rather than
 running on a partial prompt.
 
+### Few-shot examples
+
+A vision specialist can show the model example images before the page it must read. The manifest
+declares them in an `examples` block:
+
+```json
+"examples": {
+  "max": 2,
+  "conversation": "charts_conversation_example.xml",
+  "images": ["few-shot-images/example_chart_1.png", "few-shot-images/example_chart_2.png"]
+}
+```
+
+- `images` lists the example files in priority order; one call uses the first `max` of them, and
+  `max` is at most 2 because every example adds input tokens to every call. An empty `images`
+  list means the specialist runs without examples; adding real example files to it, and
+  naming them there, turns examples on.
+- `conversation` is the script that frames the examples. It is required whenever images are
+  listed and is a dialogue of `<step>` elements, each with a `<user>` and optionally an
+  `<assistant>` turn. One `<user>` turn holds an `<example_images>` block and one holds an
+  `<image_to_analyze>` block; their placeholders are replaced with the real images. The dialogue
+  tells the model the examples are reference only and that the next image is the only one to
+  analyze, so it does not mistake an example for the page. A trailing assistant turn is dropped
+  so the request ends on a user turn. `shared/few_shot_conversation.xml` is a generic script a
+  specialist can name.
+- Entries follow the prompt-file rules (specialist-relative, or `shared/`). Every listed file must
+  exist; a missing image fails the staging check and the call, it is never skipped.
+
+Specialists created in the custom specialist wizard get the same block: the images uploaded in the
+wizard are listed, and the shared script is copied beside them.
+
 Some specialists need named pieces of prompt instead of one composed prompt. They declare
 `prompt_slots`, a map from the slot name their code asks for (for example `system`) to a prompt
 file, in place of or beside `prompt_files`; slot files follow the same rules. A manifest can also
@@ -479,8 +510,7 @@ Each specialist has a manifest file in `manifests/` with this structure:
             "full_text_help.xml",
             "full_text_dictionary.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 0,
+        "examples": { "max": 2, "images": [] },
         "analysis_text": "full text content",
         "expected_output_tokens": 6000,
         "output_extension": "xml"

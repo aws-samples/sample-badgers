@@ -40,8 +40,10 @@
             "page_types/page_type_rules.xml",
             "page_types/page_type_tasks_extraction.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 0,
+        "examples": {
+            "max": 2,
+            "images": []
+        },
         "analysis_text": "page type and content",
         "expected_output_tokens": 1000,
         "model_selections": {

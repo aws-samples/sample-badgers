@@ -44,8 +44,10 @@
             "elements_help.xml",
             "elements_dictionary.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 0,
+        "examples": {
+            "max": 2,
+            "images": []
+        },
         "analysis_text": "document elements",
         "expected_output_tokens": 2500,
         "model_selections": {

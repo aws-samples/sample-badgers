@@ -42,8 +42,15 @@
             "code_block_format.xml",
             "code_block_help.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 3,
+        "examples": {
+            "max": 2,
+            "conversation": "shared/few_shot_conversation.xml",
+            "images": [
+                "few-shot-images/code-block-example-1.png",
+                "few-shot-images/code-block-example-2.png",
+                "few-shot-images/code-block-example-3.png"
+            ]
+        },
         "analysis_text": "code block content",
         "expected_output_tokens": 3000,
         "model_selections": {

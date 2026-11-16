@@ -43,8 +43,17 @@
             "decision_tree_help.xml",
             "decision_tree_verification.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 3,
+        "examples": {
+            "max": 2,
+            "conversation": "decision_tree_conversation_example.xml",
+            "images": [
+                "few-shot-images/example-clinical-decision-tree-1.png",
+                "few-shot-images/example-clinical-decision-tree-2.png",
+                "few-shot-images/example-clinical-decision-tree-3.png",
+                "few-shot-images/example-clinical-decision-tree-4.png",
+                "few-shot-images/example-clinical-decision-tree-5.png"
+            ]
+        },
         "analysis_text": "clinical decision tree",
         "expected_output_tokens": 2500,
         "model_selections": {

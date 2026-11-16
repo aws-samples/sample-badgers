@@ -44,8 +44,16 @@
             "diagrams_help.xml",
             "diagrams_two_step_verfication_process.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 3,
+        "examples": {
+            "max": 2,
+            "conversation": "diagrams_conversation_example.xml",
+            "images": [
+                "few-shot-examples/example_diagram_1.png",
+                "few-shot-examples/example_diagram_2.png",
+                "few-shot-examples/example_diagram_3.png",
+                "few-shot-examples/example_diagram_4.png"
+            ]
+        },
         "analysis_text": "diagram content",
         "expected_output_tokens": 3500,
         "model_selections": {

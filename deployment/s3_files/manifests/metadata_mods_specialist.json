@@ -40,8 +40,10 @@
             "mods_format.xml",
             "mods_dictionary.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 0,
+        "examples": {
+            "max": 2,
+            "images": []
+        },
         "analysis_text": "MODS metadata",
         "expected_output_tokens": 2000,
         "model_selections": {

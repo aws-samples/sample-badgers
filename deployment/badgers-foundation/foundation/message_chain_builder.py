@@ -2,18 +2,104 @@
 Message chain building functionality for specialist system.
 
 Handles construction of message chains for Bedrock invocation with examples and target images.
+
+Few-shot examples are framed by a conversation script, a file the manifest names. The script is
+a dialogue that tells the model the example images are reference only, then that the next image
+is the only one to analyze, so the model does not mistake an example for the page it must read.
+Its format is a sequence of ``<step>`` elements, each with a ``<user>`` and optionally an
+``<assistant>`` turn::
+
+    <step><user>The following images are EXAMPLES. Do not analyze these.</user>
+          <assistant>Understood.</assistant></step>
+    <step><user><example_images><example_image>[placeholder]</example_image></example_images></user>
+          <assistant>Received.</assistant></step>
+    <step><user><image_to_analyze>[placeholder]</image_to_analyze></user></step>
+
+Exactly one ``<example_images>`` and one ``<image_to_analyze>`` must appear. The placeholders are
+replaced by the real images: one image block for each example actually loaded, and the target
+page. A trailing assistant turn is dropped so the request ends on a user turn.
 """
 
 import logging
-import os
-from pathlib import Path
-from typing import Dict, Any, List, Union, Optional
+from typing import Dict, Any, List, Optional
+
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 
 
 class MessageChainError(Exception):
     """Raised when message chain building fails."""
 
     pass
+
+
+_EXAMPLES = "examples"
+_TARGET = "target"
+_TEXT = "text"
+
+
+def _normalized_text(element) -> str:
+    return " ".join("".join(element.itertext()).split())
+
+
+def parse_conversation_script(script_xml: str) -> List[Dict[str, str]]:
+    """Parse a conversation script into ordered turns.
+
+    Each turn is ``{"role": "user"|"assistant", "kind": "text"|"examples"|"target", "text": ...}``.
+    Raises ``MessageChainError`` for a script that is not well formed, has no steps, a step
+    without a user turn, an empty turn, or does not contain exactly one example block and one
+    target block. Used at runtime and by the staging check, so a bad script is caught before
+    anything is deployed.
+    """
+    try:
+        root = ElementTree.fromstring(script_xml)
+    except (ElementTree.ParseError, DefusedXmlException) as error:
+        raise MessageChainError(f"Conversation script is not valid XML: {error}") from error
+
+    steps = root.findall("step")
+    if not steps:
+        raise MessageChainError("Conversation script has no <step> elements")
+
+    turns: List[Dict[str, str]] = []
+    examples_blocks = 0
+    target_blocks = 0
+    for number, step in enumerate(steps, start=1):
+        user = step.find("user")
+        if user is None:
+            raise MessageChainError(f"Conversation script step {number} has no <user> turn")
+        if user.find("example_images") is not None:
+            examples_blocks += 1
+            turns.append({"role": "user", "kind": _EXAMPLES, "text": ""})
+        elif user.find("image_to_analyze") is not None:
+            target_blocks += 1
+            turns.append({"role": "user", "kind": _TARGET, "text": ""})
+        else:
+            text = _normalized_text(user)
+            if not text:
+                raise MessageChainError(f"Conversation script step {number} has an empty user turn")
+            turns.append({"role": "user", "kind": _TEXT, "text": text})
+        assistant = step.find("assistant")
+        if assistant is not None:
+            text = _normalized_text(assistant)
+            if not text:
+                raise MessageChainError(
+                    f"Conversation script step {number} has an empty assistant turn"
+                )
+            turns.append({"role": "assistant", "kind": _TEXT, "text": text})
+
+    if examples_blocks != 1 or target_blocks != 1:
+        raise MessageChainError(
+            "Conversation script needs exactly one <example_images> and one <image_to_analyze>; "
+            f"found {examples_blocks} and {target_blocks}"
+        )
+    return turns
+
+
+def _image_block(base64_data: str) -> Dict[str, Any]:
+    return {
+        "type": "image",
+        "source": {"type": "base64", "media_type": "image/jpeg", "data": base64_data},
+    }
 
 
 class MessageChainBuilder:
@@ -28,16 +114,16 @@ class MessageChainBuilder:
         target_image: str,
         examples: List[str],
         analysis_text: str,
-        max_examples: int,
+        conversation_script: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """
         Create a complete message chain for Bedrock invocation.
 
         Args:
             target_image: Base64 encoded target image
-            examples: List of base64 encoded example images
+            examples: Base64 encoded example images, already limited by the caller
             analysis_text: Text describing what type of analysis to perform
-            max_examples: Maximum number of examples to include
+            conversation_script: The manifest's conversation script, required with examples
 
         Returns:
             List of message dictionaries for Bedrock
@@ -46,84 +132,72 @@ class MessageChainBuilder:
             MessageChainError: If message chain creation fails
         """
         try:
-            messages = []
-
-            # Add examples to the message chain
             if examples:
-                limited_examples = examples[:max_examples]
-                self.logger.info(
-                    "Adding %d examples (limited from %d) to message chain",
-                    len(limited_examples),
-                    len(examples),
+                if not conversation_script:
+                    raise MessageChainError(
+                        "Examples were loaded without a conversation script to frame them"
+                    )
+                messages = self.create_conversation_chain(
+                    conversation_script, examples, target_image, analysis_text
                 )
-                self.add_examples_to_chain(messages, limited_examples, analysis_text)
-            else:
-                self.logger.info("No examples provided for message chain")
+                self.logger.info(
+                    "Created message chain with %d examples and %d messages",
+                    len(examples),
+                    len(messages),
+                )
+                return messages
 
-            # Add the target image for analysis
+            messages: List[Dict[str, Any]] = []
+            self.logger.info("No examples provided for message chain")
             self.add_target_image(messages, target_image, analysis_text)
-
             self.logger.info("Created message chain with %d messages", len(messages))
             return messages
 
+        except MessageChainError:
+            raise
         except Exception as e:
             raise MessageChainError(f"Failed to create message chain: {e}") from e
 
-    def add_examples_to_chain(
-        self, messages: List[Dict[str, Any]], examples: List[str], analysis_text: str
-    ) -> None:
-        """
-        Add example images to the message chain as few-shot examples.
+    def create_conversation_chain(
+        self,
+        script_xml: str,
+        examples: List[str],
+        target_image: str,
+        analysis_text: str,
+    ) -> List[Dict[str, Any]]:
+        """Build the chain the conversation script describes, with the real images in place."""
+        if not target_image or not target_image.strip():
+            raise MessageChainError("Target image cannot be empty")
+        if any(not example or not example.strip() for example in examples):
+            raise MessageChainError("Example images cannot be empty")
 
-        Args:
-            messages: Message list to append to
-            examples: List of base64 encoded example images
-            analysis_text: Text describing the analysis type
+        messages: List[Dict[str, Any]] = []
+        for turn in parse_conversation_script(script_xml):
+            if turn["role"] == "assistant":
+                content: List[Dict[str, Any]] = [{"type": "text", "text": turn["text"]}]
+            elif turn["kind"] == _EXAMPLES:
+                content = [_image_block(example) for example in examples]
+            elif turn["kind"] == _TARGET:
+                content = [
+                    _image_block(target_image),
+                    {
+                        "type": "text",
+                        "text": (
+                            f"Please analyze the {analysis_text} in this image and provide "
+                            "a detailed transcription."
+                        ),
+                    },
+                ]
+            else:
+                content = [{"type": "text", "text": turn["text"]}]
+            messages.append({"role": turn["role"], "content": content})
 
-        Raises:
-            MessageChainError: If adding examples fails
-        """
-        try:
-            for i, example_image in enumerate(examples):
-                if not example_image or not example_image.strip():
-                    self.logger.warning("Skipping empty example image %d", i)
-                    continue
-
-                # User message with example image
-                user_message = {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": "image/jpeg",
-                                "data": example_image,
-                            },
-                        },
-                        {
-                            "type": "text",
-                            "text": f"Please analyze the {analysis_text} in this image.",
-                        },
-                    ],
-                }
-
-                # Assistant response (placeholder for few-shot learning)
-                assistant_message = {
-                    "role": "assistant",
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": f"I can see {analysis_text} in this image. Let me analyze it carefully and provide a detailed transcription.",
-                        }
-                    ],
-                }
-
-                messages.extend([user_message, assistant_message])
-                self.logger.debug("Added example %d to message chain", i + 1)
-
-        except Exception as e:
-            raise MessageChainError(f"Failed to add examples to chain: {e}") from e
+        # The request must end on a user turn: a trailing assistant turn would be a prefill,
+        # which newer models reject.
+        while messages and messages[-1]["role"] == "assistant":
+            messages.pop()
+        self.validate_message_chain(messages)
+        return messages
 
     def add_target_image(
         self, messages: List[Dict[str, Any]], image: str, analysis_text: str
@@ -146,14 +220,7 @@ class MessageChainBuilder:
             target_message = {
                 "role": "user",
                 "content": [
-                    {
-                        "type": "image",
-                        "source": {
-                            "type": "base64",
-                            "media_type": "image/jpeg",
-                            "data": image,
-                        },
-                    },
+                    _image_block(image),
                     {
                         "type": "text",
                         "text": f"Please analyze the {analysis_text} in this image and provide a detailed transcription.",
@@ -166,74 +233,6 @@ class MessageChainBuilder:
 
         except Exception as e:
             raise MessageChainError(f"Failed to add target image to chain: {e}") from e
-
-    def load_example_images(
-        self, examples_path: str, max_examples: int, image_processor
-    ) -> List[str]:
-        """
-        Load example images from directory and convert to base64.
-
-        Args:
-            examples_path: Path to directory containing example images
-            max_examples: Maximum number of examples to load
-            image_processor: ImageProcessor instance for conversion
-
-        Returns:
-            List of base64 encoded example images
-
-        Raises:
-            MessageChainError: If loading examples fails
-        """
-        try:
-            examples_dir = Path(examples_path)
-            if not examples_dir.exists():
-                self.logger.warning("Examples directory not found: %s", examples_path)
-                return []
-
-            if not examples_dir.is_dir():
-                self.logger.warning(
-                    "Examples path is not a directory: %s", examples_path
-                )
-                return []
-
-            # Find image files
-            image_extensions = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
-            image_files = []
-
-            for file_path in examples_dir.iterdir():
-                if file_path.is_file() and file_path.suffix.lower() in image_extensions:
-                    image_files.append(file_path)
-
-            if not image_files:
-                self.logger.warning("No image files found in: %s", examples_path)
-                return []
-
-            # Sort for consistent ordering
-            image_files.sort()
-
-            # Limit to max_examples
-            image_files = image_files[:max_examples]
-
-            # Convert to base64
-            examples = []
-            for image_file in image_files:
-                try:
-                    base64_image = image_processor.image_to_base64(str(image_file))
-                    examples.append(base64_image)
-                    self.logger.debug("Loaded example image: %s", image_file.name)
-                except Exception as e:
-                    self.logger.warning(
-                        "Failed to load example image %s: %s", image_file, e
-                    )
-                    continue
-
-            self.logger.info(
-                "Loaded %d example images from %s", len(examples), examples_path
-            )
-            return examples
-
-        except Exception as e:
-            raise MessageChainError(f"Failed to load example images: {e}") from e
 
     def validate_message_chain(self, messages: List[Dict[str, Any]]) -> bool:
         """
@@ -288,5 +287,8 @@ class MessageChainBuilder:
                     raise MessageChainError(
                         f"Message {i} content item {j} has invalid type: {content_item['type']}"
                     )
+
+        if messages[-1]["role"] != "user":
+            raise MessageChainError("Message chain must end with a user message")
 
         return True

@@ -275,7 +275,6 @@ def _initialize_specialist_from_env(specialist_name: str):
         config["prompt_base_path"] = str(
             Path("/var/task") / config["prompt_base_path"]
         )
-        config["examples_path"] = str(Path("/var/task") / config["examples_path"])
         config_source = "local"
 
     specialist = object.__new__(SpecialistFoundation)

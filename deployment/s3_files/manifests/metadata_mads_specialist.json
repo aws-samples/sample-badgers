@@ -41,8 +41,10 @@
             "mads_dictionary.xml",
             "mads_user_guidelines.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 0,
+        "examples": {
+            "max": 2,
+            "images": []
+        },
         "analysis_text": "MADS 2.1 metadata",
         "expected_output_tokens": 2000,
         "model_selections": {

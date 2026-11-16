@@ -151,7 +151,7 @@ JSON configuration files defining each specialist tool's metadata, model selecti
 
 Each manifest contains:
 - `tool`: MCP tool definition (name, description, inputSchema including `audit_mode` boolean)
-- `specialist`: Model selection, prompt files, examples configuration, `max_output_tokens` (the output limit sent to the model), `temperature`, and `expected_output_tokens` (typical output length for cost estimates only, never a limit)
+- `specialist`: Model selection, prompt files, examples configuration, an `examples` block (few-shot images and the script that frames them, at most 2 used per call), `max_output_tokens` (the output limit sent to the model), `temperature`, and `expected_output_tokens` (typical output length for cost estimates only, never a limit)
 - `metadata`: Version, dependencies, and `specialist_type`
 
 ---

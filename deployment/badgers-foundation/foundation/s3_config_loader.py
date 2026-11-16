@@ -143,6 +143,32 @@ def load_prompt_from_s3(
         raise S3ConfigError(f"Unexpected error loading prompt: {e}") from e
 
 
+@lru_cache(maxsize=16)
+def load_example_bytes_from_s3(
+    bucket: str, specialist_name: str, entry: str, custom: bool = False
+) -> bytes:
+    """Load one few-shot example image (raw bytes) from ``prompts/`` in the config bucket.
+
+    A missing or empty object raises: the manifest lists exactly the examples to use.
+    """
+    try:
+        relative_key = prompt_key(specialist_name, entry)
+        key = config_key(
+            f"custom-specialists/prompts/{relative_key}" if custom else f"prompts/{relative_key}"
+        )
+        content = boto3.client("s3").get_object(Bucket=bucket, Key=key)["Body"].read()
+    except ClientError as e:
+        error_code = e.response.get("Error", {}).get("Code", "Unknown")
+        raise S3ConfigError(f"Example image {specialist_name}/{entry} could not be loaded: {error_code}") from e
+    except PromptReferenceError as e:
+        raise S3ConfigError(str(e)) from e
+    except Exception as e:
+        raise S3ConfigError(f"Unexpected error loading example image: {e}") from e
+    if not content:
+        raise S3ConfigError(f"Example image {specialist_name}/{entry} is empty")
+    return content
+
+
 @lru_cache(maxsize=256)
 def load_default_prompt_from_s3(bucket: str, specialist_name: str, prompt_file: str) -> str:
     """Load the default stand-in for a prompt file (``defaults/<specialist>/<file>``)."""
@@ -234,4 +260,5 @@ def clear_s3_cache():
     load_prompt_from_s3.cache_clear()
     load_core_prompt_from_s3.cache_clear()
     load_default_prompt_from_s3.cache_clear()
+    load_example_bytes_from_s3.cache_clear()
     logger.info("Cleared S3 config caches")

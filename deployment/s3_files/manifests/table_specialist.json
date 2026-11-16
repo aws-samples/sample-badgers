@@ -46,8 +46,18 @@
             "table_two_step_verfication_process.xml",
             "table_dictionary.xml"
         ],
-        "examples_path": "prompts",
-        "max_examples": 3,
+        "examples": {
+            "max": 2,
+            "conversation": "table_conversation_example.xml",
+            "images": [
+                "few-shot-examples/example-table-1.png",
+                "few-shot-examples/example-table-2.png",
+                "few-shot-examples/example-table-3.png",
+                "few-shot-examples/example-table-4.png",
+                "few-shot-examples/example-table-5.png",
+                "few-shot-examples/example-table-6.png"
+            ]
+        },
         "analysis_text": "table data",
         "expected_output_tokens": 10000,
         "model_selections": {
