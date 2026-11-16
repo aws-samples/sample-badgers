@@ -31,7 +31,6 @@
     "specialist": {
         "name": "metadata_mods_specialist",
         "description": "Analyzes document images to extract MODS compliant metadata",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "mods_job_role.xml",
             "mods_context.xml",

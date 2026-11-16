@@ -31,7 +31,6 @@
     "specialist": {
         "name": "keyword_topic_specialist",
         "description": "This specialist extracts semantic keywords and topics from source material. ",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "keyword_topic_gestalt.xml",

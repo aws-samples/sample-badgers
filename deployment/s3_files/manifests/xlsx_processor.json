@@ -21,7 +21,6 @@
     "description": "Safely parses XLSX OOXML into authoritative BADGERS-native workbook, formula, table, and visual-object evidence without opening a spreadsheet application or executing workbook content. It conditionally adds bounded Vision evidence for supported embedded raster visuals before returning one canonical result.",
     "output_extension": "xml",
     "revision_eligible": false,
-    "prompt_specialist_prompt_base_path": "prompts",
     "prompt_files": [
       "xlsx_visual_job_role.xml",
       "xlsx_visual_context.xml",

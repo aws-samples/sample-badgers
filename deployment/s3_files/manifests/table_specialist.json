@@ -32,7 +32,6 @@
         "name": "table_specialist",
         "description": "Analyzes table images to extract structured data and content",
         "enhancement_eligible": false,
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "shared/uncertainty_flags.xml",

@@ -150,7 +150,6 @@ class ConfigurationManager:
             "name",
             "description",
             "model_id",
-            "prompt_base_path",
             "prompt_files",
             "analysis_text",
             "wrapper_path",

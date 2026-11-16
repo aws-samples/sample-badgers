@@ -246,7 +246,7 @@ sub-types will increment the major version.
 ## Source of Truth
 
 The canonical definitions live in:
-- **XSD**: `deployment/s3_files/prompts/elements_specialist/schema/schema_elements.xsd`
-- **Dictionary**: `deployment/s3_files/prompts/elements_specialist/elements_dictionary.xml`
+- **XSD**: [`badgers-elements.xsd`](badgers-elements.xsd) in this directory
+- **Dictionary**: `deployment/s3_files/prompts/elements_specialist/elements_dictionary.xml`, which is deployed with the elements specialist's prompts
 
-The files in this `schemas/` directory are published copies for external consumption.
+The XSDs in this `schemas/` directory are the single copy; no second copy is kept in the prompts.

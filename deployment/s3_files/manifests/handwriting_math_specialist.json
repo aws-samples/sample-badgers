@@ -32,7 +32,6 @@
         "name": "handwriting_math_specialist",
         "description": "Analyzes handwritten mathematical content to extract LaTeX transcriptions, solution chains, geometric figures, and pedagogical structure",
         "enhancement_eligible": true,
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "shared/uncertainty_flags.xml",

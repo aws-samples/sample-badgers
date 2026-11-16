@@ -233,22 +233,23 @@ def test_prompt_loader_s3_mode_falls_back_per_file(
     monkeypatch.delenv("CONFIG_PREFIX", raising=False)
     module.clear_s3_cache()
     loader = prompt_loader.PromptLoader(config_source="s3", s3_bucket="bucket", specialist_name="demo")
-    text = loader.load_prompt_files("ignored", ["a.xml", "b.xml"], ["b.xml"])
+    text = loader.load_prompt_files(["a.xml", "b.xml"], ["b.xml"])
     assert text == "<a/>\n\n<b-default/>"
     with pytest.raises(prompt_loader.PromptLoadError, match="b.xml"):
-        loader.load_prompt_files("ignored", ["a.xml", "b.xml"], [])
+        loader.load_prompt_files(["a.xml", "b.xml"], [])
     module.clear_s3_cache()
 
 
-def test_prompt_loader_local_mode_falls_back_to_the_default_tree(real_foundation) -> None:
+def test_prompt_loader_local_mode_falls_back_to_the_default_tree(
+    real_foundation, tmp_path: Path
+) -> None:
     prompt_loader = real_foundation("foundation.prompt_loader")
-    loader = prompt_loader.PromptLoader(config_source="local", specialist_name="region_inspector")
-    with tempfile.TemporaryDirectory() as temporary_directory:
-        empty_dir = Path(temporary_directory)
-        text = loader.load_prompt_files(
-            str(empty_dir), ["blind_read_system.txt"], ["blind_read_system.txt"]
-        )
-    assert text == (S3_FILES / "defaults/region_inspector/blind_read_system.txt").read_text(encoding="utf-8").strip()
-    with tempfile.TemporaryDirectory() as temporary_directory:
-        with pytest.raises(prompt_loader.PromptLoadError, match="not found"):
-            loader.load_prompt_files(temporary_directory, ["blind_read_system.txt"], [])
+    (tmp_path / "defaults" / "demo").mkdir(parents=True)
+    (tmp_path / "defaults" / "demo" / "a.txt").write_text("default text", encoding="utf-8")
+    (tmp_path / "prompts" / "demo").mkdir(parents=True)
+    loader = prompt_loader.PromptLoader(
+        config_source="local", specialist_name="demo", config_root=tmp_path
+    )
+    assert loader.load_prompt_files(["a.txt"], ["a.txt"]) == "default text"
+    with pytest.raises(prompt_loader.PromptLoadError, match="not found"):
+        loader.load_prompt_files(["a.txt"], [])

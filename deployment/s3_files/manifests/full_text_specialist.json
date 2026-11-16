@@ -40,7 +40,6 @@
             ]
         },
         "max_retries": 3,
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "shared/uncertainty_flags.xml",

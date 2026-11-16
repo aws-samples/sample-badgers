@@ -31,7 +31,6 @@
     "specialist": {
         "name": "robust_elements_specialist",
         "description": "Analyzes document structure and extracts elements with precise bounding box coordinates",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "robust_elements_job_role.xml",
             "robust_elements_context.xml",

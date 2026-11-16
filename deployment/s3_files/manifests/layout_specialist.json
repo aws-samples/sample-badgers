@@ -31,7 +31,6 @@
     "specialist": {
         "name": "layout_specialist",
         "description": "Analyzes document images to extract layout structure and spatial organization",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "layout_gestalt.xml",

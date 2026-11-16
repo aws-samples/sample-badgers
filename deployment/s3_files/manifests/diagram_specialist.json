@@ -32,7 +32,6 @@
         "name": "diagram_specialist",
         "description": "Analyzes diagram images to extract structural and textual information",
         "enhancement_eligible": false,
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "diagrams_gestalt.xml",

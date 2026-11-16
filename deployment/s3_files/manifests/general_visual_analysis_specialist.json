@@ -31,7 +31,6 @@
     "specialist": {
         "name": "general_visual_analysis_specialist",
         "description": "Analyzes generic visual elements in documents to identify and describe visual content",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "general_visual_analysis_gestalt.xml",

@@ -31,7 +31,6 @@
     "specialist": {
         "name": "edu_transcript_specialist",
         "description": "Analyze educational transcripts of various sorts.",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "edu_transcript_gestalt.xml",

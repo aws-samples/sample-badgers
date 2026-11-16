@@ -20,6 +20,7 @@ from .prompt_loader import PromptLoader
 from .image_processor import ImageProcessor
 from .bedrock_client import BedrockClient
 from .message_chain_builder import MessageChainBuilder
+from .prompt_keys import manifest_prompt_defaults
 from .model_selection import (
     ModelSelectionError,
     dynamic_tokens_config,
@@ -249,17 +250,10 @@ class SpecialistFoundation:
                 self.config_manager.load_config(self.config_path)
             )
 
-            # Validate prompt files exist
-            prompt_base_path = Path(self.config["prompt_base_path"])
-            for prompt_file in self.config["prompt_files"]:
-                prompt_path = prompt_base_path / prompt_file
-                if not prompt_path.exists():
-                    raise AnalysisError(f"Prompt file not found: {prompt_path}")
-
-            # Validate wrapper file exists
-            wrapper_path = Path(self.config["wrapper_path"])
-            if not wrapper_path.exists():
-                raise AnalysisError(f"Wrapper file not found: {wrapper_path}")
+            # Every prompt file the manifest lists (or its declared default) must load.
+            self.prompt_loader.load_prompt_files(
+                self.config["prompt_files"], manifest_prompt_defaults(self.config)
+            )
 
             return True
 
@@ -320,8 +314,6 @@ class SpecialistFoundation:
                     manifest_dir = manifest_path.parent
 
                     for path_key in [
-                        "prompt_base_path",
-                        "prompt_specialist_prompt_base_path",
                         "wrapper_path",
                     ]:
                         if path_key in specialist_config:

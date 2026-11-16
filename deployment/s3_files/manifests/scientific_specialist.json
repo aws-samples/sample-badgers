@@ -31,7 +31,6 @@
     "specialist": {
         "name": "scientific_specialist",
         "description": "Analyzes scientific document images to extract LaTeX formulas and mathematical expressions",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "latex_formulas/latex_job_role.xml",
             "latex_formulas/latex_context.xml",

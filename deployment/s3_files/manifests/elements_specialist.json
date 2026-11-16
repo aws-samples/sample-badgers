@@ -31,7 +31,6 @@
     "specialist": {
         "name": "elements_specialist",
         "description": "Analyzes document images to extract and identify structural elements",
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "shared/gestalt_perception_foundation.xml",
             "shared/uncertainty_flags.xml",

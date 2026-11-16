@@ -500,7 +500,6 @@ Each specialist has a manifest file in `manifests/` with this structure:
             "fallback_list": ["us.openai.gpt-5.6-terra", "us.amazon.nova-2-lite-v1:0"]
         },
         "max_retries": 3,
-        "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
             "full_text_job_role.xml",
             "full_text_context.xml",
