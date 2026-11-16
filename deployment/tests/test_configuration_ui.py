@@ -632,3 +632,15 @@ def test_toast_appears_top_right_and_fades_quickly() -> None:
     assert "window.setTimeout(()=>e.classList.remove('on'),2200)" in _HTML
     assert "window.clearTimeout(toastTimer)" in _HTML
     assert 'role="status"' in _HTML.split('id="toast"', 1)[1].split(">", 1)[0]
+
+
+def test_model_region_placeholder_is_light_and_italic() -> None:
+    assert "#models-region::placeholder{color:#a3aabb;font-style:italic;opacity:1}" in _HTML
+
+
+def test_model_region_input_explains_what_to_enter() -> None:
+    assert 'placeholder="e.g. us-west-2"' in _HTML
+    assert 'aria-describedby="models-region-help"' in _HTML
+    help_text = _HTML.split('id="models-region-help">', 1)[1].split("</small>", 1)[0]
+    assert "Region you plan to deploy to" in help_text
+    assert "AWS_REGION" in help_text
