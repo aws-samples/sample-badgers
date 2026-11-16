@@ -39,7 +39,7 @@ Contains configuration for the orchestrating agent that coordinates PDF analysis
 
 | File                                      | Purpose                                                                                                                                                                                                           |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent_model_config.json`                 | Model selection (Claude Opus 4.6), temperature, max tokens, and adaptive-thinking `effort`. Read by `main-websocket.py`, which forwards `thinking` and `output_config.effort` to Bedrock as siblings — not nested |
+| `agent_model_config.json`                 | Model selection (Claude Opus 4.7), temperature, max tokens, and adaptive-thinking `effort`. Read by `main-websocket.py`, which forwards `thinking` and `output_config.effort` to Bedrock as siblings — not nested |
 | `agent_operating_environment_config.json` | ⚠️ **Critical** — Operating environment context injected into all prompts (agent + specialists). See below.                                                                                                        |
 
 ### ⚠️ Operating Environment Configuration

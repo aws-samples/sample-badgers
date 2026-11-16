@@ -99,7 +99,7 @@
         "correlation_specialist": {
             "prompt_tokens": 2308,
             "expected_output_tokens": 20000,
-            "default_model": "Claude Opus 4.6"
+            "default_model": "Claude Opus 4.7"
         },
         "decision_tree_specialist": {
             "prompt_tokens": 6762,
@@ -179,7 +179,7 @@
         "remediation_specialist": {
             "prompt_tokens": 6315,
             "expected_output_tokens": 6000,
-            "default_model": "Claude Opus 4.6"
+            "default_model": "Claude Opus 4.7"
         },
         "robust_elements_specialist": {
             "prompt_tokens": 3014,
@@ -194,7 +194,7 @@
         "war_map_specialist": {
             "prompt_tokens": 8631,
             "expected_output_tokens": 6000,
-            "default_model": "Claude Opus 4.6"
+            "default_model": "Claude Opus 4.7"
         }
     }
 }

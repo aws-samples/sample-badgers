@@ -48,7 +48,7 @@
         "analysis_text": "war and battle map content",
         "expected_output_tokens": 6000,
         "model_selections": {
-            "primary": "us.anthropic.claude-opus-4-6-v1",
+            "primary": "us.anthropic.claude-opus-4-7",
             "fallback_list": [
                 "us.anthropic.claude-sonnet-4-6",
                 "us.openai.gpt-5.6-terra",
