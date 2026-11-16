@@ -32,6 +32,7 @@
         "name": "full_text_specialist",
         "description": "Analyzes document images to extract all text content while maintaining natural reading order",
         "enhancement_eligible": true,
+        "requires": ["vision"],
         "model_selections": {
             "primary": "us.anthropic.claude-sonnet-4-6",
             "fallback_list": [

@@ -1799,6 +1799,20 @@ preflight_model_access() {
 # version, which passed raw JSON to `invoke-model --body`; under AWS CLI v2 that
 # fails base64 decoding, and the resulting error matched none of the greps
 # below, so the test reported success no matter what.
+# Map every selected specialist onto a model this account verifiably can use, using a fresh
+# account check when the saved one is old. It stops the deployment when a specialist has no
+# usable model (for example no model that accepts images for a specialist that reads pages),
+# and saves the result so the release and the CDK app use exactly the models verified here.
+preflight_model_mapping() {
+  log_info "Mapping specialists onto the models this account can use..."
+  python3 "${DEPLOYMENT_DIR}/model_mapping.py" resolve \
+    --state "$(state_file)" --profile "${BADGERS_PROFILE}" --region "${AWS_REGION}" \
+    "${SPECIALIST_PACK_ARGS[@]}" "${SPECIALIST_DIRECT_ARGS[@]}" || {
+    log_error "A specialist has no model it can run on. See the report above."
+    return 1
+  }
+}
+
 preflight_model_invocation() {
   log_info "Testing model invocations (this may take 10-20 seconds)..."
   local failed=0 rows model_id _base transport

@@ -56,6 +56,11 @@
         "description": "Enhances historical document images using OpenCV for better vision LLM processing",
         "enhancement_eligible": false,
         "is_gateway_tool": true,
+        "requires": ["vision"],
+        "model_selections": {
+            "primary": "us.anthropic.claude-sonnet-4-6",
+            "fallback_list": []
+        },
         "prompt_files": [
             "system_prompt.xml"
         ],

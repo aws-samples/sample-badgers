@@ -47,6 +47,7 @@
         },
         "analysis_text": "keyword_topic_specialist",
         "expected_output_tokens": 1500,
+        "requires": ["vision"],
         "model_selections": {
             "primary": "us.anthropic.claude-sonnet-4-6",
             "fallback_list": [

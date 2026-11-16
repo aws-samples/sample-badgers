@@ -15,6 +15,8 @@ set -euo pipefail
 #   ./deploy.sh models      # Show the model guide and the last saved account check
 #   ./deploy.sh models discover [--region R] [--no-probe]
 #                           # Check which Bedrock models this account can use (changes nothing)
+#   ./deploy.sh models map resolve|set|confirm|show --state FILE --profile PRODUCT
+#                           # Map each specialist onto a model this account can use
 #   ./deploy.sh resume      # Pick a deployment, then run only its remaining steps
 #   ./deploy.sh 4           # Pick a deployment, then run option 4 directly
 #
@@ -96,6 +98,10 @@ launch_configuration_ui() {
 # Model guide and account check. Needs no deployment ID, so it runs before any prompt.
 if [ "${1:-}" = "models" ]; then
   shift
+  if [ "${1:-}" = "map" ]; then
+    shift
+    exec python3 "${SCRIPT_DIR}/deployment/model_mapping.py" "$@"
+  fi
   exec python3 "${SCRIPT_DIR}/deployment/model_discovery.py" "$@"
 fi
 
@@ -603,6 +609,7 @@ step_infra() {
   else
     preflight_model_access || return 1
     preflight_model_invocation || return 1
+    preflight_model_mapping || return 1
   fi
 
   # Decide about X-Ray before deploying anything. Enabling Transaction Search needs a

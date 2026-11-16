@@ -55,6 +55,7 @@
         },
         "analysis_text": "diagram content",
         "expected_output_tokens": 3500,
+        "requires": ["vision"],
         "model_selections": {
             "primary": "us.anthropic.claude-sonnet-4-6",
             "fallback_list": [

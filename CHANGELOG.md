@@ -4,6 +4,23 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **Every specialist is mapped onto a model the account can verifiably use, or the deployment
+  stops.** A manifest's `model_selections` was only a preference: a blocked primary was found by a
+  failed call at run time. `./deploy.sh preflight` now checks each selected specialist's ordered
+  list against the account (a saved check under 24 hours old, else a fresh one), keeps the entries
+  that are available and meet the specialist's new `requires` list (`["vision"]` for the 24
+  specialists that send page images to the model), promotes the next entry when the primary is not
+  usable and says why and how to change it, and refuses a deployment in which any specialist has no
+  usable model, for example no model that accepts images. A model whose access or image support
+  could not be verified is used only after `./deploy.sh models map confirm`. The result is baked
+  into the staged manifests (never the repository's), so specialists run exactly the verified
+  models, and the image enhancer and XLSX processor get their model and inference profile from the
+  same mapping instead of a hardcoded Sonnet 4.6. `./deploy.sh models map set` remaps a specialist
+  by hand. The image enhancer now declares its model in its manifest. Not included: the wizard page
+  for remapping, and scoping what is provisioned to the mapped models, so a blocked model that no
+  specialist uses still fails the existing access and invocation checks. Rebuild the foundation
+  layer and the container images.
+
 - **Every prompt file is named by a manifest, and the unused ones are gone.** The staging check now
   fails on any file under `prompts/` or `defaults/` that no manifest names (markdown, which is
   documentation, excepted), and on a prompt reference to a markdown file, which is never staged;

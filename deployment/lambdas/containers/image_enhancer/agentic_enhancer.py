@@ -39,7 +39,25 @@ AWS_REGION = os.environ.get("AWS_REGION", "us-west-2")
 # This previously read CLAUDE_OPUS_46_PROFILE_ARN despite being named VISION_MODEL, so the
 # VISION_MODEL the stack set was ignored and the enhancer ran on Opus 4.6 — disagreeing
 # with both this container's own README and the intended model assignment.
-VISION_MODEL = os.environ.get("VISION_MODEL", "us.anthropic.claude-sonnet-4-6")
+def get_vision_model() -> str:
+    """The model the enhancer runs on.
+
+    The manifest's ``model_selections.primary`` names it, so the model is configuration like
+    every other specialist's, not a constant in code. ``VISION_MODEL`` holds the application
+    inference profile ARN of that same model, which the stack derives from the same source
+    (the manifest or the verified model mapping) so cost is attributed; it is used when set.
+    """
+    if os.environ.get("VISION_MODEL"):
+        return os.environ["VISION_MODEL"]
+    if not CONFIG_BUCKET:
+        raise RuntimeError("CONFIG_BUCKET is required to read the image enhancer model")
+    from foundation.model_selection import parse_model_selection
+    from foundation.s3_config_loader import load_manifest_from_s3
+
+    selection = parse_model_selection(load_manifest_from_s3(CONFIG_BUCKET, SPECIALIST_NAME)["specialist"])
+    return selection["model_id"]
+
+
 MAX_ITERATIONS = int(os.environ.get("MAX_ITERATIONS", "2"))
 MAX_IMAGE_DIMENSION = int(os.environ.get("MAX_IMAGE_DIMENSION", "4000"))
 JPEG_QUALITY = int(os.environ.get("JPEG_QUALITY", "85"))
@@ -280,7 +298,7 @@ class EnhancementUtilities:
         session = boto3.Session(region_name=AWS_REGION)
 
         model = BedrockModel(
-            model_id=VISION_MODEL,
+            model_id=get_vision_model(),
             boto_session=session,
             max_tokens=2048,
         )
@@ -321,7 +339,7 @@ class EnhancementUtilities:
         logger.info("  STRANDS AGENTIC IMAGE ENHANCEMENT")
         logger.info(f"  Source: {source_name}")
         logger.info(f"  Dimensions: {image.shape[1]}x{image.shape[0]}")
-        logger.info(f"  Model: {VISION_MODEL}")
+        logger.info(f"  Model: {get_vision_model()}")
         logger.info(f"  Max iterations: {MAX_ITERATIONS}")
         logger.info("=" * 60)
 

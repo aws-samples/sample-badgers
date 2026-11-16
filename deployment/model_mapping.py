@@ -1,0 +1,531 @@
+#!/usr/bin/env python3
+"""Map each specialist onto a model this account can actually use.
+
+A manifest names an ordered list of preferred models for its specialist: ``model_selections``
+holds a primary and a fallback list. Whether those models can be invoked depends on the
+account (service control policies, Marketplace subscriptions, Region), which only a real call
+shows, so the deployer first runs ``./deploy.sh models discover`` (or lets this tool run it).
+This tool then walks each specialist's preference list against the result and keeps the
+entries that
+
+* the account can invoke (access ``available``),
+* meet what the specialist requires (``requires: ["vision"]`` means the model must accept
+  images), and
+* are not an unconfirmed guess: a model whose access could not be verified, or whose image
+  support the Bedrock catalog does not state, is used only after the deployer confirms it.
+
+The first kept entry becomes the primary and the rest the fallbacks. When the primary had to
+change, the report says so and how to choose something else. A specialist with no usable model
+is *unresolved*, and an unresolved specialist stops the deployment: every specialist must run
+on a model. The deployer then remaps it (``set``), confirms an unverified model (``confirm``),
+or removes the specialist.
+
+The result is saved in the deployment's state file as ``desired_model_mapping`` and baked into
+the staged copy of each manifest at release time, so the deployed specialists use exactly the
+mapping that was verified. The source manifests are never edited.
+
+Commands (each takes ``--state``, the deployment state file)::
+
+    model_mapping.py resolve --state S --profile full [--region R] [--discover]
+    model_mapping.py set     --state S --specialist NAME --models ID[,ID...] | --clear
+    model_mapping.py confirm --state S [--unverified ID ...] [--unknown-vision ID ...]
+    model_mapping.py show    --state S
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+DEPLOYMENT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = DEPLOYMENT_DIR.parent
+for _path in (DEPLOYMENT_DIR, DEPLOYMENT_DIR / "badgers-foundation"):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+import model_discovery as md  # noqa: E402
+from foundation.model_selection import requirements_from  # noqa: E402
+
+SCHEMA_VERSION = 1
+MANIFESTS_DIR = DEPLOYMENT_DIR / "s3_files" / "manifests"
+#: An account check older than this is not trusted: access changes, and a stale "available"
+#: would let a blocked model through to the deploy.
+MAX_AVAILABILITY_AGE = timedelta(hours=24)
+
+HOW_TO_CHANGE = (
+    "To choose differently: ./deploy.sh models map set {name} <model-id>[,<fallback-id>...]"
+)
+
+
+class MappingError(Exception):
+    """Raised when a mapping cannot be produced or saved."""
+
+
+# ── manifests ───────────────────────────────────────────────────────────────
+
+
+def model_id_of(entry: Any) -> str:
+    """The model ID of a manifest entry, which is either a bare string or an object."""
+    if isinstance(entry, str):
+        return entry
+    if isinstance(entry, dict) and isinstance(entry.get("model_id"), str):
+        return entry["model_id"]
+    raise MappingError(f"Not a model entry: {entry!r}")
+
+
+def entries_of(model_selections: dict[str, Any]) -> list[Any]:
+    """The preference list, primary first, with each entry's own settings intact."""
+    primary = model_selections.get("primary")
+    if not primary:
+        raise MappingError("model_selections.primary is required")
+    return [primary, *(model_selections.get("fallback_list") or [])]
+
+
+def selections_from(entries: list[Any], original: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Rebuild a ``model_selections`` block from an ordered list of entries.
+
+    Any other key the block carries (the XLSX processor keeps its output budget there) is
+    kept: only the models change.
+    """
+    block = dict(original or {})
+    block["primary"] = entries[0]
+    block["fallback_list"] = list(entries[1:])
+    return block
+
+
+def load_bodies(
+    specialists: list[str] | tuple[str, ...], manifests_dir: Path = MANIFESTS_DIR
+) -> dict[str, dict[str, Any]]:
+    """The ``specialist`` body of each manifest that declares a model, by specialist name."""
+    bodies: dict[str, dict[str, Any]] = {}
+    for name in specialists:
+        path = manifests_dir / f"{name}.json"
+        if not path.is_file():
+            continue
+        body = json.loads(path.read_text(encoding="utf-8")).get("specialist") or {}
+        if body.get("model_selections"):
+            bodies[name] = body
+    return bodies
+
+
+# ── resolution ──────────────────────────────────────────────────────────────
+
+
+def _assess(
+    model_id: str,
+    requirements: list[str],
+    registry: dict[str, dict[str, Any]],
+    found: dict[str, dict[str, Any]],
+    confirmed_unverified: set[str],
+    confirmed_unknown_vision: set[str],
+) -> tuple[bool, str, str]:
+    """Whether ``model_id`` can be used, with the reason and a hint when it cannot."""
+    if model_id not in registry:
+        return False, "It is not in the model registry.", "Choose a model listed by ./deploy.sh models."
+    record = found.get(model_id)
+    if record is None:
+        return (
+            False,
+            "It was not part of the account check.",
+            "Run ./deploy.sh models discover again; only active registry models are checked.",
+        )
+    access = record.get("access", {})
+    state = access.get("state")
+    if state != md.AVAILABLE:
+        reason = access.get("reason") or "Its access could not be verified."
+        if state in (md.UNVERIFIED, md.THROTTLED) and model_id in confirmed_unverified:
+            pass  # the deployer accepted the risk for this model
+        else:
+            hint = access.get("hint") or ""
+            if state in (md.UNVERIFIED, md.THROTTLED):
+                hint = (hint + " Or confirm it: ./deploy.sh models map confirm --unverified " + model_id).strip()
+            return False, reason, hint
+    if "vision" in requirements:
+        vision = record.get("vision")
+        if vision is False:
+            return False, "It does not accept images, which this specialist reads.", ""
+        if vision is None and model_id not in confirmed_unknown_vision:
+            return (
+                False,
+                "Bedrock does not say whether it accepts images, which this specialist reads.",
+                "If you know it does: ./deploy.sh models map confirm --unknown-vision " + model_id,
+            )
+    return True, "", ""
+
+
+def resolve(
+    bodies: dict[str, dict[str, Any]],
+    registry: dict[str, dict[str, Any]],
+    availability: dict[str, Any],
+    *,
+    profile: str = "",
+    overrides: dict[str, list[str]] | None = None,
+    confirmed_unverified: set[str] | None = None,
+    confirmed_unknown_vision: set[str] | None = None,
+    now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+) -> dict[str, Any]:
+    """Resolve every specialist in ``bodies`` against ``availability``. Changes nothing."""
+    overrides = overrides or {}
+    confirmed_unverified = set(confirmed_unverified or ())
+    confirmed_unknown_vision = set(confirmed_unknown_vision or ())
+    found = availability.get("models", {})
+    display = {model_id: spec.get("display_name", model_id) for model_id, spec in registry.items()}
+
+    specialists: dict[str, Any] = {}
+    unresolved: dict[str, Any] = {}
+    for name in sorted(bodies):
+        body = bodies[name]
+        requirements = requirements_from(body)
+        manifest_entries = entries_of(body["model_selections"])
+        by_id = {model_id_of(entry): entry for entry in manifest_entries}
+        override = overrides.get(name)
+        if override:
+            candidates = [by_id.get(model_id, model_id) for model_id in override]
+        else:
+            candidates = manifest_entries
+
+        kept: list[Any] = []
+        dropped: list[dict[str, str]] = []
+        for entry in candidates:
+            model_id = model_id_of(entry)
+            usable, reason, hint = _assess(
+                model_id, requirements, registry, found, confirmed_unverified, confirmed_unknown_vision
+            )
+            if usable:
+                if all(model_id_of(existing) != model_id for existing in kept):
+                    kept.append(entry)
+            else:
+                dropped.append({"model_id": model_id, "reason": reason, "hint": hint})
+
+        if not kept:
+            unresolved[name] = {
+                "requires": requirements,
+                "tried": dropped,
+                "message": (
+                    f"{name} has no model it can run on. "
+                    + ("It needs a model that accepts images. " if "vision" in requirements else "")
+                    + "Remap it to a model the account can use, or remove the specialist from "
+                    "this deployment. "
+                    + HOW_TO_CHANGE.format(name=name)
+                ),
+            }
+            continue
+
+        notices: list[str] = []
+        wanted = model_id_of(candidates[0])
+        chosen = model_id_of(kept[0])
+        if chosen != wanted:
+            first = next(item for item in dropped if item["model_id"] == wanted)
+            notices.append(
+                f"{display.get(wanted, wanted)} is not usable ({first['reason']}) so "
+                f"{display.get(chosen, chosen)} is the primary model. "
+                + HOW_TO_CHANGE.format(name=name)
+            )
+        for item in dropped:
+            if item["model_id"] != wanted:
+                notices.append(
+                    f"Fallback {display.get(item['model_id'], item['model_id'])} was left out: "
+                    f"{item['reason']}"
+                )
+        specialists[name] = {
+            "model_selections": selections_from(kept, body["model_selections"]),
+            "requires": requirements,
+            "source": "override" if override else "manifest",
+            "notices": notices,
+        }
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "profile": profile,
+        "generated_at": now().replace(microsecond=0).isoformat(),
+        "region": availability.get("region", ""),
+        "account": availability.get("account", ""),
+        "availability_generated_at": availability.get("generated_at", ""),
+        "overrides": {name: list(ids) for name, ids in overrides.items()},
+        "confirmed": {
+            "unverified": sorted(confirmed_unverified),
+            "unknown_vision": sorted(confirmed_unknown_vision),
+        },
+        "specialists": specialists,
+        "unresolved": unresolved,
+    }
+
+
+def validate_override(model_ids: list[str], registry: dict[str, dict[str, Any]]) -> None:
+    """An override may only name active registry models, each at most once."""
+    if not model_ids:
+        raise MappingError("Name at least one model.")
+    if len(set(model_ids)) != len(model_ids):
+        raise MappingError("A model can be listed only once.")
+    active = md.active_models(registry)
+    unknown = [model_id for model_id in model_ids if model_id not in active]
+    if unknown:
+        raise MappingError(
+            f"Not an active registry model: {', '.join(unknown)}. See ./deploy.sh models."
+        )
+
+
+def primary_models(mapping: dict[str, Any] | None) -> dict[str, str]:
+    """``{specialist: primary model ID}``, for code that needs the one model a specialist uses."""
+    if not isinstance(mapping, dict):
+        return {}
+    return {
+        name: model_id_of(record["model_selections"]["primary"])
+        for name, record in (mapping.get("specialists") or {}).items()
+    }
+
+
+def used_models(mapping: dict[str, Any] | None) -> set[str]:
+    """Every model the mapping can invoke: each specialist's primary and fallbacks."""
+    used: set[str] = set()
+    if isinstance(mapping, dict):
+        for record in (mapping.get("specialists") or {}).values():
+            used.update(model_id_of(entry) for entry in entries_of(record["model_selections"]))
+    return used
+
+
+def apply_to_manifest(manifest: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+    """The staged copy of a manifest with the resolved ``model_selections`` in place."""
+    body = manifest.get("specialist")
+    if not isinstance(body, dict):
+        raise MappingError("Manifest has no specialist block")
+    body["model_selections"] = record["model_selections"]
+    return manifest
+
+
+# ── report ──────────────────────────────────────────────────────────────────
+
+
+def render_report(mapping: dict[str, Any], registry: dict[str, dict[str, Any]]) -> str:
+    display = {model_id: spec.get("display_name", model_id) for model_id, spec in registry.items()}
+    lines = [
+        f"Model mapping for the {mapping.get('profile') or '?'} product "
+        f"(account check {mapping.get('availability_generated_at') or '?'}, "
+        f"{mapping.get('region') or '?'})",
+        "",
+    ]
+    for name, record in mapping.get("specialists", {}).items():
+        entries = entries_of(record["model_selections"])
+        chain = " -> ".join(display.get(model_id_of(entry), model_id_of(entry)) for entry in entries)
+        tag = " (your choice)" if record.get("source") == "override" else ""
+        lines.append(f"  {name}{tag}: {chain}")
+        for notice in record.get("notices", []):
+            lines.append(f"      ! {notice}")
+    unresolved = mapping.get("unresolved", {})
+    if unresolved:
+        lines += ["", "No usable model, so the deployment cannot go ahead:"]
+        for name, item in unresolved.items():
+            lines.append(f"  {name}: {item['message']}")
+            for attempt in item["tried"]:
+                lines.append(
+                    f"      - {display.get(attempt['model_id'], attempt['model_id'])}: {attempt['reason']}"
+                )
+                if attempt.get("hint"):
+                    lines.append(f"        {attempt['hint']}")
+    else:
+        lines += ["", "Every specialist has a model it can use."]
+    return "\n".join(lines) + "\n"
+
+
+# ── state ───────────────────────────────────────────────────────────────────
+
+
+def read_state(path: Path) -> dict[str, Any]:
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise MappingError(f"Could not read the deployment state {path}: {error}") from error
+    if not isinstance(state, dict):
+        raise MappingError(f"{path} must contain a JSON object")
+    return state
+
+
+def load_mapping(path: Path) -> dict[str, Any] | None:
+    mapping = read_state(path).get("desired_model_mapping")
+    return mapping if isinstance(mapping, dict) else None
+
+
+def save_mapping(path: Path, mapping: dict[str, Any]) -> None:
+    """Write ``desired_model_mapping`` into the state file, keeping everything else.
+
+    Replaced atomically and with the file's existing permissions, so a crash cannot leave a
+    half-written state and the state stays as private as it was.
+    """
+    state = read_state(path)
+    state["desired_model_mapping"] = mapping
+    mode = path.stat().st_mode & 0o777
+    handle, temporary = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(state, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+# ── command line ────────────────────────────────────────────────────────────
+
+
+def _availability(
+    args: argparse.Namespace, registry: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    if args.availability:
+        return json.loads(Path(args.availability).read_text(encoding="utf-8"))
+    region = md._resolve_region(args.region)
+    if not args.discover:
+        saved = md.latest_availability(REPO_ROOT, region)
+        if saved is not None and saved.get("probed", True):
+            stamp = datetime.fromisoformat(saved["generated_at"])
+            if datetime.now(timezone.utc) - stamp <= MAX_AVAILABILITY_AGE:
+                return saved
+            print(
+                "The saved account check is older than "
+                f"{int(MAX_AVAILABILITY_AGE.total_seconds() // 3600)} hours; checking again.",
+                file=sys.stderr,
+            )
+    result = md.discover(registry, region, clients=md._make_clients(region))
+    md.save_availability(REPO_ROOT, result)
+    return result
+
+
+def _profile_specialists(args: argparse.Namespace) -> list[str]:
+    from profile_resolver import resolve_profile
+
+    profile = resolve_profile(
+        args.profile,
+        specialist_packs=tuple(args.pack) or None,
+        direct_specialists=tuple(args.specialist) or None,
+        selection_override=bool(args.pack or args.specialist),
+    )
+    return list(profile.specialists)
+
+
+def _resolve_into_state(args: argparse.Namespace, *, overrides=None, confirmed=None) -> dict[str, Any]:
+    registry = md.load_registry()
+    state_path = Path(args.state)
+    previous = load_mapping(state_path) or {}
+    overrides = previous.get("overrides", {}) if overrides is None else overrides
+    confirmed = previous.get("confirmed", {}) if confirmed is None else confirmed
+    availability = _availability(args, registry)
+    bodies = load_bodies(_profile_specialists(args))
+    mapping = resolve(
+        bodies,
+        registry,
+        availability,
+        profile=args.profile,
+        overrides=overrides,
+        confirmed_unverified=set(confirmed.get("unverified", [])),
+        confirmed_unknown_vision=set(confirmed.get("unknown_vision", [])),
+    )
+    save_mapping(state_path, mapping)
+    sys.stdout.write(render_report(mapping, registry))
+    return mapping
+
+
+def _add_common(parser: argparse.ArgumentParser, *, profile: bool) -> None:
+    parser.add_argument(
+        "--state",
+        help="the deployment state file (default: .deploy-state/$DEPLOYMENT_ID.json)",
+    )
+    if profile:
+        parser.add_argument("--profile", help="the product (default: $BADGERS_PROFILE)")
+        parser.add_argument("--pack", action="append", default=[])
+        parser.add_argument("--specialist", action="append", default=[])
+        parser.add_argument("--region")
+        parser.add_argument("--availability", help="use this saved account check")
+        parser.add_argument("--discover", action="store_true", help="run a fresh account check")
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Map specialists onto models this account can use.")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    resolve_cmd = commands.add_parser("resolve", help="resolve and save the mapping")
+    _add_common(resolve_cmd, profile=True)
+
+    set_cmd = commands.add_parser("set", help="choose the models for one specialist")
+    _add_common(set_cmd, profile=True)
+    set_cmd.add_argument("target", metavar="SPECIALIST", help="the specialist to remap")
+    set_cmd.add_argument(
+        "models", nargs="?", help="comma-separated model IDs, preferred first"
+    )
+    set_cmd.add_argument(
+        "--clear", action="store_true", help="go back to the manifest's models"
+    )
+
+    confirm_cmd = commands.add_parser("confirm", help="accept a model that could not be verified")
+    _add_common(confirm_cmd, profile=True)
+    confirm_cmd.add_argument("--unverified", action="append", default=[], metavar="MODEL")
+    confirm_cmd.add_argument("--unknown-vision", action="append", default=[], metavar="MODEL")
+
+    show_cmd = commands.add_parser("show", help="print the saved mapping")
+    _add_common(show_cmd, profile=False)
+    return parser
+
+
+def _fill_defaults(args: argparse.Namespace) -> None:
+    """Take the state file and product from the environment deploy.sh already sets."""
+    if not args.state:
+        deployment_id = os.environ.get("DEPLOYMENT_ID", "").strip()
+        if not deployment_id:
+            raise MappingError("Give --state, or set DEPLOYMENT_ID so the state file can be found.")
+        args.state = str(REPO_ROOT / ".deploy-state" / f"{deployment_id}.json")
+    if hasattr(args, "profile") and not args.profile:
+        args.profile = os.environ.get("BADGERS_PROFILE", "").strip() or None
+        if args.command != "show" and not args.profile:
+            raise MappingError("Give --profile, or set BADGERS_PROFILE.")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        _fill_defaults(args)
+        if args.command == "set" and not args.clear and not args.models:
+            raise MappingError("Name the models, or use --clear.")
+        if args.command == "show":
+            mapping = load_mapping(Path(args.state))
+            if mapping is None:
+                print("No model mapping is saved. Run: ./deploy.sh models map")
+                return 1
+            sys.stdout.write(render_report(mapping, md.load_registry()))
+            return 1 if mapping.get("unresolved") else 0
+
+        if args.command == "resolve":
+            mapping = _resolve_into_state(args)
+        elif args.command == "set":
+            registry = md.load_registry()
+            previous = load_mapping(Path(args.state)) or {}
+            overrides = dict(previous.get("overrides", {}))
+            if args.clear:
+                overrides.pop(args.target, None)
+            else:
+                ids = [item.strip() for item in args.models.split(",") if item.strip()]
+                validate_override(ids, registry)
+                overrides[args.target] = ids
+            mapping = _resolve_into_state(args, overrides=overrides)
+        else:  # confirm
+            previous = load_mapping(Path(args.state)) or {}
+            confirmed = {
+                "unverified": sorted(set(previous.get("confirmed", {}).get("unverified", [])) | set(args.unverified)),
+                "unknown_vision": sorted(
+                    set(previous.get("confirmed", {}).get("unknown_vision", [])) | set(args.unknown_vision)
+                ),
+            }
+            mapping = _resolve_into_state(args, confirmed=confirmed)
+    except (MappingError, md.DiscoveryError, md.RegistryError, OSError, ValueError) as error:
+        print(f"Model mapping failed: {error}", file=sys.stderr)
+        return 2
+    return 1 if mapping.get("unresolved") else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

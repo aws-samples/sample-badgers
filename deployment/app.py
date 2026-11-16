@@ -10,6 +10,7 @@ from pathlib import Path
 import aws_cdk as cdk
 import observability_configuration
 import tag_configuration
+from model_mapping import primary_models
 from profile_resolver import ProfileResolutionError, resolve_profile
 from stacks import (
     S3Stack,
@@ -111,12 +112,13 @@ CAPABILITIES = profile.capabilities
 CONFIG_RELEASE_ID = os.environ.get("BADGERS_CONFIG_RELEASE_ID", "").strip()
 CONFIG_PREFIX = f"releases/{CONFIG_RELEASE_ID}" if CONFIG_RELEASE_ID else ""
 ROUTING_WORKFLOWS_BY_TYPE: dict[str, str] = {}
+RESOLVED_MODELS: dict[str, str] = {}
 _routing_state = os.environ.get("BADGERS_ROUTING_STATE", "").strip()
 if _routing_state:
     try:
-        _routing = json.loads(Path(_routing_state).read_text(encoding="utf-8")).get(
-            "desired_routing_configuration", {}
-        )
+        _saved_state = json.loads(Path(_routing_state).read_text(encoding="utf-8"))
+        RESOLVED_MODELS = primary_models(_saved_state.get("desired_model_mapping"))
+        _routing = _saved_state.get("desired_routing_configuration", {})
         for workflow_id, workflow in _routing.get("workflows", {}).items():
             for content_type in workflow.get("input_contract", {}).get(
                 "accepted_source_types", []
@@ -303,6 +305,7 @@ lambda_stack = LambdaSpecialistStack(
     enabled_specialists=enabled_specialists,
     resource_name_prefix=specialist_resource_prefix,
     config_prefix=CONFIG_PREFIX,
+    resolved_models=RESOLVED_MODELS,
     env=env,
     description="Lambda specialists for BADGERS",
 )
