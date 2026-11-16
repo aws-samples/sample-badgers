@@ -599,7 +599,10 @@ step_infra() {
   # Bedrock model access, before anything is created. A model the account cannot reach
   # otherwise surfaces as AccessDenied deep inside a document run, where _should_fallback
   # correctly refuses to retry it — so a chain with a healthy fallback still hard-fails.
-  # Order matters: access (is the model there) → invocation (does a real call succeed).
+  # Order matters: mapping (which models does this deployment use, and can the account run
+  # them) → access (is each model there) → invocation (does a real call succeed). The last two
+  # check only the models the mapping uses, plus the agent runtime's model, so a blocked model
+  # nothing uses does not stop the deployment.
   #
   # An infrastructure-only update (for example, a narrowly scoped IAM grant)
   # may deliberately bypass these account-wide model checks. The opt-out is
@@ -607,9 +610,9 @@ step_infra() {
   if [ "${BADGERS_SKIP_MODEL_PREFLIGHT:-0}" = "1" ]; then
     log_warn "BADGERS_SKIP_MODEL_PREFLIGHT=1 — skipping Bedrock model access and invocation preflights."
   else
+    preflight_model_mapping || return 1
     preflight_model_access || return 1
     preflight_model_invocation || return 1
-    preflight_model_mapping || return 1
   fi
 
   # Decide about X-Ray before deploying anything. Enabling Transaction Search needs a

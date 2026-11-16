@@ -290,6 +290,50 @@ def used_models(mapping: dict[str, Any] | None) -> set[str]:
     return used
 
 
+AGENT_MODEL_CONFIG = DEPLOYMENT_DIR / "s3_files" / "agent_config" / "agent_model_config.json"
+_GEO_PREFIXES = ("us.", "eu.", "jp.", "au.", "in.")
+
+
+def agent_model(path: Path = AGENT_MODEL_CONFIG) -> str:
+    """The one model the agent runtime is configured with."""
+    try:
+        model_id = json.loads(path.read_text(encoding="utf-8")).get("model_id")
+    except (OSError, json.JSONDecodeError) as error:
+        raise MappingError(f"Could not read the agent model from {path}: {error}") from error
+    if not isinstance(model_id, str) or not model_id.strip():
+        raise MappingError(f"{path} names no model_id")
+    return model_id.strip()
+
+
+def required_models(
+    mapping: dict[str, Any] | None, *, include_agent: bool = False, agent_config: Path = AGENT_MODEL_CONFIG
+) -> list[str]:
+    """The models the deployment will call: the mapped specialists' models, and the agent's.
+
+    The agent runtime's model is not part of the mapping (it is a single configured model with
+    no fallback), but a deployment that includes the runtime cannot work if that model is
+    blocked, so the account checks cover it. Sorted, so the checks run in a stable order.
+    """
+    models = used_models(mapping)
+    if include_agent:
+        models.add(agent_model(agent_config))
+    return sorted(models)
+
+
+def model_rows(model_ids: list[str], registry: dict[str, dict[str, Any]]) -> list[str]:
+    """``"<model id> <foundation model id> <transport>"`` lines, the shape the preflight reads.
+
+    A model the registry does not know still gets a row (as a Converse model) so the account
+    check reports it instead of silently skipping it.
+    """
+    rows = []
+    for model_id in model_ids:
+        base = model_id.split(".", 1)[1] if model_id.startswith(_GEO_PREFIXES) else model_id
+        transport = (registry.get(model_id) or {}).get("transport", "converse")
+        rows.append(f"{model_id} {base} {transport}")
+    return rows
+
+
 def apply_to_manifest(manifest: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
     """The staged copy of a manifest with the resolved ``model_selections`` in place."""
     body = manifest.get("specialist")
@@ -632,6 +676,14 @@ def _parser() -> argparse.ArgumentParser:
 
     show_cmd = commands.add_parser("show", help="print the saved mapping")
     _add_common(show_cmd, profile=False)
+
+    used_cmd = commands.add_parser(
+        "used-models", help="print the models the saved mapping will call, one row each"
+    )
+    _add_common(used_cmd, profile=False)
+    used_cmd.add_argument(
+        "--agent", action="store_true", help="include the agent runtime's configured model"
+    )
     return parser
 
 
@@ -654,6 +706,18 @@ def main(argv: list[str] | None = None) -> int:
         _fill_defaults(args)
         if args.command == "set" and not args.clear and not args.models:
             raise MappingError("Name the models, or use --clear.")
+        if args.command == "used-models":
+            mapping = load_mapping(Path(args.state))
+            if mapping is None:
+                print(
+                    "No model mapping is saved, so the models to check are not known. "
+                    "Run: ./deploy.sh models map",
+                    file=sys.stderr,
+                )
+                return 2
+            ids = required_models(mapping, include_agent=args.agent)
+            sys.stdout.write("".join(f"{row}\n" for row in model_rows(ids, md.load_registry())))
+            return 0
         if args.command == "show":
             mapping = load_mapping(Path(args.state))
             if mapping is None:

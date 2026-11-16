@@ -450,6 +450,89 @@ def test_staging_refuses_a_mapping_for_another_product_or_one_that_misses_a_spec
 # --- the scripts ---
 
 
+# --- the account checks cover only the models the deployment calls ---
+
+
+def _agent_config(tmp_path: Path, model_id: str = OPUS) -> Path:
+    path = tmp_path / "agent_model_config.json"
+    path.write_text(json.dumps({"model_id": model_id}), encoding="utf-8")
+    return path
+
+
+def test_required_models_are_the_mapped_models_and_optionally_the_agents(tmp_path: Path) -> None:
+    mapping = _full_mapping(blocked={OPUS: "Blocked by SCP."})
+    used = mm.used_models(mapping)
+    assert OPUS not in used and used <= set(_registry())
+    config = _agent_config(tmp_path)
+    assert mm.required_models(mapping, agent_config=config) == sorted(used)
+    with_agent = mm.required_models(mapping, include_agent=True, agent_config=config)
+    assert with_agent == sorted(used | {OPUS})
+    assert mm.required_models(None, include_agent=True, agent_config=config) == [OPUS]
+    assert mm.required_models(None) == []
+
+
+def test_a_blocked_model_nothing_uses_is_not_checked() -> None:
+    mapping = _full_mapping()
+    never_used = set(md.active_models(_registry())) - mm.used_models(mapping)
+    assert never_used, "the sample deployment should leave some active model unused"
+    assert never_used.isdisjoint(mm.required_models(mapping))
+
+
+def test_the_agent_model_must_be_readable(tmp_path: Path) -> None:
+    with pytest.raises(mm.MappingError, match="Could not read"):
+        mm.agent_model(tmp_path / "missing.json")
+    empty = tmp_path / "empty.json"
+    empty.write_text("{}", encoding="utf-8")
+    with pytest.raises(mm.MappingError, match="no model_id"):
+        mm.agent_model(empty)
+    assert mm.agent_model() == json.loads(mm.AGENT_MODEL_CONFIG.read_text(encoding="utf-8"))["model_id"]
+
+
+def test_rows_use_the_preflights_shape_and_keep_an_unknown_model() -> None:
+    rows = mm.model_rows([SONNET, "us.example.unknown-1"], _registry())
+    assert rows[0].split() == [SONNET, "anthropic.claude-sonnet-4-6", _registry()[SONNET].get("transport", "converse")]
+    assert rows[1].split() == ["us.example.unknown-1", "example.unknown-1", "converse"]
+    mantle = [m for m, spec in _registry().items() if spec.get("transport") == "mantle"]
+    for model_id in mantle:
+        assert mm.model_rows([model_id], _registry())[0].split()[2] == "mantle"
+
+
+def test_used_models_command_prints_rows_and_refuses_without_a_mapping(tmp_path: Path, capsys) -> None:
+    state = tmp_path / "beta.json"
+    state.write_text("{}", encoding="utf-8")
+    assert mm.main(["used-models", "--state", str(state)]) == 2
+    assert "No model mapping is saved" in capsys.readouterr().err
+
+    mapping = _full_mapping()
+    mm.save_mapping(state, mapping)
+    assert mm.main(["used-models", "--state", str(state)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert sorted(line.split()[0] for line in out) == sorted(mm.used_models(mapping))
+    assert all(len(line.split()) == 3 for line in out)
+
+    assert mm.main(["used-models", "--agent", "--state", str(state)]) == 0
+    with_agent = {line.split()[0] for line in capsys.readouterr().out.splitlines()}
+    assert mm.agent_model() in with_agent
+
+
+def test_the_mapping_runs_before_the_checks_that_depend_on_it() -> None:
+    preflight = (DEPLOYMENT_DIR / "scripts" / "preflight.sh").read_text(encoding="utf-8")
+    assert (
+        preflight.index("preflight_model_mapping")
+        < preflight.index("preflight_model_access")
+        < preflight.index("preflight_model_invocation")
+    )
+    deploy = (DEPLOYMENT_DIR.parent / "deploy.sh").read_text(encoding="utf-8")
+    assert (
+        deploy.index("preflight_model_mapping ||")
+        < deploy.index("preflight_model_access ||")
+        < deploy.index("preflight_model_invocation ||")
+    )
+    common = (DEPLOYMENT_DIR / "scripts" / "common.sh").read_text(encoding="utf-8")
+    assert "_badgers_active_models" not in common and "_badgers_required_models" in common
+    assert "used-models" in common
+
+
 def test_deploy_routes_models_map_and_preflight_runs_the_mapping() -> None:
     deploy = (DEPLOYMENT_DIR.parent / "deploy.sh").read_text(encoding="utf-8")
     assert 'model_mapping.py' in deploy and '"${1:-}" = "map"' in deploy
