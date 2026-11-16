@@ -299,6 +299,176 @@ def apply_to_manifest(manifest: dict[str, Any], record: dict[str, Any]) -> dict[
     return manifest
 
 
+def availability_is_stale(
+    availability: dict[str, Any], now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+) -> bool:
+    """Whether an account check is too old to trust (or has no usable timestamp)."""
+    try:
+        return now() - datetime.fromisoformat(availability["generated_at"]) > MAX_AVAILABILITY_AGE
+    except (KeyError, TypeError, ValueError):
+        return True
+
+
+def specialists_from_state(state: dict[str, Any]) -> list[str] | None:
+    """The specialists the wizard saved for this deployment, or ``None`` if it saved none."""
+    desired = state.get("desired_specialist_selection")
+    if isinstance(desired, dict):
+        resolved = desired.get("resolved_specialists")
+        if isinstance(resolved, list) and all(isinstance(item, str) for item in resolved):
+            return list(resolved)
+    return None
+
+
+def update_mapping(
+    state_path: Path,
+    profile: str,
+    specialists: list[str],
+    availability: dict[str, Any],
+    registry: dict[str, dict[str, Any]],
+    *,
+    overrides: dict[str, list[str]] | None = None,
+    confirmed: dict[str, list[str]] | None = None,
+) -> dict[str, Any]:
+    """Resolve ``specialists`` against ``availability`` and save the result in the state.
+
+    The previous mapping's remaps and confirmations are kept unless new ones are passed. This is
+    the one place the mapping is computed and saved, so the command line and the wizard cannot
+    disagree.
+    """
+    previous = load_mapping(state_path) or {}
+    overrides = previous.get("overrides", {}) if overrides is None else overrides
+    confirmed = previous.get("confirmed", {}) if confirmed is None else confirmed
+    mapping = resolve(
+        load_bodies(specialists),
+        registry,
+        availability,
+        profile=profile,
+        overrides=overrides,
+        confirmed_unverified=set(confirmed.get("unverified", [])),
+        confirmed_unknown_vision=set(confirmed.get("unknown_vision", [])),
+    )
+    save_mapping(state_path, mapping)
+    return mapping
+
+
+def override_for(
+    name: str, primary: str, bodies: dict[str, dict[str, Any]], registry: dict[str, dict[str, Any]]
+) -> list[str]:
+    """The ordered models for choosing ``primary`` for ``name``: it first, then the rest of the
+    manifest's preference list, so the fallbacks the manifest wanted are not lost."""
+    if name not in bodies:
+        raise MappingError(f"{name} does not use a model.")
+    rest = [
+        model_id_of(entry)
+        for entry in entries_of(bodies[name]["model_selections"])
+        if model_id_of(entry) != primary
+    ]
+    ordered = [primary, *rest]
+    validate_override(ordered, registry)
+    return ordered
+
+
+def build_view(
+    mapping: dict[str, Any] | None,
+    registry: dict[str, dict[str, Any]],
+    availability: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Everything the wizard shows about the mapping, as plain data."""
+    display = {model_id: spec.get("display_name", model_id) for model_id, spec in registry.items()}
+    found = (availability or {}).get("models", {})
+    choices = []
+    for model_id in md.active_models(registry):
+        seen = found.get(model_id, {})
+        access = seen.get("access") or {"state": md.UNVERIFIED, "reason": "Not checked yet.", "hint": ""}
+        choices.append(
+            {
+                "model_id": model_id,
+                "display_name": display[model_id],
+                "state": access.get("state"),
+                "reason": access.get("reason", ""),
+                "vision": seen.get("vision"),
+            }
+        )
+    view: dict[str, Any] = {
+        "checked": None
+        if not availability
+        else {
+            "account": availability.get("account", ""),
+            "region": availability.get("region", ""),
+            "generated_at": availability.get("generated_at", ""),
+            "stale": availability_is_stale(availability),
+        },
+        "mapped": mapping is not None,
+        "choices": choices,
+        "specialists": [],
+        "confirmed": (mapping or {}).get("confirmed", {"unverified": [], "unknown_vision": []}),
+        "needs_confirmation": {"unverified": [], "unknown_vision": []},
+        "unresolved_count": len((mapping or {}).get("unresolved", {})),
+    }
+    if mapping is None:
+        return view
+
+    seen_unverified: set[str] = set()
+    seen_unknown: set[str] = set()
+    for name, record in sorted((mapping.get("specialists") or {}).items()):
+        entries = entries_of(record["model_selections"])
+        view["specialists"].append(
+            {
+                "name": name,
+                "status": "changed" if record.get("notices") else "ok",
+                "source": record.get("source"),
+                "requires": record.get("requires", []),
+                "chain": [
+                    {"model_id": model_id_of(e), "display_name": display.get(model_id_of(e), model_id_of(e))}
+                    for e in entries
+                ],
+                "notices": record.get("notices", []),
+                "tried": [],
+                "message": "",
+            }
+        )
+    for name, item in sorted((mapping.get("unresolved") or {}).items()):
+        tried = []
+        for attempt in item["tried"]:
+            tried.append(
+                {
+                    "model_id": attempt["model_id"],
+                    "display_name": display.get(attempt["model_id"], attempt["model_id"]),
+                    "reason": attempt["reason"],
+                    "hint": attempt.get("hint", ""),
+                }
+            )
+            record = found.get(attempt["model_id"], {})
+            state = (record.get("access") or {}).get("state")
+            if state in (md.UNVERIFIED, md.THROTTLED):
+                seen_unverified.add(attempt["model_id"])
+            elif state == md.AVAILABLE and record.get("vision") is None:
+                seen_unknown.add(attempt["model_id"])
+        view["specialists"].append(
+            {
+                "name": name,
+                "status": "unresolved",
+                "source": None,
+                "requires": item.get("requires", []),
+                "chain": [],
+                "notices": [],
+                "tried": tried,
+                "message": item["message"],
+            }
+        )
+    view["specialists"].sort(key=lambda s: ({"unresolved": 0, "changed": 1, "ok": 2}[s["status"]], s["name"]))
+    # A model that is waiting for the deployer's confirmation, whichever specialist wanted it.
+    view["needs_confirmation"] = {
+        "unverified": [
+            {"model_id": m, "display_name": display.get(m, m)} for m in sorted(seen_unverified)
+        ],
+        "unknown_vision": [
+            {"model_id": m, "display_name": display.get(m, m)} for m in sorted(seen_unknown)
+        ],
+    }
+    return view
+
+
 # ── report ──────────────────────────────────────────────────────────────────
 
 
@@ -411,22 +581,15 @@ def _profile_specialists(args: argparse.Namespace) -> list[str]:
 
 def _resolve_into_state(args: argparse.Namespace, *, overrides=None, confirmed=None) -> dict[str, Any]:
     registry = md.load_registry()
-    state_path = Path(args.state)
-    previous = load_mapping(state_path) or {}
-    overrides = previous.get("overrides", {}) if overrides is None else overrides
-    confirmed = previous.get("confirmed", {}) if confirmed is None else confirmed
-    availability = _availability(args, registry)
-    bodies = load_bodies(_profile_specialists(args))
-    mapping = resolve(
-        bodies,
+    mapping = update_mapping(
+        Path(args.state),
+        args.profile,
+        _profile_specialists(args),
+        _availability(args, registry),
         registry,
-        availability,
-        profile=args.profile,
         overrides=overrides,
-        confirmed_unverified=set(confirmed.get("unverified", [])),
-        confirmed_unknown_vision=set(confirmed.get("unknown_vision", [])),
+        confirmed=confirmed,
     )
-    save_mapping(state_path, mapping)
     sys.stdout.write(render_report(mapping, registry))
     return mapping
 

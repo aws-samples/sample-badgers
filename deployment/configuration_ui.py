@@ -30,6 +30,7 @@ from urllib.parse import parse_qs, urlparse
 try:
     from . import (
         model_discovery,
+        model_mapping,
         observability_configuration,
         routing_configuration,
         specialist_selection,
@@ -37,6 +38,7 @@ try:
     )
 except ImportError:
     import model_discovery
+    import model_mapping
     import observability_configuration
     import routing_configuration
     import specialist_selection
@@ -581,6 +583,116 @@ def check_model_availability(repo_root: Path, payload: dict[str, Any]) -> dict[s
     finally:
         _MODEL_CHECK_LOCK.release()
     return models_overview(repo_root, region)
+
+
+_MAPPING_LOCK = threading.Lock()
+
+
+def _mapping_context(
+    repo_root: Path, deployment_id: str, profile: str, region: str | None
+) -> tuple[Path, dict[str, Any], list[str] | None, dict[str, Any] | None]:
+    """The saved state, the saved specialist selection, and the latest account check."""
+
+    if profile not in _PROFILES:
+        raise UIError("Choose Full, Headless, or Specialists.")
+    path = _state_path(repo_root, deployment_id)
+    if not path.exists():
+        raise UIError("Open the configuration first; there is nothing saved for it yet.")
+    state = _read_json(path)
+    current = state.get("product_profile")
+    if current and current != profile:
+        raise UIError(f"Deployment '{deployment_id}' belongs to the {current} product profile.")
+    region = (region or "").strip()
+    if region and not _REGION.fullmatch(region):
+        raise UIError("That does not look like an AWS Region. Use a name such as us-west-2.")
+    availability = model_discovery.latest_availability(repo_root, region or _default_region() or None)
+    return path, state, model_mapping.specialists_from_state(state), availability
+
+
+def model_mapping_overview(
+    repo_root: Path, deployment_id: str, profile: str, region: str | None = None
+) -> dict[str, Any]:
+    """What each specialist of this configuration will run on, and what is blocking it."""
+
+    path, state, specialists, availability = _mapping_context(repo_root, deployment_id, profile, region)
+    try:
+        registry = model_discovery.load_registry()
+        mapping = model_mapping.load_mapping(path)
+        view = model_mapping.build_view(mapping, registry, availability)
+        selected = (
+            sorted(model_mapping.load_bodies(specialists)) if specialists is not None else None
+        )
+    except (model_mapping.MappingError, model_discovery.RegistryError) as error:
+        raise UIError(str(error)) from error
+    mapped = sorted([*(mapping or {}).get("specialists", {}), *(mapping or {}).get("unresolved", {})])
+    view.update(
+        {
+            "deployment_id": deployment_id,
+            "profile": profile,
+            "selection_saved": specialists is not None,
+            "selected_count": None if selected is None else len(selected),
+            "outdated": bool(mapping is not None and selected is not None and mapped != selected),
+        }
+    )
+    return view
+
+
+def model_mapping_action(repo_root: Path, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Resolve, remap one specialist, or confirm a model, then return the new overview."""
+
+    deployment_id = str(payload.get("deployment_id") or "")
+    profile = str(payload.get("profile") or "")
+    region = str(payload.get("region") or "")
+    with _MAPPING_LOCK:
+        path, _state, specialists, availability = _mapping_context(
+            repo_root, deployment_id, profile, region
+        )
+        if specialists is None:
+            raise UIError("Save the specialist selection first; the mapping covers the selected specialists.")
+        if availability is None or not availability.get("probed", True):
+            raise UIError("Check this account first (Check my account above); the mapping needs real test calls.")
+        if model_mapping.availability_is_stale(availability):
+            raise UIError("The account check is more than 24 hours old. Check my account again first.")
+        try:
+            registry = model_discovery.load_registry()
+            previous = model_mapping.load_mapping(path) or {}
+            overrides = dict(previous.get("overrides", {}))
+            confirmed = {
+                "unverified": list(previous.get("confirmed", {}).get("unverified", [])),
+                "unknown_vision": list(previous.get("confirmed", {}).get("unknown_vision", [])),
+            }
+            if action == "set":
+                name = str(payload.get("specialist") or "")
+                bodies = model_mapping.load_bodies(specialists)
+                if name not in bodies:
+                    raise UIError(f"{name or 'That specialist'} is not part of this configuration or uses no model.")
+                if payload.get("clear"):
+                    overrides.pop(name, None)
+                else:
+                    overrides[name] = model_mapping.override_for(
+                        name, str(payload.get("primary") or ""), bodies, registry
+                    )
+            elif action == "confirm":
+                kind = str(payload.get("kind") or "")
+                model_id = str(payload.get("model_id") or "")
+                if kind not in ("unverified", "unknown_vision"):
+                    raise UIError("Confirm either an unverified model or an unknown-vision model.")
+                if model_id not in model_discovery.active_models(registry):
+                    raise UIError(f"{model_id or 'That model'} is not an active registry model.")
+                if model_id not in confirmed[kind]:
+                    confirmed[kind].append(model_id)
+            elif action != "resolve":
+                raise UIError("Unknown model mapping action.")
+            before = previous.get("specialists")
+            mapping = model_mapping.update_mapping(
+                path, profile, specialists, availability, registry, overrides=overrides, confirmed=confirmed
+            )
+        except (model_mapping.MappingError, model_discovery.RegistryError) as error:
+            raise UIError(str(error)) from error
+        if mapping.get("specialists") != before:
+            # The release and the specialists' environment depend on the mapping.
+            _invalidate_consumers(path)
+    return model_mapping_overview(repo_root, deployment_id, profile, region)
 
 
 def configurations(repo_root: Path) -> list[dict[str, str]]:
@@ -1166,11 +1278,11 @@ _HTML = (
 
 
 _MODELS_SECTION = r"""
-<section id="models" class="view"><p class="ey">Reference</p><div class="head"><div><h1>Model guide</h1><p class="sub">What each model costs, what it supports, and which ones this AWS account can actually use. The check is read-only and runs on this computer with your own AWS credentials.</p></div></div><div class="card"><div class="pad"><div class="models-toolbar"><div class="field"><label for="models-region">AWS Region</label><input id="models-region" placeholder="e.g. us-west-2" autocomplete="off" spellcheck="false" aria-describedby="models-region-help"><small class="hint" id="models-region-help">Enter the AWS Region you plan to deploy to. Model access differs by Region and account, so the check runs against this one. If it is blank, the AWS_REGION environment variable is used when set.</small></div><label class="access-choice"><input id="models-catalog-only" type="checkbox"> Catalog only (no test calls)</label><button class="btn primary" id="models-check">Check my account</button></div><p class="sub" id="models-status">Not checked yet.</p><p class="sub" id="models-pricing"></p><div class="models-filters"><label><input type="checkbox" id="models-only-available"> Only models this account can use</label><label><input type="checkbox" id="models-only-vision"> Vision only</label></div></div><div id="models-list"></div></div></section>
+<section id="models" class="view"><p class="ey">Reference</p><div class="head"><div><h1>Model guide</h1><p class="sub">What each model costs, what it supports, and which ones this AWS account can actually use. The check is read-only and runs on this computer with your own AWS credentials.</p></div></div><div class="card"><div class="pad"><div class="models-toolbar"><div class="field"><label for="models-region">AWS Region</label><input id="models-region" placeholder="e.g. us-west-2" autocomplete="off" spellcheck="false" aria-describedby="models-region-help"><small class="hint" id="models-region-help">Enter the AWS Region you plan to deploy to. Model access differs by Region and account, so the check runs against this one. If it is blank, the AWS_REGION environment variable is used when set.</small></div><label class="access-choice"><input id="models-catalog-only" type="checkbox"> Catalog only (no test calls)</label><button class="btn primary" id="models-check">Check my account</button></div><p class="sub" id="models-status">Not checked yet.</p><p class="sub" id="models-pricing"></p><div class="models-filters"><label><input type="checkbox" id="models-only-available"> Only models this account can use</label><label><input type="checkbox" id="models-only-vision"> Vision only</label></div></div><div id="models-list"></div></div><div class="card" id="mapping-card"><div class="pad"><h2>Models for this configuration</h2><p class="sub" id="mapping-intro">Each specialist has a list of preferred models. Map them to see which this account can actually use for the specialists you selected. If a preferred model is not usable the next one takes over, and a specialist with no usable model stops the deployment, because every specialist needs a model.</p><p class="sub" id="mapping-status">Open a configuration to map its specialists.</p><button class="btn primary" id="mapping-resolve">Map specialists to models</button><div id="mapping-confirm"></div><div id="mapping-list"></div></div></div></section>
 """
 
 _MODELS_CSS = r"""
-.models-toolbar{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}.models-filters{display:flex;gap:18px;font-size:12px;margin-top:8px;flex-wrap:wrap}.model-row{align-items:flex-start;gap:14px}.model-row .copy{flex:1;min-width:0}.model-row small{display:block;color:var(--m);margin-top:2px}.model-row .model-why{color:#a02525}.model-pills{display:flex;flex-direction:column;gap:6px;align-items:flex-end}.pill.bad{background:#fdecec;color:#a02525}.models-toolbar .field{max-width:360px}#models-region-help{display:block;margin-top:5px;color:var(--m);font-size:12px;line-height:1.4}#models-region::placeholder{color:#a3aabb;font-style:italic;opacity:1}.model-row details{margin-top:4px;font-size:12px}.model-row ul{margin:4px 0 0 18px;padding:0;color:var(--m)}
+.models-toolbar{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}.models-filters{display:flex;gap:18px;font-size:12px;margin-top:8px;flex-wrap:wrap}.model-row{align-items:flex-start;gap:14px}.model-row .copy{flex:1;min-width:0}.model-row small{display:block;color:var(--m);margin-top:2px}.model-row .model-why{color:#a02525}.model-pills{display:flex;flex-direction:column;gap:6px;align-items:flex-end}.pill.bad{background:#fdecec;color:#a02525}.models-toolbar .field{max-width:360px}#models-region-help{display:block;margin-top:5px;color:var(--m);font-size:12px;line-height:1.4}#models-region::placeholder{color:#a3aabb;font-style:italic;opacity:1}.map-pick{display:flex;gap:8px;align-items:center;font-size:12px;margin-top:6px}.map-pick select{max-width:260px}#mapping-card h2{margin:0 0 4px}#mapping-card .btn{margin:8px 0}#mapping-confirm .row{margin:6px 0}.model-row details{margin-top:4px;font-size:12px}.model-row ul{margin:4px 0 0 18px;padding:0;color:var(--m)}
 """
 
 _MODELS_SCRIPT = r"""
@@ -1180,9 +1292,38 @@ function renderPricingNote(){let box=document.querySelector('#models-pricing'),p
 function modelMoney(value){return typeof value==='number'?'$'+value.toFixed(2):'—'}
 function renderModels(){if(!modelState)return;renderPricingNote();let checked=modelState.checked,region=document.querySelector('#models-region');if(!region.value&&modelState.default_region)region.value=modelState.default_region;document.querySelector('#models-status').textContent=checked?`Checked ${checked.generated_at} · account ${checked.account||'unknown'} · ${checked.region}${checked.probed?'':' · catalog only, no test calls'}`:'Not checked yet. Choose a Region and select Check my account.';let onlyAvailable=document.querySelector('#models-only-available').checked,onlyVision=document.querySelector('#models-only-vision').checked;let rows=modelState.models.filter(m=>(!onlyAvailable||m.access.state==='available')&&(!onlyVision||m.vision===true));document.querySelector('#models-list').innerHTML=rows.length?rows.map(m=>{let st=MODEL_STATES[m.access.state]||['','Not checked'],vision=m.vision===true?['g','Vision']:m.vision===false?['','No image input']:['','Vision unknown'],why=m.access.state!=='available'&&m.access.state!=='unverified'?`<small class="model-why">${esc(m.access.reason)} ${esc(m.access.hint)}</small>`:'';return `<div class="row model-row"><div class="copy"><b>${esc(m.display_name)}</b><small>${esc(m.model_id)}</small><small>${esc(m.summary)}</small>${why}<small>${modelMoney(m.price_in)} in / ${modelMoney(m.price_out)} out per 1M tokens · Thinking: ${esc(m.thinking||'none')} · Primary for ${m.primary_for}, fallback for ${m.fallback_for} specialists</small>${m.tradeoffs.length?`<details><summary>Tradeoffs</summary><ul>${m.tradeoffs.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`:''}</div><div class="model-pills"><span class="pill ${st[0]}">${esc(st[1])}</span><span class="pill ${vision[0]}">${esc(vision[1])}</span></div></div>`}).join(''):'<div class="row"><div class="copy"><b>No models match</b><small>Clear a filter, or run the account check first.</small></div></div>'}
 async function loadModels(){let region=document.querySelector('#models-region').value.trim();try{modelState=await api('/api/models'+(region?`?region=${encodeURIComponent(region)}`:''));renderModels()}catch(e){toast(e.message)}}
-document.querySelector('#models-check').onclick=async()=>{let button=document.querySelector('#models-check');button.disabled=true;button.textContent='Checking…';document.querySelector('#models-status').textContent='Checking this account. This can take up to a minute…';try{modelState=await api('/api/models/discover',{method:'POST',body:JSON.stringify({region:document.querySelector('#models-region').value.trim(),catalog_only:document.querySelector('#models-catalog-only').checked})});renderModels();toast('Model check complete.')}catch(e){renderModels();document.querySelector('#models-status').textContent=e.message;toast(e.message)}finally{button.disabled=false;button.textContent='Check my account'}};
+document.querySelector('#models-check').onclick=async()=>{let button=document.querySelector('#models-check');button.disabled=true;button.textContent='Checking…';document.querySelector('#models-status').textContent='Checking this account. This can take up to a minute…';try{modelState=await api('/api/models/discover',{method:'POST',body:JSON.stringify({region:document.querySelector('#models-region').value.trim(),catalog_only:document.querySelector('#models-catalog-only').checked})});renderModels();loadMapping();toast('Model check complete.')}catch(e){renderModels();document.querySelector('#models-status').textContent=e.message;toast(e.message)}finally{button.disabled=false;button.textContent='Check my account'}};
 document.querySelectorAll('#models-only-available,#models-only-vision').forEach(x=>x.onchange=renderModels);
 document.querySelectorAll('[data-v="models"]').forEach(x=>x.addEventListener('click',loadModels));
+let mappingState=null;
+const MAPPING_STATUS={ok:['g','Ready'],changed:['a','Changed'],unresolved:['bad','No model']};
+function mappingBody(extra){let region=document.querySelector('#models-region').value.trim();return JSON.stringify({deployment_id:state.deployment_id,profile:state.profile,region,...extra})}
+function mappingChoices(row){let needsImages=row.requires.includes('vision');return mappingState.choices.filter(c=>c.state==='available'&&(!needsImages||c.vision===true))}
+function renderMapping(){let status=document.querySelector('#mapping-status'),list=document.querySelector('#mapping-list'),confirm=document.querySelector('#mapping-confirm'),button=document.querySelector('#mapping-resolve');
+if(!state){status.textContent='Open a configuration from the home screen to map its specialists.';list.innerHTML='';confirm.innerHTML='';button.disabled=true;return}
+button.disabled=false;
+if(!mappingState){status.textContent='Loading…';list.innerHTML='';confirm.innerHTML='';return}
+let m=mappingState,notes=[];
+if(!m.selection_saved)notes.push('Save the specialist selection first.');
+if(!m.checked)notes.push('This account has not been checked yet. Select Check my account above, then map.');
+else if(m.checked.stale)notes.push('The account check is more than 24 hours old. Select Check my account again before mapping.');
+if(m.outdated)notes.push('The selected specialists changed since the last mapping. Map again.');
+status.textContent=(m.mapped?(m.unresolved_count?`${m.unresolved_count} specialist(s) have no usable model, so the deployment cannot go ahead.`:'Every specialist has a model this account can use.'):'Not mapped yet.')+(notes.length?' '+notes.join(' '):'');
+let waiting=[...m.needs_confirmation.unverified.map(x=>({kind:'unverified',x,why:'Its access could not be verified (the test call was inconclusive or it is not test-called).'})),...m.needs_confirmation.unknown_vision.map(x=>({kind:'unknown_vision',x,why:'Bedrock does not say whether it accepts images, and a specialist that reads pages needs one that does.'}))];
+confirm.innerHTML=waiting.map(w=>`<div class="row"><div class="copy"><b>${esc(w.x.display_name)}</b><small>${esc(w.why)} If you know it works, you can use it anyway; a model this account blocks is never used.</small></div><button class="btn" data-confirm-kind="${esc(w.kind)}" data-confirm-model="${esc(w.x.model_id)}">Use anyway</button></div>`).join('');
+list.innerHTML=m.specialists.map(s=>{let st=MAPPING_STATUS[s.status]||['',s.status],current=s.chain.length?s.chain[0].model_id:'';
+let chain=s.chain.length?`<small>Primary: ${esc(s.chain[0].display_name)}${s.chain.length>1?' · Fallbacks: '+s.chain.slice(1).map(c=>esc(c.display_name)).join(', '):''}</small>`:'';
+let needs=s.requires.includes('vision')?'<small>Reads page images, so it needs a model that accepts images.</small>':'';
+let notices=s.notices.map(n=>`<small class="model-why">${esc(n)}</small>`).join('');
+let tried=s.status==='unresolved'?`<small class="model-why">${esc(s.message)}</small>`+s.tried.map(t=>`<small>${esc(t.display_name)}: ${esc(t.reason)} ${esc(t.hint)}</small>`).join(''):'';
+let options=mappingChoices(s).map(c=>`<option value="${esc(c.model_id)}"${s.source==='override'&&c.model_id===current?' selected':''}>${esc(c.display_name)}</option>`).join('');
+return `<div class="row model-row"><div class="copy"><b>${esc(s.name)}</b>${chain}${needs}${notices}${tried}<label class="map-pick">Primary model <select data-map-set="${esc(s.name)}"><option value="">Manifest order</option>${options}</select></label></div><div class="model-pills"><span class="pill ${st[0]}">${esc(st[1])}</span></div></div>`}).join('');
+list.querySelectorAll('[data-map-set]').forEach(x=>x.onchange=()=>mappingAction('set',x.value?{specialist:x.dataset.mapSet,primary:x.value}:{specialist:x.dataset.mapSet,clear:true},x.value?'Model chosen.':'Back to the manifest order.'));
+confirm.querySelectorAll('[data-confirm-kind]').forEach(x=>x.onclick=()=>mappingAction('confirm',{kind:x.dataset.confirmKind,model_id:x.dataset.confirmModel},'Model confirmed.'))}
+async function loadMapping(){if(!state){mappingState=null;renderMapping();return}let region=document.querySelector('#models-region').value.trim();try{mappingState=await api(`/api/model-mapping?id=${encodeURIComponent(state.deployment_id)}&profile=${encodeURIComponent(state.profile)}`+(region?`&region=${encodeURIComponent(region)}`:''));renderMapping()}catch(e){mappingState=null;renderMapping();document.querySelector('#mapping-status').textContent=e.message}}
+async function mappingAction(path,extra,done){if(!state)return toast('Open a configuration first.');try{mappingState=await api('/api/model-mapping/'+path,{method:'POST',body:mappingBody(extra)});renderMapping();toast(done)}catch(e){toast(e.message);document.querySelector('#mapping-status').textContent=e.message}}
+document.querySelector('#mapping-resolve').onclick=()=>mappingAction('resolve',{},'Specialists mapped.');
+document.querySelectorAll('[data-v="models"]').forEach(x=>x.addEventListener('click',loadMapping));
 """
 
 _HTML = (
@@ -1287,6 +1428,15 @@ class ConfigurationHandler(BaseHTTPRequestHandler):
             return models_overview(root, str(query.get("region", [""])[0]))
         if action == "models_discover":
             return check_model_availability(root, payload or {})
+        if action == "model_mapping":
+            return model_mapping_overview(
+                root,
+                str(query.get("id", [""])[0]),
+                str(query.get("profile", [""])[0]),
+                str(query.get("region", [""])[0]),
+            )
+        if action.startswith("model_mapping_"):
+            return model_mapping_action(root, action[len("model_mapping_"):], payload or {})
         if action == "deployment_status":
             return self.server.deployment_runner.status()
         if action == "deployment_preflight":
@@ -1331,6 +1481,8 @@ class ConfigurationHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.OK, self._route("plan"))
             elif parsed.path == "/api/models":
                 self._json(HTTPStatus.OK, self._route("models"))
+            elif parsed.path == "/api/model-mapping":
+                self._json(HTTPStatus.OK, self._route("model_mapping"))
             elif parsed.path == "/api/deployment/status":
                 self._json(HTTPStatus.OK, self._route("deployment_status"))
             else:
@@ -1359,6 +1511,9 @@ class ConfigurationHandler(BaseHTTPRequestHandler):
                 "/api/packs/delete": "delete_pack",
                 "/api/configuration/delete": "delete_configuration",
                 "/api/models/discover": "models_discover",
+                "/api/model-mapping/resolve": "model_mapping_resolve",
+                "/api/model-mapping/set": "model_mapping_set",
+                "/api/model-mapping/confirm": "model_mapping_confirm",
                 "/api/deployment/preflight": "deployment_preflight",
                 "/api/deployment/apply": "deployment_apply",
             }

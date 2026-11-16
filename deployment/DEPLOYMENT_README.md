@@ -744,6 +744,14 @@ Remap it, or remove it from the deployment:
 ./deploy.sh models map show --state FILE
 ```
 
+The wizard does the same on the **Model guide** page, under "Models for this configuration": open a
+configuration, check the account, then select Map specialists to models. Each specialist shows its
+primary and fallbacks, a notice with the reason when its primary was replaced, and a menu to
+choose a primary model (the manifest's other entries stay behind it as fallbacks) or go back to
+the manifest order. A specialist with no usable model is listed first, with what was tried and why
+each model failed, and a model waiting for your confirmation has a Use anyway button. Changing the
+mapping marks the configuration upload and the specialist deployment as needing to run again.
+
 A remap may use any active registry model the account can use, and is checked like the rest. The
 choice is remembered and applied again each time the mapping is resolved. The mapping does not
 yet scope what is provisioned: every active registry model still gets an inference profile and an
