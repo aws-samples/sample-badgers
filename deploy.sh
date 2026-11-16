@@ -66,7 +66,23 @@ if [ "${1:-}" = "--local-ui-execute" ]; then
   shift 4
 fi
 
+# The wizard starts deploy.sh again for preflight and deployment. Hand it the bash
+# that is running right now so it never has to guess (on Windows a bare "bash" can
+# be the WSL launcher). An explicit BADGERS_BASH always wins. cygpath turns MSYS
+# paths such as /usr/bin/bash into C:/... paths a native Windows Python can open.
+export_running_bash() {
+  local running="${BASH:-}"
+  if [ -z "${BADGERS_BASH:-}" ] && [ -n "${running}" ]; then
+    if command -v cygpath >/dev/null 2>&1; then
+      running="$(cygpath -m "${running}")"
+    fi
+    export BADGERS_BASH="${running}"
+  fi
+  log_info "Wizard operations will run with: ${BADGERS_BASH:-bash} (set BADGERS_BASH to use a different bash)."
+}
+
 launch_configuration_ui() {
+  export_running_bash
   log_info "Opening the local deployment wizard. Keep this terminal available for advanced CLI use."
   python3 "${SCRIPT_DIR}/deployment/configuration_ui.py" --repo "${SCRIPT_DIR}"
 }
@@ -81,6 +97,7 @@ if [ "${1:-}" = "--cli" ]; then
 fi
 
 if [ "$#" -eq 0 ] && [ "${CLI_MODE}" = "0" ] && [ "${LOCAL_UI_EXECUTION}" = "0" ]; then
+  export_running_bash
   exec python3 "${SCRIPT_DIR}/deployment/configuration_ui.py" --repo "${SCRIPT_DIR}"
 fi
 
@@ -89,6 +106,7 @@ if [ "${1:-}" = "configure" ]; then
     log_error "Usage: ./deploy.sh configure --ui"
     exit 1
   fi
+  export_running_bash
   exec python3 "${SCRIPT_DIR}/deployment/configuration_ui.py" --repo "${SCRIPT_DIR}"
 fi
 
