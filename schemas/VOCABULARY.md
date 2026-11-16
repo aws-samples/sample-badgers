@@ -206,6 +206,21 @@ A word or phrase that represents the main topics or themes of the document.
 
 ---
 
+## Review: confidence and review flags
+
+An optional `review` element on `unified_document` carries what a specialist reports about
+its own certainty. It is additive: a document without it is unchanged.
+
+| Element | Meaning |
+|---------|---------|
+| `confidence_assessment` | Written when the request sets `audit_mode`. `task_confidence` is a number from 0 to 1, with an optional `confidence_rationale`, `human_review_flags`, `extraction_gaps` and `quality_factors`. The optional `specialist` attribute names the specialist that reported it. |
+| `human_review_flags` | One `flag` per item a human or the orchestrator should check: a `region_id` (the element or cell id), an optional `location` for people, an optional `region` box (`x1`, `y1`, `x2`, `y2`, each 0 to 1, origin top-left) with its `task` (`transcribe` or `assign_rows`), and the `concern`. A flag that carries a region is re-read at higher resolution. |
+
+The same flag shape is used inside a confidence assessment and as a separate block, so a
+consumer handles both in one way.
+
+---
+
 ## Citation Styles
 
 When a `citation` or `reference` element is detected, the specialist also identifies the citation style:

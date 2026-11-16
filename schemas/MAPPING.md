@@ -127,6 +127,15 @@ For digital preservation workflows. PREMIS tracks provenance events — pairs we
 
 ---
 
+## Review and confidence
+
+The specialists write the audit block as `CONFIDENCE_ASSESSMENT` (uppercase) and the
+localized flags as `human_review_flags`. In the content tree these are the optional
+`review/confidence_assessment` and `review/human_review_flags` elements; the field names are
+unchanged apart from the lowercase element name. They have no PDF/UA equivalent.
+
+---
+
 ## Versioning
 
 This mapping tracks BADGERS v5.0 (September 2026). The content tree schema version is `2.0` (introduced with the hierarchical `content_tree` replacing the flat `content_spine`). The elements vocabulary has no independent version number — it tracks the BADGERS release.

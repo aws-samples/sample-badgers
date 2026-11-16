@@ -78,10 +78,8 @@ cp ../badgers-foundation/config/config.py "${LAYER_DIR}/python/config/"
 # Don't copy specialist_config.json - each function has its own manifest
 touch "${LAYER_DIR}/python/config/__init__.py"
 
-# Copy core system prompts (used by all specialists)
-echo "📋 Copying core system prompts..."
-mkdir -p "${LAYER_DIR}/python/prompts/core_system_prompts"
-cp -r ../badgers-foundation/foundation/core_system_prompts/* "${LAYER_DIR}/python/prompts/core_system_prompts/"
+# Core system prompts (wrapper, core rules, error handlers, audit) are NOT part of the layer.
+# They live in s3_files/ and are read from the config bucket at runtime, like every other prompt.
 
 # Create layer info file
 echo "📝 Creating layer info..."
@@ -94,7 +92,6 @@ Architecture: x86_64, arm64
 Contents:
 - foundation/ (7 modules)
 - config/ (1 module)
-- prompts/core_system_prompts/ (system wrappers)
 - boto3, pillow, botocore
 
 Usage:

@@ -13,9 +13,9 @@ import boto3
 from botocore.exceptions import ClientError
 
 try:
-    from .prompt_keys import PromptReferenceError, prompt_key
+    from .prompt_keys import CORE_PROMPT_FILES, PromptReferenceError, prompt_key
 except ImportError:  # Imported as a top-level module in some Lambda layouts.
-    from foundation.prompt_keys import PromptReferenceError, prompt_key
+    from foundation.prompt_keys import CORE_PROMPT_FILES, PromptReferenceError, prompt_key
 
 logger = logging.getLogger(__name__)
 
@@ -130,48 +130,43 @@ def load_prompt_from_s3(
 
 
 @lru_cache(maxsize=32)
-def load_wrapper_from_s3(
-    bucket: str, wrapper_name: str = "prompt_system_wrapper.xml"
-) -> str:
+def load_core_prompt_from_s3(bucket: str, relative_key: str) -> str:
     """
-    Load system prompt wrapper from S3 with caching.
+    Load one core system prompt file (wrapper, core rules, error handlers, audit) from S3.
 
-    Args:
-        bucket: S3 bucket name
-        wrapper_name: Name of wrapper file
-
-    Returns:
-        Wrapper content as string
+    ``relative_key`` is one of the values of ``prompt_keys.CORE_PROMPT_FILES``. The result is
+    cached for the life of a warm Lambda container, like the other prompts. A missing or
+    empty file is an error: the core rules are not optional.
 
     Raises:
-        S3ConfigError: If wrapper cannot be loaded
+        S3ConfigError: If the file cannot be loaded or is empty
     """
+    if relative_key not in CORE_PROMPT_FILES.values():
+        raise S3ConfigError(f"Not a core prompt file: {relative_key}")
+    key = config_key(relative_key)
     try:
         s3 = boto3.client("s3")
-        key = config_key(f"wrappers/{wrapper_name}")
-
-        logger.debug("Loading wrapper from s3://%s/%s", bucket, key)
+        logger.debug("Loading core prompt from s3://%s/%s", bucket, key)
         response = s3.get_object(Bucket=bucket, Key=key)
         content = response["Body"].read().decode("utf-8")
-
-        logger.info("Loaded wrapper %s (%d bytes)", wrapper_name, len(content))
-
-        return content
-
     except ClientError as e:
         error_code = e.response.get("Error", {}).get("Code", "Unknown")
         if error_code == "NoSuchKey":
-            raise S3ConfigError(f"Wrapper not found: s3://{bucket}/{key}") from e
-        raise S3ConfigError(f"Failed to load wrapper from S3: {error_code}") from e
+            raise S3ConfigError(f"Core prompt not found: s3://{bucket}/{key}") from e
+        raise S3ConfigError(f"Failed to load core prompt from S3: {error_code}") from e
     except UnicodeDecodeError as e:
-        raise S3ConfigError(f"Failed to decode wrapper s3://{bucket}/{key}: {e}") from e
+        raise S3ConfigError(f"Failed to decode core prompt s3://{bucket}/{key}: {e}") from e
     except Exception as e:
-        raise S3ConfigError(f"Unexpected error loading wrapper: {e}") from e
+        raise S3ConfigError(f"Unexpected error loading core prompt: {e}") from e
+    if not content.strip():
+        raise S3ConfigError(f"Core prompt s3://{bucket}/{key} is empty")
+    logger.info("Loaded core prompt %s (%d bytes)", relative_key, len(content))
+    return content
 
 
 def clear_s3_cache():
     """Clear all S3 config caches. Useful for testing or forced refresh."""
     load_manifest_from_s3.cache_clear()
     load_prompt_from_s3.cache_clear()
-    load_wrapper_from_s3.cache_clear()
+    load_core_prompt_from_s3.cache_clear()
     logger.info("Cleared S3 config caches")

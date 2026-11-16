@@ -402,8 +402,11 @@ placeholders = {
 
 ```
 s3_files/
+├── wrappers/
+│   └── prompt_system_wrapper.xml      # Main wrapper template
 ├── core_system_prompts/
-│   ├── prompt_system_wrapper.xml      # Main wrapper template
+│   ├── audit/
+│   │   └── confidence_assessment.xml  # Added when audit_mode is set
 │   ├── core_rules/
 │   │   └── rules.xml                  # Universal rules for all specialists
 │   └── error_handling/

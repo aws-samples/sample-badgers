@@ -18,6 +18,19 @@ from __future__ import annotations
 
 SHARED_PREFIX = "shared/"
 
+# The core prompt files every foundation specialist's system prompt is built from. The keys
+# are the names ``PromptLoader.load_system_prompt`` looks up; the values are locations
+# relative to the configuration root (``s3_files/`` in the repository, the release prefix in
+# the config bucket). ``s3_files/`` is the single source: the loaders, the staging check and
+# the tests all read this one table.
+CORE_PROMPT_FILES = {
+    "prompt_system_wrapper": "wrappers/prompt_system_wrapper.xml",
+    "core_rules_rules": "core_system_prompts/core_rules/rules.xml",
+    "error_handling_error_handler": "core_system_prompts/error_handling/error_handler.xml",
+    "error_handling_not_found_handler": "core_system_prompts/error_handling/not_found_handler.xml",
+    "audit_confidence_assessment": "core_system_prompts/audit/confidence_assessment.xml",
+}
+
 
 class PromptReferenceError(ValueError):
     """Raised when a manifest prompt reference cannot name a staged prompt file."""

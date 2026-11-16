@@ -4,6 +4,21 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **The core rules, error handlers and audit prompt now reach every foundation specialist.**
+  In a deployed Lambda the prompt loader set `{core_rules}`, both error handlers and the audit
+  text to empty strings, so none of them were ever part of a specialist's system prompt: the
+  rules against backticks, `<notes/>` tags and markdown code blocks, the error and not-found
+  formats, and the audit confidence assessment (the `audit_mode` flag had no effect on the
+  prompt). The loader now reads them from the config bucket, caches them like other prompts,
+  and fails when one is missing or empty; the staging check validates them too. `s3_files/` is
+  the single source: the copy under `foundation/core_system_prompts/` and the unused second
+  wrapper are removed, and the foundation layer no longer carries prompts. **Rebuild the
+  foundation layer and create a new configuration release before redeploying.** Output
+  changes for every foundation specialist. The audit prompt's review flags now use the same
+  shape as the localized uncertainty flags, and `badgers-content-tree.xsd` gains an optional
+  `review` element (confidence assessment and review flags) so that data has a place in the
+  content tree; documents without it are unchanged.
+
 - **A missing prompt file now stops the specialist instead of being skipped.** The prompt
   loaders warned and carried on when a file listed in a manifest could not be read, so a typo or
   an unstaged file ran the model on a partial prompt. Every listed file must now load and be

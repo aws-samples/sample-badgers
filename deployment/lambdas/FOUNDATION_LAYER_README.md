@@ -45,7 +45,6 @@ layer/python/
 │   ├── job_state.py               # 📋 DynamoDB job/subtask state writer
 │   └── lambda_error_handler.py    # ❌ Standardized error handling
 ├── config/                        # ⚙️ Configuration utilities
-├── prompts/core_system_prompts/   # 📝 Shared prompt components
 ├── boto3/                         # ☁️ AWS SDK
 ├── botocore/                      # ☁️ AWS core library
 ├── PIL/                           # 🖼️ Pillow image processing
