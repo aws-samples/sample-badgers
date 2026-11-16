@@ -10,8 +10,8 @@ The descriptions cover the Full specialist catalog. Headless and Specialists
 deploy only the explicit functions resolved from their profile packs. Native
 DOCX/PPTX processors are opt-in container specialists. The optional XLSX
 processor performs native inspection and conditional embedded-raster Vision
-enrichment as one specialist. Select the `workbook-analysis` pack; Headless
-users additionally enable its matching durable workflow template. It is not
+enrichment as one specialist. Select the `workbook-analysis` pack; an agent
+product (Full or Headless) additionally enables its matching workflow template. It is not
 included in the Headless starter selection. This branch is a private beta candidate; see the
 [Release Guide](../../RELEASE_GUIDE.md) for release status.
 
