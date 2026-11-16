@@ -4,6 +4,17 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **Prompts are declared by the manifest, with defaults as files, not code.** `region_inspector`
+  hardcoded its three prompt file names and an in-code copy of each prompt, `image_enhancer`
+  hardcoded its prompt key and a fallback prompt, and `correlation_specialist` carried a default
+  file list. They now read what the manifest declares (`prompt_slots`, `prompt_files`). A prompt
+  absent from the config bucket is replaced by its declared default under `defaults/` (the files
+  that were in the code, or for the image enhancer the shipped prompt) and the replacement is
+  logged; with no default the specialist fails. The staging check warns for every prompt that
+  would use a default and fails on a missing, empty or unlisted one. `image_enhancer` loads its
+  prompt on the first invocation instead of at import, so a missing prompt is an invocation
+  error, not a cold-start crash. Rebuild the container images and the foundation layer.
+
 - **The core rules, error handlers and audit prompt now reach every foundation specialist.**
   In a deployed Lambda the prompt loader set `{core_rules}`, both error handlers and the audit
   text to empty strings, so none of them were ever part of a specialist's system prompt: the

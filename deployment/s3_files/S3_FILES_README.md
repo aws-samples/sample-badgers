@@ -21,6 +21,7 @@ s3_files/
 ├── agent_system_prompt/   # 💬 System prompt for the orchestrating agent
 ├── config/                # 🗂️ Runtime config: model_registry.json, document_type_contexts.json
 ├── contracts/             # 🔐 Versioned Headless request/result contracts
+├── defaults/              # 🛟 Stand-ins for prompt files a manifest declares as having a default
 ├── core_system_prompts/   # 🔧 Shared prompt components (rules, error handling, audit)
 ├── manifests/             # 📋 Tool and specialist configuration manifests
 ├── prompts/               # 📝 Specialist-specific prompt files
@@ -221,6 +222,18 @@ Only `session_id` is required.
 > gitignored. The wizard generator does not yet emit these two fields, so custom
 > specialists silently skip job tracking. See
 > [Lambda Specialists](../lambdas/LAMBDA_SPECIALISTS.md#-job-tracking).
+
+---
+
+## 🛟 defaults/
+
+A manifest can list some of its prompt files in `prompt_defaults`. Each entry has a default at
+`defaults/<specialist>/<file>` (or `defaults/shared/<file>`), mirroring the prompt it stands in
+for. The runtime tries `prompts/` first; only when that object is absent does it use the
+default, and it logs a warning when it does. A specialist with a missing prompt and no default
+fails. The staging check warns for every prompt that will be served from its default and fails
+when a declared default is missing, empty, or names a file that is not a prompt of the
+specialist. Today `region_inspector` and `image_enhancer` declare defaults.
 
 ---
 

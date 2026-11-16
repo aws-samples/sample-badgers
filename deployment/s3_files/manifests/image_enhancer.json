@@ -56,6 +56,12 @@
         "description": "Enhances historical document images using OpenCV for better vision LLM processing",
         "enhancement_eligible": false,
         "is_gateway_tool": true,
+        "prompt_files": [
+            "system_prompt.xml"
+        ],
+        "prompt_defaults": [
+            "system_prompt.xml"
+        ],
         "output_extension": "png",
         "revision_eligible": false
     },

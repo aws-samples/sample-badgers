@@ -13,7 +13,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 import boto3
-from botocore.exceptions import ClientError
 from strands import Agent, tool
 from strands.models import BedrockModel
 
@@ -53,103 +52,40 @@ OUTPUT_QUALITY = int(os.environ.get("OUTPUT_QUALITY", "95"))
 CONFIG_BUCKET = os.environ.get("CONFIG_BUCKET")
 SPECIALIST_NAME = os.environ.get("SPECIALIST_NAME", "image_enhancer")
 
-# Hardcoded fallback if S3 load fails
-_FALLBACK_SYSTEM_PROMPT = f"""
-You are an expert document image analyst. You enhance document images for
-downstream text extraction by a vision LLM.
-
-You have {MAX_ITERATIONS} iterations maximum to get the best result.
-
-<workflow>
-1. Examine the image carefully.
-2. If it's already good enough, call finish_enhancement with winner="original".
-3. Otherwise, call enhance_image with targeted operations.
-4. Call compare_with_original to evaluate your enhancement.
-5. Based on the comparison:
-   - If metrics improved: call finish_enhancement with winner="enhanced".
-   - If metrics got worse: call reset_to_original, then try different
-     operations with gentler intensities.
-   - If marginal: you may try one more iteration or accept the result.
-6. After {MAX_ITERATIONS} iterations, you MUST call finish_enhancement.
-</workflow>
-
-<operation_guidance>
-Available operations: {', '.join(OPERATIONS.keys())}
-
-- Order matters: deskew/crop FIRST, then denoise, then contrast/brightness, sharpen LAST.
-- Be conservative: 0.3-0.5 intensity is usually enough. Only go above 0.7 for severe degradation.
-- Use region targeting if only part of the image has issues.
-- For brightness: 0.0=darken, 0.5=no change, 1.0=brighten.
-- Manuscripts need gentle treatment. Sheet music/diagrams: prefer contrast over sharpening.
-- For desaturate: use on tinted/colored backgrounds (blue security paper, yellowed pages).
-  0.0=full color, 1.0=fully grayscale. Often useful BEFORE threshold.
-- For threshold: converts to binary B&W. Effective for stripping watermarks and background
-  patterns. Intensity maps to cutoff (0.0=cutoff 80, keeps more; 1.0=cutoff 240, aggressive).
-  Returns intensity distribution analysis — use the percentile data to refine the cutoff.
-  Try desaturate first if the document has colored backgrounds.
-</operation_guidance>
-
-<watermark_remediation>
-When you detect a watermark (repeated text, institutional seals, colored security paper):
-
-Desaturate-then-Threshold Pipeline:
-1. Apply desaturate at intensity 1.0 — collapses color into brightness. Light-colored
-   watermarks (blue, grey) map to high grey values (180-220), dark text stays low (10-60).
-2. Apply threshold at ~0.3 intensity (cutoff ~128). Read the distribution analysis in the
-   operation result — look for the brightness gap between the dark text cluster (low
-   percentiles) and the light watermark cluster (high percentiles). The threshold cutoff
-   should sit in that gap.
-3. If the result clips text or leaves watermark remnants, reset and adjust the threshold
-   intensity. Lower = keeps more content, higher = more aggressive removal. The percentile
-   data tells you exactly where the populations sit.
-
-This works when there is a clear brightness gap between watermark and content. If the
-watermark is dark (dark red, black), the populations overlap and threshold cannot separate
-them cleanly — fall back to gentle contrast enhancement (0.2-0.4) and let the downstream
-vision LLM read through the watermark.
-</watermark_remediation>
-
-<rules>
-- ALWAYS call compare_with_original after enhance_image.
-- ALWAYS end by calling finish_enhancement.
-- Do NOT enhance images that are already clear and well-oriented.
-- If you reset, try a DIFFERENT approach — don't repeat what failed.
-- For watermarked documents, try the desaturate-then-threshold pipeline first.
-  If the watermark is too dark for clean separation, fall back to gentle contrast.
-</rules>
-"""
+_system_prompt_cache: Dict[str, str] = {}
 
 
-def _load_system_prompt() -> str:
-    """Load system prompt from S3, falling back to hardcoded default."""
+def get_system_prompt() -> str:
+    """Return the system prompt the manifest declares, cached for the warm container.
+
+    The manifest's ``prompt_files`` names the prompt and ``prompt_defaults`` lists the files
+    that have a default under ``defaults/``. The prompt is read from the config bucket; a file
+    absent from the bucket is replaced by its default (logged), and with no default the call
+    raises. No prompt text lives in this module. The runtime placeholders are filled in here.
+    """
+    if "prompt" in _system_prompt_cache:
+        return _system_prompt_cache["prompt"]
     if not CONFIG_BUCKET:
-        logger.info("No CONFIG_BUCKET set, using fallback system prompt")
-        return _FALLBACK_SYSTEM_PROMPT
+        raise RuntimeError("CONFIG_BUCKET is required to load the image enhancer system prompt")
 
-    try:
-        s3 = boto3.client("s3")
-        key = f"prompts/{SPECIALIST_NAME}/system_prompt.xml"
-        logger.info("Loading system prompt from s3://%s/%s", CONFIG_BUCKET, key)
-        response = s3.get_object(Bucket=CONFIG_BUCKET, Key=key)
-        raw = response["Body"].read().decode("utf-8")
+    from foundation.prompt_keys import manifest_prompt_defaults
+    from foundation.s3_config_loader import load_manifest_from_s3, load_prompt_with_default
 
-        # Substitute runtime placeholders
-        prompt = raw.replace("{MAX_ITERATIONS}", str(MAX_ITERATIONS))
-        prompt = prompt.replace("{AVAILABLE_OPERATIONS}", ", ".join(OPERATIONS.keys()))
+    specialist = load_manifest_from_s3(CONFIG_BUCKET, SPECIALIST_NAME)["specialist"]
+    files = specialist.get("prompt_files") or []
+    if len(files) != 1:
+        raise RuntimeError(
+            f"The {SPECIALIST_NAME} manifest must list exactly one prompt file, found {len(files)}"
+        )
+    defaults = manifest_prompt_defaults(specialist)
+    raw = load_prompt_with_default(CONFIG_BUCKET, SPECIALIST_NAME, files[0], defaults)
 
-        logger.info("Loaded system prompt from S3 (%d bytes)", len(prompt))
-        return prompt
-
-    except ClientError as e:
-        logger.warning("Failed to load system prompt from S3: %s. Using fallback.", e)
-        return _FALLBACK_SYSTEM_PROMPT
-    except Exception as e:
-        logger.warning("Unexpected error loading system prompt: %s. Using fallback.", e)
-        return _FALLBACK_SYSTEM_PROMPT
-
-
-# Loaded once at module level (cached across warm Lambda invocations)
-SYSTEM_PROMPT = _load_system_prompt()
+    # Substitute runtime placeholders
+    prompt = raw.replace("{MAX_ITERATIONS}", str(MAX_ITERATIONS))
+    prompt = prompt.replace("{AVAILABLE_OPERATIONS}", ", ".join(OPERATIONS.keys()))
+    logger.info("Loaded system prompt %s (%d bytes)", files[0], len(prompt))
+    _system_prompt_cache["prompt"] = prompt
+    return prompt
 
 # ============================================================================
 # Tool Definitions
@@ -353,7 +289,7 @@ class EnhancementUtilities:
 
         return Agent(
             model=model,
-            system_prompt=SYSTEM_PROMPT,
+            system_prompt=get_system_prompt(),
             tools=tools,
         )
 

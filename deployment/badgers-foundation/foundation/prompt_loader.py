@@ -14,6 +14,8 @@ try:
         CORE_PROMPT_FILES,
         PromptReferenceError,
         SHARED_PREFIX,
+        default_key,
+        manifest_prompt_defaults,
         prompt_key,
     )
 except ImportError:  # Imported as a top-level module in some layouts.
@@ -21,6 +23,8 @@ except ImportError:  # Imported as a top-level module in some layouts.
         CORE_PROMPT_FILES,
         PromptReferenceError,
         SHARED_PREFIX,
+        default_key,
+        manifest_prompt_defaults,
         prompt_key,
     )
 # Find project root
@@ -67,11 +71,11 @@ class PromptLoader:
             from foundation.s3_config_loader import (
                 config_key,
                 load_core_prompt_from_s3,
-                load_prompt_from_s3,
+                load_prompt_with_default,
                 S3ConfigError,
             )
 
-            self._load_prompt_from_s3 = load_prompt_from_s3
+            self._load_prompt_from_s3 = load_prompt_with_default
             self._load_core_prompt_from_s3 = load_core_prompt_from_s3
             self._config_key = config_key
             self._S3ConfigError = S3ConfigError
@@ -118,6 +122,7 @@ class PromptLoader:
             composed_specialist_prompt = self.load_prompt_files(
                 specialist_prompt_base_path,
                 specialist_config["prompt_files"],
+                manifest_prompt_defaults(specialist_config),
             )
 
             # Step 3: Start with the wrapper template
@@ -204,13 +209,16 @@ class PromptLoader:
             self.logger.debug("Replaced placeholder %s with %s", placeholder, value)
         return result
 
-    def load_prompt_files(self, base_path: str, files: List[str]) -> str:
+    def load_prompt_files(
+        self, base_path: str, files: List[str], defaults: Optional[List[str]] = None
+    ) -> str:
         """
         Load and combine multiple prompt files from local or S3.
 
         Args:
             base_path: Base directory path for prompt files (ignored for S3)
             files: List of prompt file paths relative to base_path
+            defaults: Entries of ``files`` that have a default stand-in if absent
 
         Returns:
             Combined prompt content
@@ -220,14 +228,16 @@ class PromptLoader:
         """
         try:
             if self.config_source == "s3":
-                return self._load_prompt_files_from_s3(files)
+                return self._load_prompt_files_from_s3(files, defaults or [])
             else:
-                return self._load_prompt_files_from_local(base_path, files)
+                return self._load_prompt_files_from_local(base_path, files, defaults or [])
 
         except Exception as e:
             raise PromptLoadError(f"Failed to load prompt files: {e}") from e
 
-    def _load_prompt_files_from_s3(self, files: List[str]) -> str:
+    def _load_prompt_files_from_s3(
+        self, files: List[str], defaults: List[str]
+    ) -> str:
         """Load and combine prompt files from S3.
 
         Every file the manifest lists must load. A missing or empty file is an error, not a
@@ -244,7 +254,7 @@ class PromptLoader:
         for file_path in files:
             try:
                 content = self._load_prompt_from_s3(
-                    self.s3_bucket, self.specialist_name, file_path, self.custom
+                    self.s3_bucket, self.specialist_name, file_path, defaults, self.custom
                 )
             except self._S3ConfigError as e:
                 raise PromptLoadError(
@@ -266,7 +276,9 @@ class PromptLoader:
 
         return combined_prompt.strip()
 
-    def _load_prompt_files_from_local(self, base_path: str, files: List[str]) -> str:
+    def _load_prompt_files_from_local(
+        self, base_path: str, files: List[str], defaults: List[str]
+    ) -> str:
         """Load and combine prompt files from local filesystem."""
         base_path_obj = Path(base_path)
         if not base_path_obj.exists():
@@ -289,6 +301,15 @@ class PromptLoader:
             else:
                 full_path = base_path_obj / file_path
 
+            if not full_path.exists() and file_path in defaults:
+                fallback = PROJECT_ROOT.parent / "s3_files" / default_key(
+                    self.specialist_name or base_path_obj.name, file_path
+                )
+                if fallback.is_file():
+                    self.logger.warning(
+                        "Prompt file %s not found; using its default %s", full_path, fallback
+                    )
+                    full_path = fallback
             if not full_path.exists():
                 raise PromptLoadError(f"Prompt file not found: {full_path}")
             content = self._read_file(full_path)

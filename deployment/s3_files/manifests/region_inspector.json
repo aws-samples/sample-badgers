@@ -111,6 +111,16 @@
             ]
         },
         "max_retries": 3,
+        "prompt_slots": {
+            "system": "blind_read_system.txt",
+            "transcribe": "blind_read_transcribe.txt",
+            "assign_rows": "blind_read_assign_rows.txt"
+        },
+        "prompt_defaults": [
+            "blind_read_system.txt",
+            "blind_read_transcribe.txt",
+            "blind_read_assign_rows.txt"
+        ],
         "expected_output_tokens": 1024,
         "output_extension": "json",
         "revision_eligible": false

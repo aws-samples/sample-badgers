@@ -13,9 +13,19 @@ import boto3
 from botocore.exceptions import ClientError
 
 try:
-    from .prompt_keys import CORE_PROMPT_FILES, PromptReferenceError, prompt_key
+    from .prompt_keys import (
+        CORE_PROMPT_FILES,
+        PromptReferenceError,
+        default_key,
+        prompt_key,
+    )
 except ImportError:  # Imported as a top-level module in some Lambda layouts.
-    from foundation.prompt_keys import CORE_PROMPT_FILES, PromptReferenceError, prompt_key
+    from foundation.prompt_keys import (
+        CORE_PROMPT_FILES,
+        PromptReferenceError,
+        default_key,
+        prompt_key,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +38,10 @@ def config_key(key: str) -> str:
 
 class S3ConfigError(Exception):
     """Raised when S3 config loading fails."""
+
+
+class PromptNotFoundError(S3ConfigError):
+    """Raised when a prompt object is absent (as opposed to unreadable)."""
 
 
 @lru_cache(maxsize=128)
@@ -119,7 +133,7 @@ def load_prompt_from_s3(
     except ClientError as e:
         error_code = e.response.get("Error", {}).get("Code", "Unknown")
         if error_code == "NoSuchKey":
-            raise S3ConfigError(f"Prompt not found: s3://{bucket}/{key}") from e
+            raise PromptNotFoundError(f"Prompt not found: s3://{bucket}/{key}") from e
         raise S3ConfigError(f"Failed to load prompt from S3: {error_code}") from e
     except UnicodeDecodeError as e:
         raise S3ConfigError(f"Failed to decode prompt s3://{bucket}/{key}: {e}") from e
@@ -127,6 +141,56 @@ def load_prompt_from_s3(
         raise S3ConfigError(str(e)) from e
     except Exception as e:
         raise S3ConfigError(f"Unexpected error loading prompt: {e}") from e
+
+
+@lru_cache(maxsize=256)
+def load_default_prompt_from_s3(bucket: str, specialist_name: str, prompt_file: str) -> str:
+    """Load the default stand-in for a prompt file (``defaults/<specialist>/<file>``)."""
+    try:
+        key = config_key(default_key(specialist_name, prompt_file))
+        s3 = boto3.client("s3")
+        logger.debug("Loading default prompt from s3://%s/%s", bucket, key)
+        content = s3.get_object(Bucket=bucket, Key=key)["Body"].read().decode("utf-8")
+    except ClientError as e:
+        error_code = e.response.get("Error", {}).get("Code", "Unknown")
+        raise S3ConfigError(
+            f"Default prompt for {specialist_name}/{prompt_file} could not be loaded: {error_code}"
+        ) from e
+    except PromptReferenceError as e:
+        raise S3ConfigError(str(e)) from e
+    except Exception as e:
+        raise S3ConfigError(f"Unexpected error loading default prompt: {e}") from e
+    if not content.strip():
+        raise S3ConfigError(f"Default prompt for {specialist_name}/{prompt_file} is empty")
+    return content
+
+
+def load_prompt_with_default(
+    bucket: str,
+    specialist_name: str,
+    prompt_file: str,
+    defaults=(),
+    custom: bool = False,
+) -> str:
+    """Load a manifest prompt file, falling back to its declared default when it is absent.
+
+    The fallback applies only when the prompt object does not exist and the manifest lists
+    ``prompt_file`` in ``prompt_defaults``. The use of a default is logged as a warning so it
+    is never silent. With no default the missing prompt raises, and an object that exists but
+    cannot be read (permissions, decoding) always raises: a default must not hide a fault.
+    """
+    try:
+        return load_prompt_from_s3(bucket, specialist_name, prompt_file, custom)
+    except PromptNotFoundError as missing:
+        if prompt_file not in defaults:
+            raise
+        logger.warning(
+            "%s: prompt '%s' is not in the config bucket (%s); using its default",
+            specialist_name,
+            prompt_file,
+            missing,
+        )
+        return load_default_prompt_from_s3(bucket, specialist_name, prompt_file)
 
 
 @lru_cache(maxsize=32)
@@ -169,4 +233,5 @@ def clear_s3_cache():
     load_manifest_from_s3.cache_clear()
     load_prompt_from_s3.cache_clear()
     load_core_prompt_from_s3.cache_clear()
+    load_default_prompt_from_s3.cache_clear()
     logger.info("Cleared S3 config caches")

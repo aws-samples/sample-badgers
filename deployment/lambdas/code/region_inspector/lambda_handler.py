@@ -96,7 +96,7 @@ def lambda_handler(
         if needs_read:
             config = _load_config_from_s3(specialist_name)
             model_selection = parse_model_selection(config)
-            prompts = load_prompts(os.environ.get("CONFIG_BUCKET", ""))
+            prompts = load_prompts(os.environ.get("CONFIG_BUCKET", ""), config)
             bedrock_client = BedrockClient(
                 throttle_delay=float(os.environ.get("THROTTLE_DELAY", "1.0")),
                 aws_region=os.environ.get("AWS_REGION", "us-west-2"),

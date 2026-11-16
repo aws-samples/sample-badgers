@@ -300,7 +300,7 @@ _FALLBACK_DOC_TYPE_CONTEXTS: Dict[str, str] = {
 def _load_doc_type_contexts() -> Dict[str, str]:
     """Load document type context map from S3, falling back to hardcoded default.
 
-    Mirrors the S3-first pattern from agentic_enhancer._load_system_prompt():
+    Mirrors the S3-first pattern from agentic_enhancer.get_system_prompt():
     1. Try S3:  s3://{CONFIG_BUCKET}/config/document_type_contexts.json
     2. Fall back to _FALLBACK_DOC_TYPE_CONTEXTS on any failure
     3. Cache at module level so subsequent warm invocations skip the S3 call
