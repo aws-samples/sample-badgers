@@ -528,7 +528,7 @@ def test_models_overview_works_offline_and_merges_guide_and_usage(tmp_path: Path
 
     assert overview["checked"] is None
     rows = {row["model_id"]: row for row in overview["models"]}
-    sonnet = rows["us.anthropic.claude-sonnet-4-6"]
+    sonnet = rows["us.anthropic.claude-sonnet-5-5"]
     assert sonnet["summary"] and sonnet["primary_for"] > 0
     assert sonnet["access"]["state"] == "unverified"
     assert sonnet["vision"] is None

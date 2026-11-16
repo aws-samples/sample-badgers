@@ -242,7 +242,7 @@ def test_guide_entries_are_well_formed() -> None:
 
 def test_manifest_usage_reflects_the_shipped_manifests() -> None:
     usage = md.manifest_usage()
-    assert usage["us.anthropic.claude-sonnet-4-6"]["primary"]
+    assert usage["us.anthropic.claude-sonnet-5-5"]["primary"]
     assert any(item["fallback"] for item in usage.values())
 
 

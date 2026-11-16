@@ -58,7 +58,7 @@
         "is_gateway_tool": true,
         "requires": ["vision"],
         "model_selections": {
-            "primary": "us.anthropic.claude-sonnet-4-6",
+            "primary": "us.anthropic.claude-sonnet-5-5",
             "fallback_list": []
         },
         "prompt_files": [

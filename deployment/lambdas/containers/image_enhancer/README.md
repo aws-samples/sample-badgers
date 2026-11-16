@@ -2,7 +2,7 @@
 
 # Agentic Image Enhancer
 
-**Iterative image enhancement using Claude Sonnet 4.6 vision model with Strands Agents framework.**
+**Iterative image enhancement using Claude Sonnet 5.5 vision model with Strands Agents framework.**
 
 ## Overview
 
@@ -20,7 +20,7 @@ The agent can choose to skip enhancement if the original is already good, or ret
 
 ```
 ┌────────────────────────────────────┐
-│  Vision LLM (Claude Sonnet 4.6)    │  ← Decision maker
+│  Vision LLM (Claude Sonnet 5.5)    │  ← Decision maker
 │  via Strands Agent framework       │     Analyzes & decides
 └──────────────┬─────────────────────┘
                │ tool_use calls
@@ -192,7 +192,7 @@ Maps to MAX_ITERATIONS for the agent:
 
 | Variable              | Default                          | Description                                                                                                                                                                                                                           |
 | --------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `VISION_MODEL`        | `us.anthropic.claude-sonnet-4-6` | Bedrock model ID or inference profile ARN. The Lambda stack sets it to the Sonnet 4.6 *application inference profile* ARN, so the enhancer's calls are cost-tracked with the rest of the deployment; the bare ID is the local default |
+| `VISION_MODEL`        | `us.anthropic.claude-sonnet-5-5` | Bedrock model ID or inference profile ARN. The Lambda stack sets it to the Sonnet 5.5 *application inference profile* ARN, so the enhancer's calls are cost-tracked with the rest of the deployment; the bare ID is the local default |
 | `MAX_ITERATIONS`      | `2`                              | Max agent iterations (overridden by enhancement_level at runtime)                                                                                                                                                                     |
 | `MAX_IMAGE_DIMENSION` | `4000`                           | Max dimension for LLM submission                                                                                                                                                                                                      |
 | `JPEG_QUALITY`        | `85`                             | Quality for LLM image encoding                                                                                                                                                                                                        |

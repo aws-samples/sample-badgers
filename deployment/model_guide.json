@@ -3,7 +3,7 @@
   "editorial_status": "Draft. Every statement is taken from model_registry.json or DEPLOYMENT_README.md. Add quality or 'good for' guidance only after someone who has evaluated these models on your documents has reviewed it. Vision support, access, prices and usage are NOT recorded here: they come live from Bedrock, the registry and the manifests.",
   "models": {
     "us.anthropic.claude-sonnet-4-6": {
-      "summary": "Anthropic Claude Sonnet 4.6: mid-priced Claude with adaptive thinking and prompt caching. The primary model for many shipped specialists and the default model for the image enhancer's vision calls.",
+      "summary": "Anthropic Claude Sonnet 4.6: mid-priced Claude with adaptive thinking and prompt caching. No shipped specialist uses it by default; it stays available for deployments that choose it.",
       "tradeoffs": []
     },
     "us.anthropic.claude-opus-4-7": {

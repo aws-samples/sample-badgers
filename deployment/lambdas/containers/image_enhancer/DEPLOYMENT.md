@@ -10,7 +10,7 @@ This guide covers building, deploying, and testing the agentic image enhancer La
    - ECR (Elastic Container Registry)
    - Lambda
    - S3 (for input/output buckets)
-   - Bedrock (for Claude Sonnet 4.6 access)
+   - Bedrock (for Claude Sonnet 5.5 access)
 4. **CDK** installed (for infrastructure deployment)
 
 ## Build Process
@@ -76,7 +76,7 @@ Set in `lambda_stack.py` or override in AWS console:
 
 | Variable              | Default                          | Purpose                                                                           |
 | --------------------- | -------------------------------- | --------------------------------------------------------------------------------- |
-| `VISION_MODEL`        | `us.anthropic.claude-sonnet-4-6` | Bedrock model ID or profile ARN; the Lambda stack sets the Sonnet 4.6 profile ARN |
+| `VISION_MODEL`        | `us.anthropic.claude-sonnet-5-5` | Bedrock model ID or profile ARN; the Lambda stack sets the Sonnet 5.5 profile ARN |
 | `MAX_ITERATIONS`      | `2`                              | Max agent iterations                                                              |
 | `MAX_IMAGE_DIMENSION` | `4000`                           | Max dimension for LLM                                                             |
 | `JPEG_QUALITY`        | `85`                             | LLM image encoding quality                                                        |
@@ -213,7 +213,7 @@ INFO | ============================================================
 INFO |   STRANDS AGENTIC IMAGE ENHANCEMENT
 INFO |   Source: manuscript
 INFO |   Dimensions: 2400x1800
-INFO |   Model: us.anthropic.claude-sonnet-4-6
+INFO |   Model: us.anthropic.claude-sonnet-5-5
 INFO |   Max iterations: 2
 INFO | ============================================================
 INFO | Running Strands agent...
@@ -234,12 +234,12 @@ Monitor these metrics:
 
 ### Cost Tracking
 
-Each enhancement makes 2-6 Bedrock API calls (Claude Sonnet 4.6 vision):
+Each enhancement makes 2-6 Bedrock API calls (Claude Sonnet 5.5 vision):
 - **Minimal** (1 iteration): ~2-3 calls
 - **Moderate** (2 iterations): ~4-5 calls
 - **Aggressive** (3 iterations): ~6-7 calls
 
-**Estimated cost per image**: $0.015-0.045 (based on Claude Sonnet 4.6 pricing)
+**Estimated cost per image**: $0.015-0.045 (based on Claude Sonnet 5.5 pricing)
 
 Use inference profiles for detailed cost tracking (already configured in CDK).
 
@@ -360,7 +360,7 @@ After modifying Python code:
 aws lambda update-function-configuration \
   --function-name badgers_image_enhancer \
   --environment Variables="{
-    VISION_MODEL=us.anthropic.claude-sonnet-4-6,
+    VISION_MODEL=us.anthropic.claude-sonnet-5-5,
     MAX_ITERATIONS=3,
     MAX_IMAGE_DIMENSION=4000
   }"
