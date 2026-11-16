@@ -657,3 +657,15 @@ def test_wizard_steps_are_gated_until_the_previous_step_is_complete() -> None:
     assert ".nav.locked{opacity:.55" in _HTML
     assert "node.setAttribute('aria-disabled'" in _HTML
     assert "node.disabled" not in _HTML.split("function applyStepGate", 1)[1].split("{let baseRender", 1)[0]
+
+
+def test_executor_output_follows_the_bottom_unless_the_reader_scrolled_up() -> None:
+    """New preflight lines scroll into view; reading older lines is not interrupted."""
+
+    start = _HTML.index("function setExecutionOutput(text){")
+    body = _HTML[start : _HTML.index("\n", start)]
+    assert "box.scrollHeight-box.scrollTop-box.clientHeight<24" in body
+    assert "box.scrollTop=box.scrollHeight" in body
+    assert "setExecutionOutput(run.output||'No deployment output yet.')" in _HTML
+    # Opening the collapsed details has to jump to the end: a closed box has no height to follow.
+    assert "addEventListener('toggle'" in _HTML[start:]
