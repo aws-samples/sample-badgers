@@ -622,3 +622,13 @@ def test_model_guide_page_links_to_official_pricing_safely() -> None:
     # The link is built from the registry value only when it is https, and opens in a new tab.
     assert r"if(/^https:\/\//.test(p.url))" in _HTML
     assert "link.rel='noopener noreferrer'" in _HTML
+
+
+def test_toast_appears_top_right_and_fades_quickly() -> None:
+    assert ".toast{position:fixed;right:22px;top:16px;" in _HTML
+    assert "bottom:22px" not in _HTML.split(".toast{", 1)[1].split("}", 1)[0]
+    assert "opacity:0" in _HTML.split(".toast{", 1)[1].split("}", 1)[0]
+    # Shorter than the 3.8 second delay it replaced, and a new toast restarts the timer.
+    assert "window.setTimeout(()=>e.classList.remove('on'),2200)" in _HTML
+    assert "window.clearTimeout(toastTimer)" in _HTML
+    assert 'role="status"' in _HTML.split('id="toast"', 1)[1].split(">", 1)[0]
