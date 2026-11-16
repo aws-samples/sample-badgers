@@ -22,9 +22,11 @@ from deployment.configuration_ui import (
     _bash_executable,
     _deployment_command,
     _executor_status,
+    check_model_availability,
     configuration,
     configurations,
     delete_configuration,
+    models_overview,
     plan,
     save_observability,
     save_tags,
@@ -489,3 +491,134 @@ def test_deploy_step_refreshes_so_preflight_button_is_enabled() -> None:
     start = _HTML.index("function showWizardStep(view){")
     body = _HTML[start : _HTML.index("}", _HTML.index("scrollIntoView", start))]
     assert "if(view==='deploy')refreshExecution();" in body
+
+
+def _fake_aws(blocked: str | None = None) -> dict[str, object]:
+    md = configuration_ui.model_discovery
+
+    class Denied(Exception):
+        response = {"Error": {"Code": "AccessDeniedException", "Message": "explicit deny in a service control policy"}}
+
+    registry = md.load_registry()
+    summaries = [
+        {
+            "modelId": md.foundation_model_id(model_id),
+            "inputModalities": ["TEXT", "IMAGE"] if "sonnet" in model_id else ["TEXT"],
+            "modelLifecycle": {"status": "ACTIVE"},
+        }
+        for model_id in md.active_models(registry)
+    ]
+
+    def converse(**kwargs: object) -> dict[str, object]:
+        if kwargs["modelId"] == blocked:
+            raise Denied()
+        return {}
+
+    from types import SimpleNamespace
+
+    return {
+        "sts": SimpleNamespace(get_caller_identity=lambda: {"Account": "111122223333", "Arn": "arn:x"}),
+        "bedrock": SimpleNamespace(list_foundation_models=lambda: {"modelSummaries": summaries}),
+        "runtime": SimpleNamespace(converse=converse),
+    }
+
+
+def test_models_overview_works_offline_and_merges_guide_and_usage(tmp_path: Path) -> None:
+    overview = models_overview(tmp_path)
+
+    assert overview["checked"] is None
+    rows = {row["model_id"]: row for row in overview["models"]}
+    sonnet = rows["us.anthropic.claude-sonnet-4-6"]
+    assert sonnet["summary"] and sonnet["primary_for"] > 0
+    assert sonnet["access"]["state"] == "unverified"
+    assert sonnet["vision"] is None
+
+
+def test_check_model_availability_saves_and_returns_the_account_view(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    blocked = "us.openai.gpt-6-astra"
+    monkeypatch.setattr(configuration_ui.model_discovery, "_make_clients", lambda region: _fake_aws(blocked))
+
+    result = check_model_availability(tmp_path, {"region": "us-west-2"})
+
+    rows = {row["model_id"]: row for row in result["models"]}
+    assert result["checked"]["account"] == "111122223333"
+    assert result["checked"]["region"] == "us-west-2"
+    assert rows[blocked]["access"]["state"] == "denied"
+    assert "SCP" in rows[blocked]["access"]["reason"]
+    assert rows["us.anthropic.claude-sonnet-4-6"]["vision"] is True
+    # The saved check survives a restart and is visible without AWS access.
+    assert models_overview(tmp_path, "us-west-2")["checked"]["account"] == "111122223333"
+
+
+def test_check_model_availability_validates_the_region(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AWS_REGION", raising=False)
+    monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
+    with pytest.raises(UIError, match="Enter an AWS Region"):
+        check_model_availability(tmp_path, {})
+    with pytest.raises(UIError, match="does not look like an AWS Region"):
+        check_model_availability(tmp_path, {"region": "us-west-2; rm -rf /"})
+    with pytest.raises(UIError, match="does not look like an AWS Region"):
+        models_overview(tmp_path, "../../etc")
+
+
+def test_check_model_availability_turns_aws_failures_into_ui_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_boto3(region: str) -> dict[str, object]:
+        raise configuration_ui.model_discovery.DiscoveryError("boto3 is not installed")
+
+    monkeypatch.setattr(configuration_ui.model_discovery, "_make_clients", no_boto3)
+    with pytest.raises(UIError, match="boto3"):
+        check_model_availability(tmp_path, {"region": "us-west-2"})
+
+
+def test_only_one_model_check_runs_at_a_time(tmp_path: Path) -> None:
+    assert configuration_ui._MODEL_CHECK_LOCK.acquire(blocking=False)
+    try:
+        with pytest.raises(UIError, match="already running"):
+            check_model_availability(tmp_path, {"region": "us-west-2"})
+    finally:
+        configuration_ui._MODEL_CHECK_LOCK.release()
+
+
+def test_wizard_page_has_the_model_guide_view() -> None:
+    assert 'data-v="models">Model guide</button>' in _HTML
+    assert '<section id="models" class="view">' in _HTML
+    assert "/api/models/discover" in _HTML
+
+
+def test_model_api_routes_require_the_session_and_return_the_overview(tmp_path: Path) -> None:
+    server = ConfigurationServer(tmp_path)
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        denied = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        denied.request("GET", "/api/models")
+        assert denied.getresponse().status == 403
+        denied.close()
+
+        allowed = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        allowed.request("GET", "/api/models", headers={"X-Badgers-Session": server.session_token})
+        response = allowed.getresponse()
+        body = json.loads(response.read())
+        assert response.status == 200
+        assert len(body["models"]) >= 1
+        allowed.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_models_overview_carries_the_pricing_notice(tmp_path: Path) -> None:
+    pricing = models_overview(tmp_path)["pricing"]
+    assert pricing["url"] == "https://aws.amazon.com/bedrock/pricing/"
+    assert pricing["as_of"]
+
+
+def test_model_guide_page_links_to_official_pricing_safely() -> None:
+    assert 'id="models-pricing"' in _HTML
+    # The link is built from the registry value only when it is https, and opens in a new tab.
+    assert r"if(/^https:\/\//.test(p.url))" in _HTML
+    assert "link.rel='noopener noreferrer'" in _HTML

@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "editorial_status": "Draft. Every statement is taken from model_registry.json or DEPLOYMENT_README.md. Add quality or 'good for' guidance only after someone who has evaluated these models on your documents has reviewed it. Vision support, access, prices and usage are NOT recorded here: they come live from Bedrock, the registry and the manifests.",
+  "models": {
+    "us.anthropic.claude-sonnet-4-6": {
+      "summary": "Anthropic Claude Sonnet 4.6: mid-priced Claude with adaptive thinking and prompt caching. The primary model for many shipped specialists and the default model for the image enhancer's vision calls.",
+      "tradeoffs": []
+    },
+    "us.anthropic.claude-opus-4-7": {
+      "summary": "Anthropic Claude Opus 4.7: higher-priced Claude tier with adaptive thinking and prompt caching. Replaces Opus 4.6 for the correlation and war-map specialists and the agent runtime.",
+      "tradeoffs": [
+        "Thinking is off unless a request asks for it, so a specialist that wants reasoning must set adaptive thinking.",
+        "Adaptive thinking only: a budget_tokens request returns a 400 error."
+      ]
+    },
+    "us.anthropic.claude-opus-5": {
+      "summary": "Anthropic Claude Opus 5: higher-priced Claude tier with adaptive thinking and prompt caching.",
+      "tradeoffs": [
+        "Adaptive thinking is on unless a request disables it, so every call is a thinking call and temperature is pinned to 1."
+      ]
+    },
+    "us.anthropic.claude-opus-5-5": {
+      "summary": "Anthropic Claude Opus 5.5: Claude 5.5 family Opus tier with adaptive thinking and prompt caching.",
+      "tradeoffs": [
+        "Adaptive thinking is on by default: a request with no thinking field still thinks, and the thinking tokens are billed as output. The runtime pins temperature to 1.",
+        "Thinking cannot be turned off: a disabled request returns a 400 error.",
+        "Fixed-budget extended thinking (budget_tokens) is rejected with a 400 error; use adaptive thinking.",
+        "Effort defaults to medium, one level lower than Opus 5, so omitting effort behaves differently."
+      ]
+    },
+    "us.anthropic.claude-sonnet-5": {
+      "summary": "Anthropic Claude Sonnet 5: mid-tier Claude 5 model with adaptive thinking and prompt caching.",
+      "tradeoffs": [
+        "Adaptive thinking is on by default: a request with no thinking field still thinks, and the thinking tokens are billed as output. The runtime pins temperature to 1.",
+        "Fixed-budget extended thinking (budget_tokens) is rejected with a 400 error; use adaptive thinking.",
+        "Thinking can be turned off by sending thinking disabled."
+      ]
+    },
+    "us.anthropic.claude-sonnet-5-5": {
+      "summary": "Anthropic Claude Sonnet 5.5: mid-tier Claude 5.5 model with adaptive thinking and prompt caching.",
+      "tradeoffs": [
+        "Adaptive thinking is on by default: a request with no thinking field still thinks, and the thinking tokens are billed as output. The runtime pins temperature to 1.",
+        "Fixed-budget extended thinking (budget_tokens) is rejected with a 400 error; use adaptive thinking.",
+        "A disabled thinking request returns a 400 error; the lowest setting is between_tools, which stops up-front thinking but still returns short progress updates between tool calls."
+      ]
+    },
+    "us.anthropic.claude-haiku-5-5": {
+      "summary": "Anthropic Claude Haiku 5.5: the fastest, most efficient model in the Claude 5.5 family, with a 1M-token context window and the first effort controls on a Haiku.",
+      "tradeoffs": [
+        "Adaptive thinking is on by default: a request with no thinking field still thinks, and the thinking tokens are billed as output. The runtime pins temperature to 1.",
+        "Fixed-budget extended thinking (budget_tokens) is rejected with a 400 error; use adaptive thinking.",
+        "Prompts over 100,000 tokens are billed at a higher long-context rate for input, output and cache operations.",
+        "Effort defaults to medium; thinking can be disabled only at high effort or below."
+      ]
+    },
+    "us.anthropic.claude-fable-5": {
+      "summary": "Anthropic Claude Fable 5: Fable-tier Claude 5 model with adaptive thinking and prompt caching.",
+      "tradeoffs": [
+        "Adaptive thinking is on by default: a request with no thinking field still thinks, and the thinking tokens are billed as output. The runtime pins temperature to 1.",
+        "Thinking cannot be turned off: a disabled request returns a 400 error.",
+        "Fixed-budget extended thinking (budget_tokens) is rejected with a 400 error; use adaptive thinking.",
+        "Text the model writes between tool calls is returned as a thinking block, not plain text, so tool-use responses can contain extra thinking blocks."
+      ]
+    },
+    "us.anthropic.claude-fable-5-1": {
+      "summary": "Anthropic Claude Fable 5.1: Fable-tier Claude 5.1 model with adaptive thinking and prompt caching.",
+      "tradeoffs": [
+        "Adaptive thinking is on by default: a request with no thinking field still thinks, and the thinking tokens are billed as output. The runtime pins temperature to 1.",
+        "Thinking cannot be turned off: a disabled request returns a 400 error.",
+        "Fixed-budget extended thinking (budget_tokens) is rejected with a 400 error; use adaptive thinking."
+      ]
+    },
+    "us.anthropic.claude-fable-5-2": {
+      "summary": "Anthropic Claude Fable 5.2: the latest Fable-tier Claude model, with adaptive thinking and prompt caching.",
+      "tradeoffs": [
+        "Adaptive thinking is on by default: a request with no thinking field still thinks, and the thinking tokens are billed as output. The runtime pins temperature to 1.",
+        "Thinking cannot be turned off: a disabled request returns a 400 error.",
+        "Fixed-budget extended thinking (budget_tokens) is rejected with a 400 error; use adaptive thinking."
+      ]
+    },
+    "us.amazon.nova-2-lite-v1:0": {
+      "summary": "Amazon Nova 2 Lite: low-priced model with extended thinking and prompt caching.",
+      "tradeoffs": [
+        "Setting effort to high omits the output-token bound entirely (AWS documents output reaching 128K tokens). Use medium unless you want that."
+      ]
+    },
+    "us.openai.gpt-6-astra": {
+      "summary": "OpenAI GPT-6 Astra, reached through Bedrock Converse.",
+      "tradeoffs": [
+        "No documented reasoning parameter and no prompt caching.",
+        "Converse only: it does not support InvokeModel.",
+        "Requests above the long-context threshold are priced higher.",
+        "The deploying role also needs bedrock:InvokeModel on the account's default Bedrock project."
+      ]
+    },
+    "us.openai.gpt-5.6-sol": {
+      "summary": "OpenAI GPT-5.6 Sol, reached through Bedrock Converse.",
+      "tradeoffs": [
+        "No documented reasoning parameter and no prompt caching.",
+        "Converse only: it does not support InvokeModel.",
+        "Requests above the long-context threshold are priced higher.",
+        "The deploying role also needs bedrock:InvokeModel on the account's default Bedrock project."
+      ]
+    },
+    "us.openai.gpt-5.6-terra": {
+      "summary": "OpenAI GPT-5.6 Terra, reached through Bedrock Converse. Most shipped specialists list it as a fallback.",
+      "tradeoffs": [
+        "No documented reasoning parameter and no prompt caching.",
+        "Converse only: it does not support InvokeModel.",
+        "Requests above the long-context threshold are priced higher.",
+        "The deploying role also needs bedrock:InvokeModel on the account's default Bedrock project."
+      ]
+    },
+    "us.openai.gpt-5.6-luna": {
+      "summary": "OpenAI GPT-5.6 Luna, reached through Bedrock Converse.",
+      "tradeoffs": [
+        "No documented reasoning parameter and no prompt caching.",
+        "Converse only: it does not support InvokeModel.",
+        "Requests above the long-context threshold are priced higher.",
+        "The deploying role also needs bedrock:InvokeModel on the account's default Bedrock project."
+      ]
+    },
+    "us.moonshotai.kimi-k3": {
+      "summary": "Moonshot AI Kimi K3, reached through a US geo cross-Region inference profile.",
+      "tradeoffs": [
+        "No reasoning parameter and no prompt caching in the registry."
+      ]
+    },
+    "us.mistral.pixtral-large-2502-v1:0": {
+      "summary": "Mistral Pixtral Large, reached through a US geo cross-Region inference profile.",
+      "tradeoffs": [
+        "No reasoning parameter and no prompt caching in the registry."
+      ]
+    },
+    "qwen.qwen3-vl-235b-a22b": {
+      "summary": "Qwen3 VL 235B, a vision-language model invoked directly in the deployment Region.",
+      "tradeoffs": [
+        "Unlike the other Converse models it is not invoked through a geo cross-Region profile, so inference stays in the deployment Region.",
+        "No reasoning parameter and no prompt caching in the registry."
+      ]
+    },
+    "google.gemma-4-31b": {
+      "summary": "Google Gemma 4 31B, reached through the OpenAI-compatible bedrock-mantle endpoint instead of Converse.",
+      "tradeoffs": [
+        "Not covered by the Converse invocation preflight or by account probing.",
+        "Has no application inference profile; cost is attributed through Amazon Bedrock Projects."
+      ]
+    }
+  }
+}

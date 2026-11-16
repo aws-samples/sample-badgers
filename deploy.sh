@@ -12,6 +12,9 @@ set -euo pipefail
 #   ./deploy.sh specialists --pack tables-and-forms 9
 #   ./deploy.sh configure --ui # Open the local deployment wizard
 #   ./deploy.sh preflight   # Validate the selected product before deployment
+#   ./deploy.sh models      # Show the model guide and the last saved account check
+#   ./deploy.sh models discover [--region R] [--no-probe]
+#                           # Check which Bedrock models this account can use (changes nothing)
 #   ./deploy.sh resume      # Pick a deployment, then run only its remaining steps
 #   ./deploy.sh 4           # Pick a deployment, then run option 4 directly
 #
@@ -90,6 +93,12 @@ launch_configuration_ui() {
 # The local deployment wizard is loopback-only. Browser code can request only
 # fixed, server-owned preflight or resume operations; credentials and command
 # construction remain in its local executor.
+# Model guide and account check. Needs no deployment ID, so it runs before any prompt.
+if [ "${1:-}" = "models" ]; then
+  shift
+  exec python3 "${SCRIPT_DIR}/deployment/model_discovery.py" "$@"
+fi
+
 CLI_MODE=0
 if [ "${1:-}" = "--cli" ]; then
   CLI_MODE=1
@@ -1542,8 +1551,17 @@ by = {}
 for _, s in rows: by[s.get("status","?")] = by.get(s.get("status","?"), 0) + 1
 print()
 print("  " + ", ".join(f"{n} {k}" for k, n in sorted(by.items())))
+note = json.load(open(sys.argv[1])).get("pricing")
+if note:
+    print()
+    print(f"  Prices: {note['currency']} {note['unit']}, as of {note['as_of']}. They change; confirm current rates at:")
+    print(f"    {note['url']}")
+    if note.get("not_verified"):
+        print("    Not verified against AWS: " + ", ".join(note["not_verified"]))
 PY
 
+  echo ""
+  echo "  Guide and account check:  ./deploy.sh models   |   ./deploy.sh models discover"
   echo ""
   echo -e "${BOLD}  To change the model set${NC}"
   echo ""
