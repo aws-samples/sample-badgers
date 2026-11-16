@@ -644,3 +644,16 @@ def test_model_region_input_explains_what_to_enter() -> None:
     help_text = _HTML.split('id="models-region-help">', 1)[1].split("</small>", 1)[0]
     assert "Region you plan to deploy to" in help_text
     assert "AWS_REGION" in help_text
+
+
+def test_wizard_steps_are_gated_until_the_previous_step_is_complete() -> None:
+    assert "const wizardOrder=['overview','specialists','routing','tags','observability','review','deploy']" in _HTML
+    # Every save/continue control is named, so none can be used out of turn.
+    for control in ("#save-selection", "#save-routing", "#save-tags", "#save-observability", "#run-preflight", "#start-deployment"):
+        assert control in _HTML.split("const wizardGatedControls=", 1)[1].split("};", 1)[0]
+    # A step counts as complete only after its save succeeds.
+    assert "await saveWizardStep(step.view);markStepDone(step.view)" in _HTML
+    # Locked steps stay clickable: only the visual state and the controls change.
+    assert ".nav.locked{opacity:.55" in _HTML
+    assert "node.setAttribute('aria-disabled'" in _HTML
+    assert "node.disabled" not in _HTML.split("function applyStepGate", 1)[1].split("{let baseRender", 1)[0]

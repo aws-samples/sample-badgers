@@ -890,7 +890,7 @@ refreshExecution();
 """
 
 _LINEAR_WIZARD_CSS = r"""
-.wizard-footer{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:22px;padding:14px 0 0;border-top:1px solid var(--l)}.wizard-footer p{margin:0;color:var(--m);font-size:12px}.wizard-footer b{color:var(--i)}.wizard-actions{display:flex;gap:8px;flex:none}.wizard-step-active{box-shadow:inset 3px 0 0 var(--v)}@media(max-width:760px){.wizard-footer{align-items:flex-start;flex-direction:column}.wizard-actions{width:100%;justify-content:space-between}}
+.wizard-footer{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:22px;padding:14px 0 0;border-top:1px solid var(--l)}.wizard-footer p{margin:0;color:var(--m);font-size:12px}.wizard-footer b{color:var(--i)}.wizard-actions{display:flex;gap:8px;flex:none}.wizard-step-active{box-shadow:inset 3px 0 0 var(--v)}.nav.locked{opacity:.55;color:#9ca3b5}.nav.locked:hover{background:none}.nav.locked.on{opacity:.8}.gate-locked{opacity:.5;cursor:not-allowed}.gate-note{margin:0 0 14px;padding:10px 12px;border:1px solid #e3d6a7;border-radius:8px;background:var(--as);color:var(--a);font-size:13px}@media(max-width:760px){.wizard-footer{align-items:flex-start;flex-direction:column}.wizard-actions{width:100%;justify-content:space-between}}
 """
 
 _LINEAR_WIZARD_SCRIPT = r"""
@@ -940,12 +940,38 @@ function addWizardFooter(step){
   footer.querySelector('[data-wizard-back]')?.addEventListener('click',event=>showWizardStep(event.currentTarget.dataset.wizardBack));
   footer.querySelector('[data-wizard-next]').addEventListener('click',async event=>{
     let button=event.currentTarget;button.disabled=true;let original=button.textContent;button.textContent='Validating…';
-    try{await saveWizardStep(step.view);showWizardStep(step.next);toast(step.next==='deploy'?'Configuration saved. Run preflight when ready.':'Saved. Continue with the next step.')}
+    try{await saveWizardStep(step.view);markStepDone(step.view);showWizardStep(step.next);toast(step.next==='deploy'?'Configuration saved. Run preflight when ready.':'Saved. Continue with the next step.')}
     catch(error){toast(error.message)}
     finally{button.disabled=false;button.textContent=original}
   });
 }
 wizardSteps.forEach(addWizardFooter);
+const wizardOrder=['overview','specialists','routing','tags','observability','review','deploy'];
+const wizardNames={overview:'Deployment details',specialists:'Specialists',routing:'Workflow routing',tags:'Resource tags',observability:'Observability',review:'Review',deploy:'Preflight & deploy'};
+const wizardGatedControls={specialists:['[data-wizard-next="specialists"]','#save-selection'],routing:['[data-wizard-next="routing"]','#save-routing'],tags:['[data-wizard-next="tags"]','#save-tags'],observability:['[data-wizard-next="observability"]','#save-observability'],review:['[data-wizard-next="review"]'],deploy:['#run-preflight','#start-deployment']};
+const completedSteps=new Map();
+function wizardKey(){return state?`${state.deployment_id}|${state.profile}`:''}
+function stepIsDone(view){let key=wizardKey();return !!key&&completedSteps.has(key)&&completedSteps.get(key).has(view)}
+function firstIncompleteStep(view){let index=wizardOrder.indexOf(view);for(let i=0;i<index;i++)if(!stepIsDone(wizardOrder[i]))return wizardOrder[i];return null}
+function markStepDone(view){let key=wizardKey();if(!key)return;if(!completedSteps.has(key))completedSteps.set(key,new Set());completedSteps.get(key).add(view);applyStepGate()}
+function applyStepGate(){
+  let reopenedDeploy=false;
+  wizardOrder.forEach(view=>{
+    let blocker=firstIncompleteStep(view),locked=blocker!==null,message=locked?`Complete "${wizardNames[blocker]}" first. You can look around, but saving is disabled until then.`:'';
+    document.querySelectorAll(`.nav[data-v="${view}"]`).forEach(node=>{node.classList.toggle('locked',locked);node.setAttribute('aria-disabled',String(locked));if(locked)node.title=message;else node.removeAttribute('title')});
+    let section=document.querySelector(`#${view}`);
+    if(section){let note=[...section.children].find(child=>child.classList.contains('gate-note'));if(locked&&!note){note=document.createElement('div');note.className='gate-note';note.setAttribute('role','status');section.insertBefore(note,section.firstChild)}if(note){note.textContent=message;note.classList.toggle('hidden',!locked)}}
+    (wizardGatedControls[view]||[]).forEach(selector=>document.querySelectorAll(selector).forEach(control=>{
+      if(locked){control.disabled=true;control.classList.add('gate-locked')}
+      else if(control.classList.contains('gate-locked')){control.classList.remove('gate-locked');control.disabled=false;if(view==='deploy')reopenedDeploy=true}
+    }));
+  });
+  if(reopenedDeploy)refreshExecution();
+}
+{let baseRender=render;render=function(){baseRender.apply(this,arguments);applyStepGate()}}
+{let baseExecution=renderExecution;renderExecution=function(){baseExecution.apply(this,arguments);applyStepGate()}}
+{let baseOpen=openSavedConfiguration;openSavedConfiguration=async function(deploymentId){await baseOpen(deploymentId);if(state&&state.deployment_id===deploymentId)markStepDone('overview')}}
+applyStepGate();
 document.querySelector('#load').textContent='Validate & continue to specialists';
 document.querySelector('#load').onclick=()=>document.querySelector('[data-wizard-next="overview"]').click();
 document.querySelectorAll('[data-config-intent="guided"]').forEach(button=>button.onclick=()=>{showWizardStep('overview');window.setTimeout(()=>document.querySelector('#deployment').focus(),0)});
