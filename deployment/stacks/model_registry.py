@@ -29,6 +29,9 @@ _DEFAULT_PATH = (
     / "model_registry.json"
 )
 
+#: Converse base inference parameters a model's ``inference.params`` may list.
+VALID_INFERENCE_PARAMS = {"maxTokens", "temperature", "topP", "stopSequences"}
+
 VALID_PROVIDERS = {
     "anthropic",
     "amazon",
@@ -266,6 +269,30 @@ def _validate(models: dict[str, Any], source: Path) -> None:
             raise RegistryError(
                 f"{where}: 'thinking_default_on' must be a boolean if present"
             )
+
+        inference = spec.get("inference")
+        if inference is not None:
+            if not isinstance(inference, dict):
+                raise RegistryError(f"{where}: 'inference' must be an object")
+            unknown = sorted(set(inference) - {"max_output_tokens", "params"})
+            if unknown:
+                raise RegistryError(f"{where}: unknown inference field(s) {unknown}")
+            limit = inference.get("max_output_tokens")
+            if limit is not None and (
+                isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0
+            ):
+                raise RegistryError(
+                    f"{where}: inference.max_output_tokens must be a positive integer"
+                )
+            params = inference.get("params")
+            if params is not None and (
+                not isinstance(params, list)
+                or not params
+                or any(p not in VALID_INFERENCE_PARAMS for p in params)
+            ):
+                raise RegistryError(
+                    f"{where}: inference.params must list some of {sorted(VALID_INFERENCE_PARAMS)}"
+                )
 
         long_fields = ("price_in_long", "price_out_long", "long_context_threshold")
         present = [f for f in long_fields if f in spec]

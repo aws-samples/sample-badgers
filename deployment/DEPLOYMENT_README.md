@@ -691,7 +691,10 @@ The verbose form, one object per model, carries per-model reasoning settings:
 | `budget_tokens`          | Max tokens for thinking content. Read when `extended_thinking` is true                     |
 | `adaptive_thinking`      | Let the model choose its own reasoning depth. Needs registry `thinking` of `"adaptive"`    |
 | `effort`                 | `low`, `medium`, or `high`. Defaults to `high`. An unknown value is rejected at parse time |
-| `expected_output_tokens` | Estimated output tokens for cost calculation (in the `specialist` section)                 |
+| `expected_output_tokens` | Typical output tokens, for the pricing calculator's cost estimate only. **Never sent as a limit** (`specialist` section) |
+| `max_output_tokens`      | The output-token limit sent to the model. For a thinking model the thinking tokens count against it. Optional; without it the deployment-wide `MAX_TOKENS` applies (`specialist` section) |
+| `temperature`            | Optional, 0 to 1. Defaults to the deployment-wide `TEMPERATURE`. Raised to 1 for a thinking Claude model, and left out for a model whose registry entry does not accept it (`specialist` section) |
+| `dynamic_tokens`         | Optional tuning of the per-request complexity estimate: `weights` for the four image measures and ascending `thresholds` of `max_score` and `max_tokens`. The estimate is opt-in per request and `max_output_tokens` is a ceiling on it (`specialist` section) |
 | `audit_mode`             | Boolean in `inputSchema` — enables confidence scoring and review flags                     |
 
 The bare-string form carries no reasoning settings, and 23 of the 24 built-in manifests that

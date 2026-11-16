@@ -155,8 +155,8 @@ def read_region(
     png_base64: str,
     task: str,
     prompts: Dict[str, str],
-    max_tokens: int = 1024,
-    temperature: float = 0.0,
+    max_tokens: int,
+    temperature: float,
 ) -> Dict[str, Any]:
     """Make the single blind vision call for one crop and return the parsed reading.
 

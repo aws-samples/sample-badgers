@@ -13,7 +13,7 @@ from typing import Any
 import boto3
 
 from foundation.bedrock_client import BedrockClient
-from foundation.model_selection import max_tokens_from, parse_model_selection
+from foundation.model_selection import max_tokens_from, parse_model_selection, temperature_from
 from foundation.prompt_keys import manifest_prompt_defaults
 from foundation.s3_config_loader import (
     load_manifest_from_s3,
@@ -137,7 +137,7 @@ def lambda_handler(
             system_prompt=system_prompt,
             messages=[{"role": "user", "content": user_message}],
             max_tokens=model_config["max_tokens"],
-            temperature=0.1,  # Will be overridden to 1 if thinking is enabled
+            temperature=temperature_from(config, 0.1),  # raised to 1 if thinking is enabled
         )
 
         logger.info(

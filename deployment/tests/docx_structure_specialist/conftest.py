@@ -25,6 +25,7 @@ def structure_module():
     model_selection = types.ModuleType("foundation.model_selection")
     model_selection.max_tokens_from = lambda *args, **kwargs: 1
     model_selection.parse_model_selection = lambda *args, **kwargs: {}
+    model_selection.temperature_from = lambda config, default: default
     sys.modules.setdefault("foundation.model_selection", model_selection)
 
     config_loader = types.ModuleType("foundation.s3_config_loader")

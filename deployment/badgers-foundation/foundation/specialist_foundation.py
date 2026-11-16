@@ -20,7 +20,13 @@ from .prompt_loader import PromptLoader
 from .image_processor import ImageProcessor
 from .bedrock_client import BedrockClient
 from .message_chain_builder import MessageChainBuilder
-from .model_selection import ModelSelectionError, parse_model_selection
+from .model_selection import (
+    ModelSelectionError,
+    dynamic_tokens_config,
+    parse_model_selection,
+    resolve_max_tokens,
+    temperature_from,
+)
 from .response_processor import ResponseProcessor
 
 
@@ -494,22 +500,8 @@ class SpecialistFoundation:
             raise AnalysisError(f"Failed to build message chain: {e}") from e
 
     def _get_dynamic_tokens_config(self) -> dict:
-        """Load dynamic tokens config from specialist manifest."""
-        default = {
-            "weights": {
-                "text_ratio": 0.2,
-                "entropy": 0.3,
-                "edge_density": 0.3,
-                "color_std": 0.2,
-            },
-            "thresholds": [
-                {"max_score": 0.20, "max_tokens": 8000},
-                {"max_score": 0.30, "max_tokens": 12000},
-                {"max_score": 0.45, "max_tokens": 16000},
-                {"max_score": 1.00, "max_tokens": 24000},
-            ],
-        }
-        return dict(self.config.get("dynamic_tokens", default))
+        """Load and validate the dynamic tokens settings from the specialist manifest."""
+        return dynamic_tokens_config(self.config)
 
     def _estimate_token_requirements(self, image_data: bytes) -> int:
         """Estimate max_tokens from image complexity.
@@ -594,9 +586,16 @@ class SpecialistFoundation:
             if fallback_list:
                 self.logger.debug("Fallback models configured: %s", fallback_list)
 
-            # Use override if provided, otherwise fall back to global_settings
-            max_tokens = max_tokens_override or self.global_settings.get(
-                "max_tokens", 4000
+            # The manifest's max_output_tokens is the specialist's configured ceiling. The
+            # complexity estimate (opt-in per request) chooses a budget within it; without a
+            # manifest cap the estimate, then the deployment-wide MAX_TOKENS, applies.
+            max_tokens = resolve_max_tokens(
+                self.config,
+                self.global_settings.get("max_tokens", 4000),
+                max_tokens_override,
+            )
+            temperature = temperature_from(
+                self.config, self.global_settings.get("temperature", 0.1)
             )
 
             # Create payload (in Claude format - will be converted if needed)
@@ -604,7 +603,7 @@ class SpecialistFoundation:
                 system_prompt,
                 messages,
                 max_tokens,
-                self.global_settings.get("temperature", 0.1),
+                temperature,
             )
 
             # Get retry config from manifest (default: 3)
