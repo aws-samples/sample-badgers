@@ -540,3 +540,5 @@ def test_deploy_routes_models_map_and_preflight_runs_the_mapping() -> None:
     assert "model-mapping" in preflight and "preflight_model_mapping" in preflight
     common = (DEPLOYMENT_DIR / "scripts" / "common.sh").read_text(encoding="utf-8")
     assert "preflight_model_mapping()" in common and "model_mapping.py" in common
+    # A deployment is never decided on a saved account check.
+    assert 'model_mapping.py" resolve --discover' in common
