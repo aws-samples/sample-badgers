@@ -78,6 +78,18 @@ _PROBE_MESSAGES = [{"role": "user", "content": [{"text": "hi"}]}]
 # fails for the wrong reason (see preflight_model_invocation in common.sh).
 _PROBE_CONFIG = {"maxTokens": 64}
 
+#: Parameter probe states. A parameter is tested on its own after the baseline call succeeded,
+#: so a rejection is attributable to that parameter and not to access.
+PARAM_OK = "ok"
+PARAM_REJECTED = "rejected"
+PARAM_INCONCLUSIVE = "inconclusive"
+PARAM_NOT_PROBED = "not_probed"
+
+#: What the runtime sends by default (TEMPERATURE in the stack), and for models that think
+#: unless told not to (Claude 5 and later) the value Claude requires while thinking is on.
+_PROBE_TEMPERATURE = 0.1
+_PROBE_TEMPERATURE_THINKING = 1
+
 
 class DiscoveryError(Exception):
     """A safe, user-facing discovery failure."""
@@ -205,6 +217,77 @@ def _probe(runtime: Any, model_id: str) -> dict[str, str]:
     return {"state": AVAILABLE, "reason": "A test call succeeded.", "hint": "", "detail": ""}
 
 
+def _try_params(
+    runtime: Any,
+    model_id: str,
+    inference: dict[str, Any],
+    additional: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    kwargs: dict[str, Any] = {
+        "modelId": model_id,
+        "messages": _PROBE_MESSAGES,
+        "inferenceConfig": inference,
+    }
+    if additional:
+        kwargs["additionalModelRequestFields"] = additional
+    try:
+        runtime.converse(**kwargs)
+    except Exception as error:  # noqa: BLE001 - classified, never swallowed
+        code, message = _error_parts(error)
+        detail = " ".join(message.split())[:300]
+        if code == "ValidationException":
+            return {"state": PARAM_REJECTED, "detail": detail}
+        return {"state": PARAM_INCONCLUSIVE, "detail": f"{code}: {detail}"}
+    return {"state": PARAM_OK, "detail": ""}
+
+
+def _thinking_probe(spec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """The thinking request the runtime would make for this model, at the lowest effort.
+
+    Mirrors ``BedrockClient._thinking_fields`` for the two reasoning families (Claude adaptive,
+    Nova 2); tests/test_model_discovery.py fails if the two drift apart. Other providers
+    document no Converse reasoning parameter, so there is nothing to probe.
+    """
+    thinking = spec.get("thinking")
+    if spec.get("provider") == "anthropic" and thinking == "adaptive":
+        return (
+            {"maxTokens": 1024, "temperature": _PROBE_TEMPERATURE_THINKING},
+            {"thinking": {"type": "adaptive"}, "output_config": {"effort": "low"}},
+        )
+    if spec.get("provider") == "amazon" and thinking == "extended":
+        return (
+            {"maxTokens": 1024, "temperature": _PROBE_TEMPERATURE},
+            {"reasoningConfig": {"type": "enabled", "maxReasoningEffort": "low"}},
+        )
+    return None
+
+
+def _probe_params(runtime: Any, model_id: str, spec: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """Test each real request parameter on its own, after the baseline call has succeeded.
+
+    The baseline already sent ``maxTokens``. ``temperature`` and the thinking request are then
+    sent separately, so a ValidationException that appears only with one of them points at it,
+    and the AWS message is kept for the deployer. Nothing is changed in the registry: the
+    result is a record of this account and Region, to compare with ``inference.params``.
+    """
+    results: dict[str, dict[str, str]] = {"maxTokens": {"state": PARAM_OK, "detail": ""}}
+    temperature = (
+        _PROBE_TEMPERATURE_THINKING if spec.get("thinking_default_on") else _PROBE_TEMPERATURE
+    )
+    results["temperature"] = _try_params(
+        runtime, model_id, {"maxTokens": 64, "temperature": temperature}
+    )
+    request = _thinking_probe(spec)
+    if request is None:
+        results["thinking"] = {
+            "state": PARAM_NOT_PROBED,
+            "detail": "No Converse reasoning parameter is documented for this model.",
+        }
+    else:
+        results["thinking"] = _try_params(runtime, model_id, request[0], request[1])
+    return results
+
+
 def discover(
     registry: dict[str, dict[str, Any]],
     region: str,
@@ -259,6 +342,8 @@ def discover(
             }
         else:
             record["access"] = _probe(clients["runtime"], model_id)
+            if record["access"]["state"] == AVAILABLE:
+                record["params"] = _probe_params(clients["runtime"], model_id, spec)
         record["cross_region"] = is_cross_region(spec) and not is_mantle(spec)
         models[model_id] = record
 
@@ -435,6 +520,21 @@ def render_report(
             price += " (not verified)"
         lines.append(f"{model_id}  —  {spec.get('display_name', model_id)}")
         lines.append(f"  Access: {state}   Vision: {vision_text}   Thinking: {spec.get('thinking') or 'none'}")
+        params = seen.get("params") or {}
+        if params:
+            lines.append(
+                "  Params: "
+                + "   ".join(f"{name} {result.get('state', '?')}" for name, result in params.items())
+            )
+            for name, result in params.items():
+                if result.get("state") == PARAM_REJECTED:
+                    lines.append(
+                        f"  Note:   {name} was rejected in this account: {result.get('detail', '')}"
+                    )
+                    lines.append(
+                        "  Next:   if this is permanent, list the accepted parameters in the "
+                        "model's inference.params in model_registry.json"
+                    )
         lines.append(f"  Price:  {price}")
         if access.get("state") not in (None, AVAILABLE, UNVERIFIED):
             lines.append(f"  Why:    {access.get('reason')}")

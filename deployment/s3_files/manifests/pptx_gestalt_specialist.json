@@ -45,6 +45,7 @@
     "prompt_files": [
       "pptx_gestalt_prompt.xml"
     ],
+    "max_output_tokens": 3000,
     "expected_output_tokens": 3000,
     "model_selections": {
       "primary": {

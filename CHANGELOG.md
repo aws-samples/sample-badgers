@@ -4,6 +4,23 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **Output limits and temperature are configurable per specialist, and a model only gets the
+  parameters it accepts.** `expected_output_tokens` is the typical output length behind the
+  pricing calculator (page 1,000, classify 500, and so on); sending it as a limit would have cut
+  25 of 26 specialists from 16,000 tokens to those figures, so it stays an estimate. The new
+  `max_output_tokens` is the limit the model receives, and the new optional `temperature` sets the
+  sampling temperature; both fall back to the deployment-wide `MAX_TOKENS` and `TEMPERATURE`.
+  `correlation_specialist`, `docx_structure_specialist`, `pptx_gestalt_specialist` and
+  `region_inspector`, which used their estimate as the limit, keep exactly the same limit through
+  `max_output_tokens` (region_inspector's hardcoded 1,024 and 0.0 moved into its manifest). The
+  per-request complexity estimate stays opt-in and the manifest limit is a ceiling on it; the
+  `dynamic_tokens` block is now validated, at runtime and by the staging check. The model registry
+  gains an optional `inference` block (`max_output_tokens`, `params`) that the runtime reads from
+  the config bucket: Nova 2 Lite records its documented 65,000-token output limit, and a model can
+  list the parameters it accepts so an unsupported one is never sent. `./deploy.sh models
+  discover` now also tests `temperature` and a thinking request on their own after the baseline
+  call and reports any the account rejects. Rebuild the foundation layer.
+
 - **Prompts are declared by the manifest, with defaults as files, not code.** `region_inspector`
   hardcoded its three prompt file names and an in-code copy of each prompt, `image_enhancer`
   hardcoded its prompt key and a fallback prompt, and `correlation_specialist` carried a default

@@ -20,7 +20,7 @@ from defusedxml.common import DefusedXmlException
 
 from foundation import job_state
 from foundation.bedrock_client import BedrockClient
-from foundation.model_selection import max_tokens_from, parse_model_selection
+from foundation.model_selection import max_tokens_from, parse_model_selection, temperature_from
 from foundation.prompt_keys import manifest_prompt_defaults
 from foundation.s3_config_loader import load_manifest_from_s3, load_prompt_with_default
 
@@ -423,7 +423,7 @@ def _interpret(
         system_prompt=prompt,
         messages=[{"role": "user", "content": message}],
         max_tokens=max_tokens_from(config, default=4000),
-        temperature=0.1,
+        temperature=temperature_from(config, 0.1),
     )
     return client.invoke_model(
         model_id=selection["model_id"],

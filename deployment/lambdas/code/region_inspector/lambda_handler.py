@@ -25,7 +25,7 @@ import boto3
 
 from foundation.s3_result_saver import save_result_to_s3
 from foundation.s3_config_loader import load_manifest_from_s3
-from foundation.model_selection import max_tokens_from, parse_model_selection
+from foundation.model_selection import max_tokens_from, parse_model_selection, temperature_from
 from foundation.bedrock_client import BedrockClient
 from foundation import job_state
 
@@ -36,11 +36,6 @@ from region_inspector import RegionRequest, inspect_regions
 logger = logging.getLogger()
 log_level = os.environ.get("LOGGING_LEVEL", "INFO").upper()
 logger.setLevel(getattr(logging, log_level, logging.INFO))
-
-# The blind read is a short transcription of one small crop; it does not need the
-# specialists' large output budget.
-BLIND_READ_MAX_TOKENS = 1024
-
 
 def lambda_handler(
     event: Dict[str, Any], context: Any
@@ -93,10 +88,18 @@ def lambda_handler(
         bedrock_client = None
         model_selection = None
         prompts = None
+        blind_read_max_tokens = 0
+        blind_read_temperature = 0.0
         if needs_read:
             config = _load_config_from_s3(specialist_name)
             model_selection = parse_model_selection(config)
             prompts = load_prompts(os.environ.get("CONFIG_BUCKET", ""), config)
+            # The blind read is a short transcription of one small crop, so the manifest
+            # gives it a small output budget instead of the specialists' large one.
+            blind_read_max_tokens = max_tokens_from(config)
+            if blind_read_max_tokens is None:
+                raise ValueError("The region_inspector manifest must set max_output_tokens")
+            blind_read_temperature = temperature_from(config, 0.0)
             bedrock_client = BedrockClient(
                 throttle_delay=float(os.environ.get("THROTTLE_DELAY", "1.0")),
                 aws_region=os.environ.get("AWS_REGION", "us-west-2"),
@@ -121,6 +124,8 @@ def lambda_handler(
                     bedrock_client=bedrock_client,
                     model_selection=model_selection,
                     prompts=prompts,
+                    max_tokens=blind_read_max_tokens,
+                    temperature=blind_read_temperature,
                 )
             )
 
@@ -170,6 +175,8 @@ def _process_region(
     bedrock_client: Any,
     model_selection: Any,
     prompts: Any = None,
+    max_tokens: int = 0,
+    temperature: float = 0.0,
 ) -> Dict[str, Any]:
     """Turn one crop result into the §4.3 region dict: upload the crop, blind-read it,
     compare to the candidates, and cap. A crop that failed validation is returned as-is with
@@ -216,7 +223,8 @@ def _process_region(
         crop.png_base64,
         crop.task,
         prompts=prompts,
-        max_tokens=BLIND_READ_MAX_TOKENS,
+        max_tokens=max_tokens,
+        temperature=temperature,
     )
     region["reading"] = reading["reading"]
     region["per_character"] = reading["per_character"]

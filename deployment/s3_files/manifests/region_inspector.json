@@ -121,6 +121,8 @@
             "blind_read_transcribe.txt",
             "blind_read_assign_rows.txt"
         ],
+        "max_output_tokens": 1024,
+        "temperature": 0.0,
         "expected_output_tokens": 1024,
         "output_extension": "json",
         "revision_eligible": false

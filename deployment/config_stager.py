@@ -32,6 +32,11 @@ from foundation.prompt_keys import (
     manifest_prompt_entries,
     prompt_key,
 )
+from foundation.model_selection import (
+    dynamic_tokens_config,
+    max_tokens_from,
+    temperature_from,
+)
 from foundation.workflow_planner import validate_release_configuration
 
 
@@ -128,6 +133,42 @@ def validate_prompt_references(
             "Prompt references are invalid:\n  - " + "\n  - ".join(problems)
         )
     return warnings
+
+
+def validate_manifest_settings(
+    source_root: Path, specialists: tuple[str, ...] | list[str]
+) -> None:
+    """Fail when a staged manifest's token, temperature or dynamic-token settings are invalid.
+
+    ``max_output_tokens``, ``temperature`` and the ``dynamic_tokens`` block are optional, but a
+    value that is present must be usable: otherwise the first request that reads it fails, or
+    worse, a mistyped value reaches the model API.
+    """
+
+    problems: list[str] = []
+    for specialist in specialists:
+        manifest_path = source_root / "manifests" / f"{specialist}.json"
+        if not manifest_path.is_file():
+            continue
+        try:
+            body = json.loads(manifest_path.read_text(encoding="utf-8")).get("specialist")
+        except (OSError, json.JSONDecodeError):
+            continue  # unreadable manifests are reported by validate_prompt_references
+        if not isinstance(body, dict):
+            continue
+        for check in (
+            lambda: max_tokens_from(body),
+            lambda: temperature_from(body, 0.1),
+            lambda: dynamic_tokens_config(body),
+        ):
+            try:
+                check()
+            except ValueError as error:
+                problems.append(f"{specialist}: {error}")
+    if problems:
+        raise ConfigurationStagingError(
+            "Manifest settings are invalid:" + chr(10) + "  - " + (chr(10) + "  - ").join(problems)
+        )
 
 
 def validate_core_prompts(source_root: Path) -> None:
@@ -293,6 +334,7 @@ def stage_profile_config(
         staged.append(specialist)
 
     validate_prompt_references(source_root, profile.specialists)
+    validate_manifest_settings(source_root, profile.specialists)
 
     # Direct specialist packs need no workflow control plane. Any profile that
     # owns agent orchestration or a deterministic workflow runner stages these

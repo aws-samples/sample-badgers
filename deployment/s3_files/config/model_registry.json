@@ -140,6 +140,9 @@
       "price_out": 2.75,
       "thinking": "extended",
       "prompt_caching": true,
+      "inference": {
+        "max_output_tokens": 65000
+      },
       "status": "active"
     },
     "us.openai.gpt-6-astra": {

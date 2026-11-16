@@ -208,6 +208,71 @@ def thinking_default_on(model_id: str) -> bool:
     return bool(_DEFAULT_ON_THINKING.search(model_id.lower()))
 
 
+# What the Converse contract documents for every model. A registry entry's ``inference.params``
+# narrows this for a model that rejects one of them; absent means the whole base set.
+_BASE_INFERENCE_PARAMS = ("maxTokens", "temperature")
+
+
+@lru_cache(maxsize=1)
+def _registry_models() -> Dict[str, Any]:
+    """The model registry as released to the config bucket, read once per container.
+
+    Used only for the optional per-model ``inference`` block. A bucket without the registry,
+    or no ``CONFIG_BUCKET`` at all (local runs), yields no limits and the request is sent
+    unchanged; that is logged, never silent.
+    """
+    bucket = os.environ.get("CONFIG_BUCKET")
+    if not bucket:
+        return {}
+    try:
+        from .s3_config_loader import config_key
+
+        key = config_key("config/model_registry.json")
+        body = boto3.client("s3").get_object(Bucket=bucket, Key=key)["Body"].read()
+        models = json.loads(body.decode("utf-8")).get("models", {})
+        return models if isinstance(models, dict) else {}
+    except Exception as error:  # noqa: BLE001 - limits are an extra safety, not a requirement
+        logging.getLogger(__name__).warning(
+            "Model registry unavailable (%s); sending requests without per-model limits", error
+        )
+        return {}
+
+
+def get_inference_limits(model_id: str) -> Dict[str, Any]:
+    """The registry's ``inference`` block for ``model_id`` (``{}`` when there is none)."""
+    entry = _registry_models().get(model_id)
+    inference = entry.get("inference") if isinstance(entry, dict) else None
+    return dict(inference) if isinstance(inference, dict) else {}
+
+
+def apply_inference_limits(
+    max_tokens: Optional[int],
+    temperature: Optional[float],
+    limits: Optional[Dict[str, Any]],
+    logger: Optional[logging.Logger] = None,
+) -> tuple:
+    """Return ``(max_tokens, temperature)`` as this model will accept them.
+
+    A parameter the model does not accept is dropped (``None``), and a ``max_tokens`` above the
+    model's documented output limit is lowered to it, with a log line either way, so a manifest
+    can never put an unsupported or out-of-range value on the wire.
+    """
+    log = logger or logging.getLogger(__name__)
+    limits = limits or {}
+    accepted = limits.get("params", list(_BASE_INFERENCE_PARAMS))
+    if "temperature" not in accepted and temperature is not None:
+        log.info("This model does not accept temperature; it is not sent")
+        temperature = None
+    if "maxTokens" not in accepted and max_tokens:
+        log.info("This model does not accept maxTokens; it is not sent")
+        max_tokens = None
+    cap = limits.get("max_output_tokens")
+    if cap and max_tokens and max_tokens > cap:
+        log.warning("max_tokens %d exceeds this model's output limit %d; using the limit", max_tokens, cap)
+        max_tokens = cap
+    return max_tokens, temperature
+
+
 class BedrockClient:
     """Manages Bedrock client creation and invocation."""
 
@@ -496,6 +561,7 @@ class BedrockClient:
                 adaptive_thinking,
                 adaptive_effort,
                 default_on_thinking=thinking_default_on(model_id),
+                limits=get_inference_limits(model_id),
             )
 
             # Add throttling delay to prevent rate limiting
@@ -645,10 +711,14 @@ class BedrockClient:
             raise BedrockError("Mantle request requires at least one message")
 
         body: Dict[str, Any] = {"model": model_id, "messages": messages}
-        max_tokens = payload.get("max_tokens")
+        max_tokens, temperature = apply_inference_limits(
+            payload.get("max_tokens"),
+            payload.get("temperature"),
+            get_inference_limits(model_id),
+            self.logger,
+        )
         if max_tokens:
             body["max_tokens"] = max_tokens
-        temperature = payload.get("temperature")
         if temperature is not None:
             body["temperature"] = temperature
         return body
@@ -962,6 +1032,7 @@ class BedrockClient:
         adaptive_thinking: bool = False,
         adaptive_effort: str = "high",
         default_on_thinking: bool = False,
+        limits: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Turn the internal payload into keyword arguments for ``client.converse``.
 
@@ -1012,6 +1083,11 @@ class BedrockClient:
             extended_thinking or adaptive_thinking or default_on_thinking
         ):
             temperature = 1
+
+        # Last: what this model will actually accept (registry ``inference`` block).
+        max_tokens, temperature = apply_inference_limits(
+            max_tokens, temperature, limits, self.logger
+        )
 
         nova_high_effort = (
             model_family == "nova"
