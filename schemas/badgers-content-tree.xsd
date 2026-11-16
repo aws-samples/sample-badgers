@@ -29,6 +29,7 @@
                 <xs:element name="content_tree" type="bct:ContentTreeType"/>
                 <xs:element name="cross_reference_index" type="bct:CrossReferenceIndexType" minOccurs="0"/>
                 <xs:element name="raw_outputs" type="bct:RawOutputsType" minOccurs="0"/>
+                <xs:element name="review" type="bct:ReviewType" minOccurs="0"/>
                 <xs:element name="summary" type="xs:string" minOccurs="0"/>
             </xs:sequence>
             <xs:attribute name="session_id" type="xs:string" use="required"/>
@@ -233,6 +234,91 @@
             </xs:element>
         </xs:sequence>
     </xs:complexType>
+
+    <!-- ================================================================
+         REVIEW — confidence assessments and review flags (optional)
+         Carries what a specialist reports when audit mode is on (its confidence
+         assessment) and the localized uncertainty flags a specialist may emit with a
+         bounding box. A flag that carries a region is re-read at higher resolution by
+         the orchestrator. Everything here is optional and additive: a document without
+         a review element is unchanged.
+         ================================================================ -->
+    <xs:complexType name="ReviewType">
+        <xs:sequence>
+            <xs:element name="confidence_assessment" type="bct:ConfidenceAssessmentType"
+                        minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="human_review_flags" type="bct:HumanReviewFlagsType" minOccurs="0"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="ConfidenceAssessmentType">
+        <xs:all>
+            <xs:element name="task_confidence" type="bct:UnitIntervalType"/>
+            <xs:element name="confidence_rationale" type="xs:string" minOccurs="0"/>
+            <xs:element name="human_review_flags" type="bct:HumanReviewFlagsType" minOccurs="0"/>
+            <xs:element name="extraction_gaps" type="bct:ExtractionGapsType" minOccurs="0"/>
+            <xs:element name="quality_factors" type="bct:QualityFactorsType" minOccurs="0"/>
+        </xs:all>
+        <xs:attribute name="specialist" type="xs:string" use="optional"/>
+    </xs:complexType>
+
+    <xs:complexType name="HumanReviewFlagsType">
+        <xs:sequence>
+            <xs:element name="flag" type="bct:HumanReviewFlagType" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="HumanReviewFlagType">
+        <xs:sequence>
+            <xs:element name="region_id" type="xs:string"/>
+            <xs:element name="location" type="xs:string" minOccurs="0"/>
+            <xs:element name="region" type="bct:RegionBoxType" minOccurs="0"/>
+            <xs:element name="task" type="bct:ReviewTaskEnum" minOccurs="0"/>
+            <xs:element name="concern" type="xs:string"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="RegionBoxType">
+        <xs:annotation>
+            <xs:documentation>
+                Tight box around the uncertain glyphs, normalized 0-1 to the page image,
+                origin top-left.
+            </xs:documentation>
+        </xs:annotation>
+        <xs:attribute name="x1" type="bct:UnitIntervalType" use="required"/>
+        <xs:attribute name="y1" type="bct:UnitIntervalType" use="required"/>
+        <xs:attribute name="x2" type="bct:UnitIntervalType" use="required"/>
+        <xs:attribute name="y2" type="bct:UnitIntervalType" use="required"/>
+    </xs:complexType>
+
+    <xs:complexType name="ExtractionGapsType">
+        <xs:sequence>
+            <xs:element name="gap" type="xs:string" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="QualityFactorsType">
+        <xs:all>
+            <xs:element name="image_quality" type="xs:string" minOccurs="0"/>
+            <xs:element name="legibility" type="xs:string" minOccurs="0"/>
+            <xs:element name="structural_complexity" type="xs:string" minOccurs="0"/>
+            <xs:element name="content_density" type="xs:string" minOccurs="0"/>
+        </xs:all>
+    </xs:complexType>
+
+    <xs:simpleType name="UnitIntervalType">
+        <xs:restriction base="xs:decimal">
+            <xs:minInclusive value="0"/>
+            <xs:maxInclusive value="1"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="ReviewTaskEnum">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="transcribe"/>
+            <xs:enumeration value="assign_rows"/>
+        </xs:restriction>
+    </xs:simpleType>
 
     <!-- ================================================================
          RAW OUTPUTS — references to per-specialist results

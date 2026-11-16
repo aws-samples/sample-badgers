@@ -21,7 +21,7 @@ s3_files/
 ├── agent_system_prompt/   # 💬 System prompt for the orchestrating agent
 ├── config/                # 🗂️ Runtime config: model_registry.json, document_type_contexts.json
 ├── contracts/             # 🔐 Versioned Headless request/result contracts
-├── core_system_prompts/   # 🔧 Shared prompt components (rules, error handling, wrapper)
+├── core_system_prompts/   # 🔧 Shared prompt components (rules, error handling, audit)
 ├── manifests/             # 📋 Tool and specialist configuration manifests
 ├── prompts/               # 📝 Specialist-specific prompt files
 ├── routing_policies/      # 🧭 Classifier-led, release-pinned routing rules
@@ -104,7 +104,6 @@ Shared prompt components injected into every specialist's system prompt via the 
 
 ```
 core_system_prompts/
-├── prompt_system_wrapper.xml      # 🎁 Main wrapper template with injection points
 ├── audit/
 │   └── confidence_assessment.xml  # 📊 Confidence scoring rules for audit mode
 ├── core_rules/
@@ -114,12 +113,16 @@ core_system_prompts/
     └── not_found_handler.xml      # 🔍 Response format when no elements found
 ```
 
-The wrapper uses placeholder injection:
+These files are the single source of the core prompts. They are staged to the config bucket and
+read at runtime like every other prompt; the foundation layer carries no copy. All of them are
+required: a missing or empty file stops the specialist. The wrapper (see `wrappers/`) uses
+placeholder injection:
 - `{operating_environment}` → operating environment context from `agent_operating_environment_config.json`
 - `{core_rules}` → rules.xml content
 - `{composed_prompt}` → specialist-specific prompts
 - `{error_handler_general}` → error_handler.xml
 - `{error_handler_not_found}` → not_found_handler.xml
+- `{audit_mode}` → audit/confidence_assessment.xml, only when the request sets `audit_mode`
 
 ---
 
@@ -225,7 +228,7 @@ Only `session_id` is required.
 
 | File                        | Purpose                                                                   |
 | --------------------------- | ------------------------------------------------------------------------- |
-| `prompt_system_wrapper.xml` | Alternative/backup wrapper template (mirrors core_system_prompts version) |
+| `prompt_system_wrapper.xml` | The system prompt wrapper template: the single wrapper every specialist uses |
 
 ---
 

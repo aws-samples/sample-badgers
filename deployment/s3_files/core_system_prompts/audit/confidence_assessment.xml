@@ -20,18 +20,20 @@
             </field>
 
             <field name="human_review_flags">
-                <description>Specific items that warrant human attention</description>
+                <description>Specific items that warrant human attention. Use the same flag shape as the localized uncertainty flags, so every flag is handled the same way: a flag that carries a region is re-read at higher resolution by the orchestrator. If you were also asked to emit a separate top-level human_review_flags block, do not repeat the same region in both.</description>
                 <format>
                     <flag>
-                        <item>What element is uncertain</item>
+                        <region_id>Stable id of the uncertain element or cell (for example td_3_2), otherwise a short descriptive id</region_id>
                         <location>Where to find it (page, section, position)</location>
-                        <region x1="{0-1}"
-                                y1="{0-1}"
-                                x2="{0-1}"
-                                y2="{0-1}"
-                                >Optional. Tight box around the uncertain glyphs, normalized 0-1 to the page image (origin top-left). Provide it when the uncertainty is localized to a specific region so it can be re-inspected without a separate locate step.</region>
+                        <region x1="{0-1}" y1="{0-1}" x2="{0-1}" y2="{0-1}"/>
+                        <task>transcribe</task>
                         <concern>What the uncertainty is (e.g., "Could be 'Smith' or 'Smyth'")</concern>
                     </flag>
+                    <region_rules>
+                        <rule>Include region and task only when the uncertainty is localized to a specific area. Coordinates are normalized 0.0-1.0 relative to the page image, origin top-left, as a tight box around only the uncertain glyphs.</rule>
+                        <rule>task is "transcribe" to read the characters in the region, or "assign_rows" to report the page y-coordinate of marks for table-row alignment. Default to "transcribe".</rule>
+                        <rule>Omit region and task for a general concern that has no single location.</rule>
+                    </region_rules>
                 </format>
             </field>
 
@@ -63,12 +65,14 @@
     <confidence_rationale>Most table content extracted clearly, but two cells had ambiguous values due to image quality.</confidence_rationale>
     <human_review_flags>
         <flag>
-            <item>Cell value in row 3, column 2</item>
+            <region_id>td_3_2</region_id>
             <location>Upper-right quadrant of table</location>
+            <region x1="0.62" y1="0.41" x2="0.68" y2="0.44"/>
+            <task>transcribe</task>
             <concern>Could be "1,234" or "1,284" - digit unclear</concern>
         </flag>
         <flag>
-            <item>Header text</item>
+            <region_id>th_col_2</region_id>
             <location>Second column header</location>
             <concern>Partially cut off - interpreted as "Revenue" but could be "Revenue YTD"</concern>
         </flag>

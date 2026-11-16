@@ -10,9 +10,19 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 
 try:
-    from .prompt_keys import PromptReferenceError, SHARED_PREFIX, prompt_key
+    from .prompt_keys import (
+        CORE_PROMPT_FILES,
+        PromptReferenceError,
+        SHARED_PREFIX,
+        prompt_key,
+    )
 except ImportError:  # Imported as a top-level module in some layouts.
-    from foundation.prompt_keys import PromptReferenceError, SHARED_PREFIX, prompt_key
+    from foundation.prompt_keys import (
+        CORE_PROMPT_FILES,
+        PromptReferenceError,
+        SHARED_PREFIX,
+        prompt_key,
+    )
 # Find project root
 # This file is in badgers-foundation/foundation/, so parent.parent gets us to badgers-foundation/
 PROJECT_ROOT = Path(__file__).parent.parent.resolve()
@@ -56,13 +66,13 @@ class PromptLoader:
             # Import S3 loader only when needed
             from foundation.s3_config_loader import (
                 config_key,
+                load_core_prompt_from_s3,
                 load_prompt_from_s3,
-                load_wrapper_from_s3,
                 S3ConfigError,
             )
 
             self._load_prompt_from_s3 = load_prompt_from_s3
-            self._load_wrapper_from_s3 = load_wrapper_from_s3
+            self._load_core_prompt_from_s3 = load_core_prompt_from_s3
             self._config_key = config_key
             self._S3ConfigError = S3ConfigError
 
@@ -146,12 +156,10 @@ class PromptLoader:
             # Step 4.5: Inject audit mode content if enabled
             audit_content = ""
             if audit_mode:
-                audit_key = "audit_confidence_assessment"
-                if audit_key in core_prompt_files and core_prompt_files[audit_key]:
-                    audit_content = core_prompt_files[audit_key]
-                    self.logger.info(
-                        "Audit mode enabled - injecting confidence assessment prompt"
-                    )
+                audit_content = core_prompt_files["audit_confidence_assessment"]
+                self.logger.info(
+                    "Audit mode enabled - injecting confidence assessment prompt"
+                )
             system_prompt = system_prompt.replace("{audit_mode}", audit_content)
 
             system_prompt = system_prompt.replace(
@@ -344,43 +352,32 @@ class PromptLoader:
             return self._load_core_system_files_from_local()
 
     def _load_core_system_files_from_s3(self) -> Dict[str, str]:
-        """Load core system files from S3."""
-        result = {}
+        """Load the wrapper, core rules, error handlers and audit prompt from S3.
 
-        # Load the wrapper file
-        try:
-            wrapper_content = self._load_wrapper_from_s3(self.s3_bucket)
-            result["prompt_system_wrapper"] = wrapper_content
-        except self._S3ConfigError as e:
-            self.logger.warning("Could not load wrapper from S3: %s", e)
-            result["prompt_system_wrapper"] = ""
-
-        # For S3, we use simplified core rules stored in wrapper
-        # These are placeholders that get replaced in load_system_prompt
-        result["core_rules_rules"] = ""
-        result["error_handling_error_handler"] = ""
-        result["error_handling_not_found_handler"] = ""
-
+        All of them are required: the core rules are part of every specialist's system
+        prompt, so a missing file stops the specialist instead of producing a prompt
+        without them.
+        """
+        result: Dict[str, str] = {}
+        for name, relative_key in CORE_PROMPT_FILES.items():
+            try:
+                result[name] = self._load_core_prompt_from_s3(self.s3_bucket, relative_key)
+            except self._S3ConfigError as e:
+                raise PromptLoadError(
+                    f"Could not load core prompt '{relative_key}': {e}"
+                ) from e
         return result
 
     def _load_core_system_files_from_local(self) -> Dict[str, str]:
-        """Load core system files from local filesystem."""
-        # Try Lambda layer path first, then fall back to dev path
-        core_system_path = PROJECT_ROOT / "prompts" / "core_system_prompts"
-        if not core_system_path.exists():
-            core_system_path = PROJECT_ROOT / "foundation" / "core_system_prompts"
-        result = {}
-
-        # Recursively find all .xml files
-        for xml_file in core_system_path.rglob("*.xml"):
-            # Use relative path from core_system_prompts as key
-            relative_path = xml_file.relative_to(core_system_path)
-            key = str(relative_path).replace("/", "_").replace(".xml", "")
-
-            try:
-                result[key] = self._read_file(xml_file)
-            except PromptLoadError as e:
-                self.logger.warning("Could not load %s: %s", key, e)
-                result[key] = ""
-
+        """Load the same core prompt files from the repository's ``s3_files`` tree."""
+        config_root = PROJECT_ROOT.parent / "s3_files"
+        result: Dict[str, str] = {}
+        for name, relative_key in CORE_PROMPT_FILES.items():
+            path = config_root / relative_key
+            if not path.is_file():
+                raise PromptLoadError(f"Core prompt file not found: {path}")
+            content = self._read_file(path)
+            if not content.strip():
+                raise PromptLoadError(f"Core prompt file is empty: {path}")
+            result[name] = content
         return result

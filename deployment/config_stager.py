@@ -23,7 +23,7 @@ _FOUNDATION_DIR = _DEPLOYMENT_DIR / "badgers-foundation"
 if str(_FOUNDATION_DIR) not in sys.path:
     sys.path.insert(0, str(_FOUNDATION_DIR))
 
-from foundation.prompt_keys import PromptReferenceError, prompt_key
+from foundation.prompt_keys import CORE_PROMPT_FILES, PromptReferenceError, prompt_key
 from foundation.workflow_planner import validate_release_configuration
 
 
@@ -79,6 +79,26 @@ def validate_prompt_references(
     if problems:
         raise ConfigurationStagingError(
             "Prompt references are invalid:\n  - " + "\n  - ".join(problems)
+        )
+
+
+def validate_core_prompts(source_root: Path) -> None:
+    """Fail when a core system prompt file (wrapper, rules, handlers, audit) is absent or empty.
+
+    These files are read from the config bucket at runtime and are required, so the release
+    must carry all of them.
+    """
+
+    problems = []
+    for relative in CORE_PROMPT_FILES.values():
+        path = source_root / relative
+        if not path.is_file():
+            problems.append(f"core prompt file is missing: {path}")
+        elif not path.read_text(encoding="utf-8").strip():
+            problems.append(f"core prompt file is empty: {path}")
+    if problems:
+        raise ConfigurationStagingError(
+            "Core prompts are invalid: " + "; ".join(problems)
         )
 
 
@@ -193,6 +213,7 @@ def stage_profile_config(
         raise ConfigurationStagingError(
             f"Destination must be empty before staging profile configuration: {destination}"
         )
+    validate_core_prompts(source_root)
     destination.mkdir(parents=True, exist_ok=True)
 
     # Agent and prompt-core files are shared runtime dependencies. They are

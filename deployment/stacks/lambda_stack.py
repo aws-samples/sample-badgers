@@ -194,7 +194,6 @@ class LambdaSpecialistStack(Stack):
         patterns = (
             "foundation/**/*.py",
             "config/config.py",
-            "foundation/core_system_prompts/**/*",
         )
         candidates: list[Path] = []
         for pattern in patterns:
