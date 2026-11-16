@@ -4,6 +4,17 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **A missing prompt file now stops the specialist instead of being skipped.** The prompt
+  loaders warned and carried on when a file listed in a manifest could not be read, so a typo or
+  an unstaged file ran the model on a partial prompt. Every listed file must now load and be
+  non-empty, at runtime and in the staging check. Sixteen manifests referenced the shared prompts
+  as `../shared/<file>`; S3 keys are not paths, so those two shared files (the Gestalt perception
+  foundation and the uncertainty flags) were never loaded in a deployed Lambda. They are now
+  `shared/<file>` and load. This changes what those specialists send to the model. An empty
+  `table_examples_description.xml` that the manifest listed (and the old loader skipped) is
+  removed. The PPTX Gestalt and DOCX structure loaders also ignored the release prefix and now
+  use the shared loader.
+
 - **Moved Opus 4.6 to Opus 4.7 and added the Claude 5 models.** Added Claude Opus 4.7,
   Opus 5.5, Sonnet 5, Sonnet 5.5, Haiku 5.5, and Fable 5, 5.1 and 5.2 to the model
   registry (prices from the AWS Price List API, geo profile). Opus 4.6 is now `retiring`:

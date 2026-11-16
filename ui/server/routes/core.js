@@ -845,11 +845,12 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             const specialistPromptDir = resolve(promptsBase, name);
             const result = {};
             for (const relPath of promptFiles) {
-                const fullPath = resolve(specialistPromptDir, relPath);
+                // 'shared/<file>' is rooted at prompts/shared; every other entry is the specialist's own.
+                const fullPath = relPath.startsWith('shared/') ? resolve(promptsBase, relPath) : resolve(specialistPromptDir, relPath);
                 const normalizedPath = realpathSync(fullPath);
                 // Verify the normalized path is within the allowed prompts directory
                 if (!normalizedPath.startsWith(promptsBase + '/')) continue;
-                const fileName = relPath.replace(/^(\.\.[\/\\]+)+/, '');
+                const fileName = relPath;
                 try { result[fileName] = await readFile(fullPath, 'utf-8'); } catch { }
             }
             res.json(result);
@@ -866,7 +867,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             for (const [fileName, content] of Object.entries(edits)) {
                 // Reject paths with ".." or absolute paths to prevent path traversal
                 if (fileName.includes('..') || fileName.startsWith('/')) continue;
-                const fullPath = resolve(specialistPromptDir, fileName);
+                const fullPath = fileName.startsWith('shared/') ? resolve(promptsBase, fileName) : resolve(specialistPromptDir, fileName);
                 // Normalize and verify the path is within the allowed directory
                 const normalizedPath = realpathSync(fullPath);
                 if (!normalizedPath.startsWith(promptsBase + '/')) continue;

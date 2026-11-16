@@ -21,7 +21,7 @@ from defusedxml.common import DefusedXmlException
 from foundation import job_state
 from foundation.bedrock_client import BedrockClient
 from foundation.model_selection import max_tokens_from, parse_model_selection
-from foundation.s3_config_loader import load_manifest_from_s3
+from foundation.s3_config_loader import load_manifest_from_s3, load_prompt_from_s3
 
 logger = logging.getLogger()
 logger.setLevel(getattr(logging, os.environ.get("LOGGING_LEVEL", "INFO").upper()))
@@ -385,14 +385,15 @@ def _load_prompt(bucket: str, config: dict[str, Any]) -> str:
     files = config.get("prompt_files") or []
     if not files:
         raise ValueError("DOCX structure manifest has no prompt files")
-    s3 = boto3.client("s3")
-    return "\n".join(
-        s3.get_object(
-            Bucket=bucket,
-            Key=f"prompts/docx_structure_specialist/{filename}",
-        )["Body"].read().decode("utf-8")
-        for filename in files
-    )
+    parts = []
+    for filename in files:
+        # load_prompt_from_s3 honours the release prefix and the shared/ root, and raises
+        # when a listed file is absent, so a partial prompt can never be used.
+        content = load_prompt_from_s3(bucket, "docx_structure_specialist", filename)
+        if not content.strip():
+            raise ValueError(f"DOCX structure prompt file '{filename}' is empty")
+        parts.append(content)
+    return "\n".join(parts)
 
 
 def _interpret(

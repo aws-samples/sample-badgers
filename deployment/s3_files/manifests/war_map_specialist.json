@@ -33,7 +33,7 @@
         "description": "Analyzes war and battle maps to extract military, tactical, and cartographic information",
         "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
-            "../shared/gestalt_perception_foundation.xml",
+            "shared/gestalt_perception_foundation.xml",
             "war_map_gestalt.xml",
             "war_map_job_role.xml",
             "war_map_context.xml",

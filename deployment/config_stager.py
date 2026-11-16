@@ -23,6 +23,7 @@ _FOUNDATION_DIR = _DEPLOYMENT_DIR / "badgers-foundation"
 if str(_FOUNDATION_DIR) not in sys.path:
     sys.path.insert(0, str(_FOUNDATION_DIR))
 
+from foundation.prompt_keys import PromptReferenceError, prompt_key
 from foundation.workflow_planner import validate_release_configuration
 
 
@@ -32,6 +33,53 @@ class ConfigurationStagingError(ValueError):
 
 _DEFAULT_SOURCE = _DEPLOYMENT_DIR / "s3_files"
 _MARKDOWN_SUFFIXES = {".md", ".markdown"}
+
+
+def validate_prompt_references(
+    source_root: Path, specialists: tuple[str, ...] | list[str]
+) -> None:
+    """Fail when a staged manifest names a prompt file that does not exist.
+
+    Every ``prompt_files`` entry must resolve (see ``foundation.prompt_keys``) to a
+    non-empty file under ``prompts/``. This is the deploy-time half of the runtime rule that
+    a specialist never runs on a missing or partial prompt, so a typo is caught before
+    anything is uploaded, not after the first request fails.
+    """
+
+    problems: list[str] = []
+    for specialist in specialists:
+        manifest_path = source_root / "manifests" / f"{specialist}.json"
+        if not manifest_path.is_file():
+            continue
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            problems.append(f"{specialist}: manifest could not be read: {error}")
+            continue
+        body = manifest.get("specialist") if isinstance(manifest, dict) else None
+        if not isinstance(body, dict) or "prompt_files" not in body:
+            continue
+        entries = body["prompt_files"]
+        if not isinstance(entries, list):
+            problems.append(f"{specialist}: prompt_files must be a list")
+            continue
+        for entry in entries:
+            try:
+                relative = prompt_key(specialist, entry)
+            except PromptReferenceError as error:
+                problems.append(str(error))
+                continue
+            path = source_root / "prompts" / relative
+            if not path.is_file():
+                problems.append(
+                    f"{specialist}: prompt file '{entry}' is missing (expected {path})"
+                )
+            elif not path.read_text(encoding="utf-8").strip():
+                problems.append(f"{specialist}: prompt file '{entry}' is empty")
+    if problems:
+        raise ConfigurationStagingError(
+            "Prompt references are invalid:\n  - " + "\n  - ".join(problems)
+        )
 
 
 def _copy_file(source_root: Path, relative_path: str, destination: Path) -> None:
@@ -172,6 +220,8 @@ def stage_profile_config(
             _copy_file(source_root, f"manifests/{specialist}.json", destination)
         _copy_tree_if_present(source_root, f"prompts/{specialist}", destination)
         staged.append(specialist)
+
+    validate_prompt_references(source_root, profile.specialists)
 
     # Direct specialist packs need no workflow control plane. Any profile that
     # owns agent orchestration or a deterministic workflow runner stages these

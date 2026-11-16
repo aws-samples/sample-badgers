@@ -12,6 +12,10 @@ from typing import Dict, Any
 import boto3
 from botocore.exceptions import ClientError
 
+try:
+    from .prompt_keys import PromptReferenceError, prompt_key
+except ImportError:  # Imported as a top-level module in some Lambda layouts.
+    from foundation.prompt_keys import PromptReferenceError, prompt_key
 
 logger = logging.getLogger(__name__)
 
@@ -97,10 +101,11 @@ def load_prompt_from_s3(
     """
     try:
         s3 = boto3.client("s3")
+        relative_key = prompt_key(specialist_name, prompt_file)
         if custom:
-            key = f"custom-specialists/prompts/{specialist_name}/{prompt_file}"
+            key = f"custom-specialists/prompts/{relative_key}"
         else:
-            key = f"prompts/{specialist_name}/{prompt_file}"
+            key = f"prompts/{relative_key}"
         key = config_key(key)
 
         logger.debug("Loading prompt from s3://%s/%s", bucket, key)
@@ -118,6 +123,8 @@ def load_prompt_from_s3(
         raise S3ConfigError(f"Failed to load prompt from S3: {error_code}") from e
     except UnicodeDecodeError as e:
         raise S3ConfigError(f"Failed to decode prompt s3://{bucket}/{key}: {e}") from e
+    except PromptReferenceError as e:
+        raise S3ConfigError(str(e)) from e
     except Exception as e:
         raise S3ConfigError(f"Unexpected error loading prompt: {e}") from e
 

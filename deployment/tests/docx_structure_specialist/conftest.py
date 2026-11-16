@@ -29,6 +29,7 @@ def structure_module():
 
     config_loader = types.ModuleType("foundation.s3_config_loader")
     config_loader.load_manifest_from_s3 = lambda *args, **kwargs: {}
+    config_loader.load_prompt_from_s3 = lambda *args, **kwargs: ""
     sys.modules.setdefault("foundation.s3_config_loader", config_loader)
 
     path = (

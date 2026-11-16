@@ -34,8 +34,8 @@
         "enhancement_eligible": false,
         "prompt_specialist_prompt_base_path": "prompts",
         "prompt_files": [
-            "../shared/gestalt_perception_foundation.xml",
-            "../shared/uncertainty_flags.xml",
+            "shared/gestalt_perception_foundation.xml",
+            "shared/uncertainty_flags.xml",
             "tables_gestalt.xml",
             "table_job_role.xml",
             "table_context.xml",
@@ -44,8 +44,7 @@
             "table_format.xml",
             "table_help.xml",
             "table_two_step_verfication_process.xml",
-            "table_dictionary.xml",
-            "table_examples_description.xml"
+            "table_dictionary.xml"
         ],
         "examples_path": "prompts",
         "max_examples": 3,
