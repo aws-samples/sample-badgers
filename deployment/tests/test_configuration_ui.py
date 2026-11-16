@@ -5,17 +5,23 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import shutil
 import stat
 import threading
 import time
 from pathlib import Path
 
+import pytest
+
+from deployment import configuration_ui
 from deployment.configuration_ui import (
     _HTML,
     ConfigurationServer,
     DeploymentRunner,
     UIError,
+    _bash_executable,
     _deployment_command,
+    _executor_status,
     configuration,
     configurations,
     delete_configuration,
@@ -380,3 +386,106 @@ def test_api_requires_session_capability_and_same_loopback_origin(tmp_path: Path
         server.shutdown()
         server.server_close()
         worker.join(timeout=2)
+
+
+def _fake_bash(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("")
+    return path
+
+
+def test_bash_is_plain_bash_off_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BADGERS_BASH", raising=False)
+    monkeypatch.setattr(configuration_ui, "_IS_WINDOWS", False)
+    assert _bash_executable() == "bash"
+
+
+def test_bash_override_must_exist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BADGERS_BASH", str(tmp_path / "missing" / "bash.exe"))
+    with pytest.raises(UIError, match="BADGERS_BASH"):
+        _bash_executable()
+    real = _fake_bash(tmp_path / "custom" / "bash.exe")
+    monkeypatch.setenv("BADGERS_BASH", str(real))
+    assert _bash_executable() == str(real)
+
+
+def test_windows_rejects_wsl_launcher_and_uses_git_bash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("BADGERS_BASH", raising=False)
+    for variable in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setattr(configuration_ui, "_IS_WINDOWS", True)
+    wsl = _fake_bash(tmp_path / "Windows" / "System32" / "bash.exe")
+    git_bash = _fake_bash(tmp_path / "Git" / "bin" / "bash.exe")
+    git = _fake_bash(tmp_path / "Git" / "cmd" / "git.exe")
+    lookups = {"bash": str(wsl), "git": str(git)}
+    monkeypatch.setattr(shutil, "which", lookups.get)
+    assert _bash_executable() == str(git_bash)
+
+
+def test_windows_without_git_bash_gives_actionable_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("BADGERS_BASH", raising=False)
+    for variable in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setattr(configuration_ui, "_IS_WINDOWS", True)
+    wsl = _fake_bash(tmp_path / "Windows" / "System32" / "bash.exe")
+    monkeypatch.setattr(shutil, "which", {"bash": str(wsl)}.get)
+    with pytest.raises(UIError, match="Git Bash"):
+        _bash_executable()
+
+
+def test_windows_command_uses_forward_slash_script_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git_bash = _fake_bash(tmp_path / "Git" / "bin" / "bash.exe")
+    monkeypatch.setenv("BADGERS_BASH", str(git_bash))
+    monkeypatch.setattr(configuration_ui, "_IS_WINDOWS", True)
+    command = _deployment_command(tmp_path, "headless", "beta", "preflight")
+    assert command[0] == str(git_bash)
+    assert command[1] == (tmp_path / "deploy.sh").as_posix()
+    assert command[2:] == ["--local-ui-execute", "headless", "beta", "preflight"]
+
+
+def test_bash_override_accepts_msys_path_without_exe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = _fake_bash(tmp_path / "usr" / "bin" / "bash.exe")
+    monkeypatch.setenv("BADGERS_BASH", str(real.with_suffix("")))
+    assert _bash_executable() == str(real)
+
+
+def test_executor_status_reports_ok_and_actionable_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = _fake_bash(tmp_path / "bin" / "bash.exe")
+    monkeypatch.setenv("BADGERS_BASH", str(real))
+    status = _executor_status()
+    assert status["ok"] is True
+    assert status["bash"] == str(real)
+    assert "wizard" in status["source"]
+
+    monkeypatch.setenv("BADGERS_BASH", str(tmp_path / "gone" / "bash.exe"))
+    status = _executor_status()
+    assert status["ok"] is False
+    assert "BADGERS_BASH" in status["message"]
+
+
+def test_runner_status_includes_executor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = _fake_bash(tmp_path / "bin" / "bash.exe")
+    monkeypatch.setenv("BADGERS_BASH", str(real))
+    assert DeploymentRunner(tmp_path).status()["executor"]["ok"] is True
+
+
+def test_deploy_step_refreshes_so_preflight_button_is_enabled() -> None:
+    """The wizard shows Step 7 via showWizardStep; it must refresh the deploy panel.
+
+    Otherwise the Run preflight button keeps its page-load disabled state and clicks
+    do nothing.
+    """
+
+    start = _HTML.index("function showWizardStep(view){")
+    body = _HTML[start : _HTML.index("}", _HTML.index("scrollIntoView", start))]
+    assert "if(view==='deploy')refreshExecution();" in body

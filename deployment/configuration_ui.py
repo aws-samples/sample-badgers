@@ -14,6 +14,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import threading
@@ -45,6 +46,7 @@ _PROFILES = frozenset({"full", "headless", "specialists"})
 _MAX_BODY_BYTES = 64 * 1024
 _MAX_EXECUTION_OUTPUT_BYTES = 512 * 1024
 _PREFLIGHT_TTL = timedelta(minutes=15)
+_IS_WINDOWS = os.name == "nt"
 _STAGE_KEYS = (
     "layers_built",
     "infra_complete",
@@ -85,14 +87,76 @@ def _execution_identity(repo_root: Path, payload: dict[str, Any]) -> tuple[str, 
     return deployment_id, profile, path, _configuration_fingerprint(path)
 
 
+def _is_windows_wsl_launcher(path: Path) -> bool:
+    """True for the WSL/Store ``bash.exe`` stubs, which cannot run a Windows path."""
+
+    lowered = str(path).lower().replace("/", "\\")
+    return "\\windows\\system32\\" in lowered or "\\windowsapps\\" in lowered
+
+
+def _bash_executable() -> str:
+    """Return the bash used to run deploy.sh.
+
+    ``BADGERS_BASH`` overrides everything. On Linux and macOS this is plain
+    ``bash``. On Windows a bare ``bash`` resolves to ``System32\\bash.exe`` (the WSL
+    launcher), so look for a real Git for Windows or MSYS2 bash instead.
+    """
+
+    override = os.environ.get("BADGERS_BASH")
+    if override:
+        # deploy.sh exports its own running bash here; MSYS paths omit ".exe".
+        for candidate in (override, override + ".exe"):
+            if Path(candidate).is_file():
+                return candidate
+        raise UIError(f"BADGERS_BASH does not point to a file: {override}")
+    if not _IS_WINDOWS:
+        return "bash"
+
+    candidates: list[Path] = []
+    on_path = shutil.which("bash")
+    if on_path:
+        candidates.append(Path(on_path))
+    git = shutil.which("git")
+    if git:
+        git_path = Path(git).resolve()
+        for root in (git_path.parent.parent, git_path.parent.parent.parent):
+            candidates.append(root / "bin" / "bash.exe")
+    for variable in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = os.environ.get(variable)
+        if base:
+            suffix = Path("Programs") / "Git" if variable == "LOCALAPPDATA" else Path("Git")
+            candidates.append(Path(base) / suffix / "bin" / "bash.exe")
+    for candidate in candidates:
+        if candidate.is_file() and not _is_windows_wsl_launcher(candidate):
+            return str(candidate)
+    raise UIError(
+        "Could not find Git Bash. Install Git for Windows, or set BADGERS_BASH to the "
+        "full path of a bash.exe. The WSL launcher in System32 cannot run deploy.sh "
+        "from a Windows path."
+    )
+
+
+def _executor_status() -> dict[str, Any]:
+    """Report which bash will run deploy.sh, so the UI can show it up front."""
+
+    try:
+        bash = _bash_executable()
+    except UIError as error:
+        return {"ok": False, "bash": "", "source": "", "message": str(error)}
+    source = "the shell that started this wizard" if os.environ.get("BADGERS_BASH") else "detected automatically"
+    return {"ok": True, "bash": bash, "source": source, "message": ""}
+
+
 def _deployment_command(repo_root: Path, profile: str, deployment_id: str, action: str) -> list[str]:
     """Return the fixed, allow-listed local executor command."""
 
     if action not in {"preflight", "resume"}:
         raise UIError("Unsupported local deployment operation.")
+    script = repo_root / "deploy.sh"
     return [
-        "bash",
-        str(repo_root / "deploy.sh"),
+        _bash_executable(),
+        # Forward slashes: Git Bash and MSYS2 bash accept C:/... but can mangle C:\...
+        script.as_posix() if _IS_WINDOWS else str(script),
         "--local-ui-execute",
         profile,
         deployment_id,
@@ -283,6 +347,7 @@ class DeploymentRunner:
                 "exit_code": self._exit_code,
                 "output": "\n".join(self._output),
                 "preflight": preflight,
+                "executor": _executor_status(),
             }
 
 
@@ -698,22 +763,22 @@ _ONBOARDING_SECTIONS = r"""
 """
 
 _DEPLOYMENT_SECTION = r"""
-<section id="deploy" class="view"><p class="ey">Step 7 · apply</p><div class="head"><div><h1>Preflight and deploy</h1><p class="sub">First validate this exact saved configuration. When it passes, confirm the deployment ID to resume all incomplete deployment stages.</p></div><button class="btn soft" data-to="review">Back to review</button></div><div class="grid"><div class="card"><div class="cardhead"><h2 id="execution-heading">Ready for preflight</h2><p id="execution-summary">No AWS work has started.</p></div><div class="pad"><div class="deployment-flow"><div class="flow-step" id="flow-config"><b>1</b><div><strong>Saved configuration</strong><span>Profile, capabilities, routing, tags, and monitoring</span></div></div><div class="flow-step" id="flow-preflight"><b>2</b><div><strong>Preflight</strong><span>Account access and deployment prerequisites</span></div></div><div class="flow-step" id="flow-deploy"><b>3</b><div><strong>Deploy</strong><span>Resume incomplete stages using the saved plan</span></div></div></div><div class="deploy-actions"><button class="btn primary" id="run-preflight">Run preflight</button></div><div id="deploy-confirmation" class="confirm-panel hidden"><h3>Confirm deployment</h3><p>Type the exact deployment ID <b id="confirm-deployment-id">—</b>. Deployment repeats preflight immediately before it makes AWS changes.</p><div class="field"><label for="deployment-confirmation">Deployment ID</label><input id="deployment-confirmation" autocomplete="off" spellcheck="false"></div><label class="access-choice hidden" id="public-access-choice"><input id="ui-public-access" type="checkbox"> Make the Full experience browser UI internet-facing. Leave unchecked for the default internal-only VPC access; this choice is fixed for the deployed VPC.</label><button class="btn primary" id="start-deployment">Deploy saved configuration</button></div></div><div class="technical-details"><details><summary>Technical details</summary><p>This is the output from the fixed local BADGERS executor. It never exposes AWS credentials to the browser.</p><pre id="execution-output">No deployment output yet.</pre></details></div></div><aside class="card"><div class="side"><p class="ey" style="color:#ddd6ff">Deployment guardrail</p><h2 id="preflight-state">Preflight required</h2><p id="preflight-note">Run preflight after you finish configuration.</p></div><div class="detail"><h3>What starts AWS work?</h3><p>Only the confirmed Deploy button. Configuration saves and preflight are separate, visible steps.</p></div><div class="detail"><h3>Need deeper control?</h3><p>The original CLI remains available for automation and advanced operators.</p></div></aside></div></section>
+<section id="deploy" class="view"><p class="ey">Step 7 · apply</p><div class="head"><div><h1>Preflight and deploy</h1><p class="sub">First validate this exact saved configuration. When it passes, confirm the deployment ID to resume all incomplete deployment stages.</p></div><button class="btn soft" data-to="review">Back to review</button></div><div class="grid"><div class="card"><div class="cardhead"><h2 id="execution-heading">Ready for preflight</h2><p id="execution-summary">No AWS work has started.</p></div><div class="pad"><div class="deployment-flow"><div class="flow-step" id="flow-config"><b>1</b><div><strong>Saved configuration</strong><span>Profile, capabilities, routing, tags, and monitoring</span></div></div><div class="flow-step" id="flow-preflight"><b>2</b><div><strong>Preflight</strong><span>Account access and deployment prerequisites</span></div></div><div class="flow-step" id="flow-deploy"><b>3</b><div><strong>Deploy</strong><span>Resume incomplete stages using the saved plan</span></div></div></div><div class="deploy-actions"><button class="btn primary" id="run-preflight">Run preflight</button></div><div id="deploy-confirmation" class="confirm-panel hidden"><h3>Confirm deployment</h3><p>Type the exact deployment ID <b id="confirm-deployment-id">—</b>. Deployment repeats preflight immediately before it makes AWS changes.</p><div class="field"><label for="deployment-confirmation">Deployment ID</label><input id="deployment-confirmation" autocomplete="off" spellcheck="false"></div><label class="access-choice hidden" id="public-access-choice"><input id="ui-public-access" type="checkbox"> Make the Full experience browser UI internet-facing. Leave unchecked for the default internal-only VPC access; this choice is fixed for the deployed VPC.</label><button class="btn primary" id="start-deployment">Deploy saved configuration</button></div></div><div class="technical-details"><details><summary>Technical details</summary><p>This is the output from the fixed local BADGERS executor. It never exposes AWS credentials to the browser.</p><div class="output-bar"><span>Executor output</span><button class="btn icon-btn" id="copy-output" type="button" title="Copy output to clipboard" aria-label="Copy output to clipboard"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h9"></path></svg>Copy</button></div><pre id="execution-output">No deployment output yet.</pre></details></div></div><aside class="card"><div class="side"><p class="ey" style="color:#ddd6ff">Deployment guardrail</p><h2 id="preflight-state">Preflight required</h2><p id="preflight-note">Run preflight after you finish configuration.</p></div><div class="detail"><h3>Local executor</h3><p id="executor-note">Checking…</p></div><div class="detail"><h3>What starts AWS work?</h3><p>Only the confirmed Deploy button. Configuration saves and preflight are separate, visible steps.</p></div><div class="detail"><h3>Need deeper control?</h3><p>The original CLI remains available for automation and advanced operators.</p></div></aside></div></section>
 """
 
 _DEPLOYMENT_WIZARD_CSS = r"""
-.deployment-flow{display:grid;gap:11px;margin:2px 0 17px}.flow-step{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--l);border-radius:8px;background:#fbfcfe}.flow-step b{display:grid;place-items:center;width:21px;height:21px;border-radius:50%;background:var(--vs);color:#4d35b3;font-size:11px}.flow-step strong,.flow-step span{display:block}.flow-step strong{font-size:12px}.flow-step span{color:var(--m);font-size:11px}.flow-step.active{border-color:#bdafff;background:#faf8ff}.flow-step.done{border-color:#bde6d4;background:#f4fbf7}.flow-step.done b{background:var(--cg);color:#fff}.deploy-actions{display:flex;gap:8px}.confirm-panel{margin-top:15px;padding:14px;border:1px solid #ddd4ff;border-radius:9px;background:#faf8ff}.confirm-panel h3{margin:0 0 5px;font-size:13px}.confirm-panel p{margin:0;color:var(--m);font-size:12px}.access-choice{display:block;margin:12px 0;color:var(--i);font-size:12px;line-height:1.5}.technical-details{padding:16px 18px;border-top:1px solid var(--l)}.technical-details summary{cursor:pointer;font-weight:750;font-size:12px}.technical-details p{color:var(--m);font-size:11px}.technical-details pre{max-height:390px;overflow:auto;margin:10px 0 0;padding:12px;border-radius:7px;background:#17132b;color:#e9e4ff;font:11px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}.danger{color:#a12828;border-color:#efc3c3;background:#fffafa}
+.deployment-flow{display:grid;gap:11px;margin:2px 0 17px}.flow-step{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--l);border-radius:8px;background:#fbfcfe}.flow-step b{display:grid;place-items:center;width:21px;height:21px;border-radius:50%;background:var(--vs);color:#4d35b3;font-size:11px}.flow-step strong,.flow-step span{display:block}.flow-step strong{font-size:12px}.flow-step span{color:var(--m);font-size:11px}.flow-step.active{border-color:#bdafff;background:#faf8ff}.flow-step.done{border-color:#bde6d4;background:#f4fbf7}.flow-step.done b{background:var(--cg);color:#fff}.deploy-actions{display:flex;gap:8px}.confirm-panel{margin-top:15px;padding:14px;border:1px solid #ddd4ff;border-radius:9px;background:#faf8ff}.confirm-panel h3{margin:0 0 5px;font-size:13px}.confirm-panel p{margin:0;color:var(--m);font-size:12px}.access-choice{display:block;margin:12px 0;color:var(--i);font-size:12px;line-height:1.5}.technical-details{padding:16px 18px;border-top:1px solid var(--l)}.technical-details summary{cursor:pointer;font-weight:750;font-size:12px}.technical-details p{color:var(--m);font-size:11px}.output-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:10px 0 6px}.output-bar span{font-size:11px;font-weight:750;color:var(--m)}.icon-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 9px}.icon-btn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.technical-details pre{max-height:390px;overflow:auto;margin:10px 0 0;padding:12px;border-radius:7px;background:#17132b;color:#e9e4ff;font:11px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}.danger{color:#a12828;border-color:#efc3c3;background:#fffafa}
 """
 
 _DEPLOYMENT_WIZARD_SCRIPT = r"""
 let executionPoller=null;
 const executionPayload=()=>state?{deployment_id:state.deployment_id,profile:state.profile}:{};
 function setFlow(id,stateName){let node=document.querySelector(id);node.classList.remove('active','done');if(stateName)node.classList.add(stateName)}
-function renderExecution(run){let hasState=Boolean(state),isRunning=run.status==='running',preflight=run.preflight,ready=Boolean(preflight&&preflight.matches_current_configuration);document.querySelector('#run-preflight').disabled=!hasState||isRunning;document.querySelector('#run-preflight').textContent=isRunning&&run.action==='preflight'?'Running preflight…':'Run preflight';document.querySelector('#execution-output').textContent=run.output||'No deployment output yet.';document.querySelector('#execution-heading').textContent=isRunning?(run.action==='preflight'?'Checking deployment readiness':'Deploying saved configuration'):run.status==='succeeded'?(run.action==='preflight'?'Preflight passed':'Deployment complete'):run.status==='failed'?'Action needs attention':'Ready for preflight';document.querySelector('#execution-summary').textContent=isRunning?'Follow the live progress below.':run.status==='failed'?'Review technical details, make the needed change, and run preflight again.':ready?'Preflight passed for the current saved configuration. Confirm deployment when ready.':'No AWS work has started.';document.querySelector('#preflight-state').textContent=ready?'Preflight passed':'Preflight required';document.querySelector('#preflight-note').textContent=ready?`Passed at ${preflight.passed_at}. It expires after 15 minutes or when configuration changes.`:'Run preflight after every configuration change.';document.querySelector('#deploy-confirmation').classList.toggle('hidden',!ready||isRunning);document.querySelector('#confirm-deployment-id').textContent=state?state.deployment_id:'—';document.querySelector('#public-access-choice').classList.toggle('hidden',!state||state.profile!=='full');setFlow('#flow-config',hasState?'done':'');setFlow('#flow-preflight',ready?'done':isRunning&&run.action==='preflight'?'active':'');setFlow('#flow-deploy',isRunning&&run.action==='resume'?'active':run.status==='succeeded'&&run.action==='resume'?'done':'');if(isRunning){window.clearTimeout(executionPoller);executionPoller=window.setTimeout(refreshExecution,700)}}
+function renderExecution(run){let hasState=Boolean(state),isRunning=run.status==='running',preflight=run.preflight,ready=Boolean(preflight&&preflight.matches_current_configuration);let executor=run.executor||{ok:true};document.querySelector('#executor-note').textContent=executor.ok?`Deployment steps run with ${executor.bash||'bash'} (${executor.source}). Nothing to configure.`:executor.message;document.querySelector('#run-preflight').disabled=!hasState||isRunning||!executor.ok;document.querySelector('#run-preflight').textContent=isRunning&&run.action==='preflight'?'Running preflight…':'Run preflight';document.querySelector('#execution-output').textContent=run.output||'No deployment output yet.';document.querySelector('#execution-heading').textContent=isRunning?(run.action==='preflight'?'Checking deployment readiness':'Deploying saved configuration'):run.status==='succeeded'?(run.action==='preflight'?'Preflight passed':'Deployment complete'):run.status==='failed'?'Action needs attention':'Ready for preflight';document.querySelector('#execution-summary').textContent=isRunning?'Follow the live progress below.':run.status==='failed'?'Review technical details, make the needed change, and run preflight again.':ready?'Preflight passed for the current saved configuration. Confirm deployment when ready.':'No AWS work has started.';document.querySelector('#preflight-state').textContent=ready?'Preflight passed':'Preflight required';document.querySelector('#preflight-note').textContent=ready?`Passed at ${preflight.passed_at}. It expires after 15 minutes or when configuration changes.`:'Run preflight after every configuration change.';document.querySelector('#deploy-confirmation').classList.toggle('hidden',!ready||isRunning);document.querySelector('#confirm-deployment-id').textContent=state?state.deployment_id:'—';document.querySelector('#public-access-choice').classList.toggle('hidden',!state||state.profile!=='full');setFlow('#flow-config',hasState?'done':'');setFlow('#flow-preflight',ready?'done':isRunning&&run.action==='preflight'?'active':'');setFlow('#flow-deploy',isRunning&&run.action==='resume'?'active':run.status==='succeeded'&&run.action==='resume'?'done':'');if(isRunning){window.clearTimeout(executionPoller);executionPoller=window.setTimeout(refreshExecution,700)}}
 async function refreshExecution(){try{renderExecution(await api('/api/deployment/status'))}catch(e){toast(e.message)}}
 document.querySelector('#run-preflight').onclick=async()=>{if(!state)return toast('Open a saved configuration before running preflight.');switchTo('deploy');try{renderExecution(await api('/api/deployment/preflight',{method:'POST',body:JSON.stringify(executionPayload())}))}catch(e){toast(e.message)}};
 document.querySelector('#start-deployment').onclick=async()=>{if(!state)return toast('Open a saved configuration before deploying.');let confirmation=document.querySelector('#deployment-confirmation').value.trim();try{renderExecution(await api('/api/deployment/apply',{method:'POST',body:JSON.stringify({...executionPayload(),confirmation,ui_public_access:document.querySelector('#ui-public-access').checked})}))}catch(e){toast(e.message)}};
-document.querySelectorAll('[data-v="deploy"],[data-to="deploy"]').forEach(button=>button.addEventListener('click',refreshExecution));
+document.querySelectorAll('[data-v="deploy"],[data-to="deploy"]').forEach(button=>button.addEventListener('click',refreshExecution));document.querySelector('#copy-output').onclick=async()=>{let text=document.querySelector('#execution-output').textContent;if(!text||text==='No deployment output yet.')return toast('There is no output to copy yet.');try{await navigator.clipboard.writeText(text)}catch(e){let area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();let ok=false;try{ok=document.execCommand('copy')}catch(error){}area.remove();if(!ok)return toast('Copy failed. Select the output text and copy it manually.')}toast('Output copied to clipboard.')};
 let configurationSaveTimer=null;
 function saveProgress(selector){if(!state)return;window.clearTimeout(configurationSaveTimer);configurationSaveTimer=window.setTimeout(()=>document.querySelector(selector)?.click(),550)}
 document.addEventListener('click',event=>{if(event.target.closest('#specialist-list .row')||event.target.matches('#select-all-specialists,#deselect-all-specialists'))saveProgress('#save-selection');if(event.target.closest('#routing-list .row')||event.target.matches('#select-all-routing,#deselect-all-routing'))saveProgress('#save-routing')});
@@ -736,7 +801,7 @@ const wizardSteps=[
   {view:'review',next:'deploy',previous:'observability',label:'Step 6 of 7',title:'Review the deployment plan',detail:'Confirm the change set before running the required preflight.'}
 ];
 function wizardStepByView(view){return wizardSteps.find(step=>step.view===view)}
-function showWizardStep(view){switchTo(view);document.querySelector('main').scrollIntoView({behavior:'smooth',block:'start'});document.querySelectorAll('.nav').forEach(node=>node.classList.toggle('wizard-step-active',node.dataset.v===view))}
+function showWizardStep(view){switchTo(view);if(view==='deploy')refreshExecution();document.querySelector('main').scrollIntoView({behavior:'smooth',block:'start'});document.querySelectorAll('.nav').forEach(node=>node.classList.toggle('wizard-step-active',node.dataset.v===view))}
 async function saveWizardStep(view){
   window.clearTimeout(configurationSaveTimer);
   if(view==='overview'){
