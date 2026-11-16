@@ -275,7 +275,17 @@
             <xs:element name="region" type="bct:RegionBoxType" minOccurs="0"/>
             <xs:element name="task" type="bct:ReviewTaskEnum" minOccurs="0"/>
             <xs:element name="concern" type="xs:string"/>
+            <xs:element name="resolution" type="xs:string" minOccurs="0">
+                <xs:annotation>
+                    <xs:documentation>
+                        What re-reading the flagged region found (the reading and its confidence).
+                        Present when status is "resolved", and may note an alternate reading on an
+                        open flag.
+                    </xs:documentation>
+                </xs:annotation>
+            </xs:element>
         </xs:sequence>
+        <xs:attribute name="status" type="bct:FlagStatusEnum" use="optional" default="open"/>
     </xs:complexType>
 
     <xs:complexType name="RegionBoxType">
@@ -310,6 +320,19 @@
         <xs:restriction base="xs:decimal">
             <xs:minInclusive value="0"/>
             <xs:maxInclusive value="1"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="FlagStatusEnum">
+        <xs:annotation>
+            <xs:documentation>
+                "open" needs a person (or a re-read); "resolved" was settled by re-reading the
+                region at higher resolution. A flag with no status is open.
+            </xs:documentation>
+        </xs:annotation>
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="open"/>
+            <xs:enumeration value="resolved"/>
         </xs:restriction>
     </xs:simpleType>
 

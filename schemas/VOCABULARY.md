@@ -217,7 +217,11 @@ its own certainty. It is additive: a document without it is unchanged.
 | `human_review_flags` | One `flag` per item a human or the orchestrator should check: a `region_id` (the element or cell id), an optional `location` for people, an optional `region` box (`x1`, `y1`, `x2`, `y2`, each 0 to 1, origin top-left) with its `task` (`transcribe` or `assign_rows`), and the `concern`. A flag that carries a region is re-read at higher resolution. |
 
 The same flag shape is used inside a confidence assessment and as a separate block, so a
-consumer handles both in one way.
+consumer handles both in one way. A flag's `status` is `open` (the default) or `resolved`; a
+resolved flag was settled by re-reading its region, and its `resolution` records the reading and
+its confidence. The correlation specialist produces this element: it keeps the specialists'
+assessments and flags out of the page content, copies each assessment with the specialist that
+wrote it, merges the flags, and omits `review` when no specialist reported anything.
 
 ---
 

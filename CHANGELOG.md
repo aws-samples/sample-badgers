@@ -4,6 +4,18 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **The correlation specialist now carries the specialists' confidence and review flags into the
+  content tree.** With audit mode on, specialists append a confidence assessment, and some always
+  append localized review flags; both are reports about the reading and, with the core rules now
+  loading, they reach the correlation prompt. The correlation rules now keep them out of the page
+  content (they are never `text`, `alt_text` or `caption`), copy each assessment with the
+  specialist that wrote it, merge the flags into one list under the optional `review` element
+  (after `raw_outputs`), mark each flag `open` or `resolved` from the region inspector's result,
+  and add no `review` element when nothing was reported. The content-tree schema gains a flag
+  `status` (default `open`) and an optional `resolution`; `schema_version` stays `2.0` because the
+  change is additive and the remediation parser, which reads only `content_tree`, is unaffected.
+  Correlation output can change on pages that carry review data. Create a new configuration release.
+
 - **The wizard can view, remap and confirm each specialist's model.** The Model guide page gains
   "Models for this configuration": map the selected specialists against the latest account check,
   see each specialist's primary and fallbacks with the reason a primary was replaced, choose a
