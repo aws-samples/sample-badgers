@@ -1,7 +1,7 @@
 """
 Image Enhancer Lambda Handler
 
-Agentic image enhancement using Claude Sonnet 4.6 vision model with Strands Agents.
+Agentic image enhancement using Claude Sonnet 5.5 vision model with Strands Agents.
 Container-based Lambda to handle OpenCV/NumPy/Strands dependencies.
 """
 

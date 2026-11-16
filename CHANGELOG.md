@@ -4,6 +4,15 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **Claude Sonnet 4.6 is replaced by Claude Sonnet 5.5 everywhere it was chosen.** Sonnet 4.6 is not
+  offered in us-west-2, so the 28 specialists that listed it had no usable model there. Their
+  manifests (primary or fallback), the image enhancer, the XLSX processor, the Create Specialist
+  wizard's default and generator model, and the sample manifests in the docs now name Sonnet 5.5.
+  The correlation specialist's Sonnet fallback used a fixed thinking budget, which Sonnet 5.5
+  rejects, so it now uses adaptive thinking at medium effort. Sonnet 4.6 stays in the model
+  registry and pricing, so a deployment can still choose it. Output from these specialists can
+  change with the model. Create a new configuration release and redeploy the specialists.
+
 - **The model access and invocation preflights check only the models the deployment will call.**
   They looped over every active registry model, so a model the account blocks, even one no
   specialist uses, stopped the deployment. They now run after the model mapping and check the

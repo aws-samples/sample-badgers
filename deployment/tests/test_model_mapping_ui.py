@@ -29,7 +29,7 @@ for path in (DEPLOYMENT_DIR, DEPLOYMENT_DIR / "badgers-foundation"):
 
 import model_discovery as md  # noqa: E402
 
-SONNET = "us.anthropic.claude-sonnet-4-6"
+SONNET = "us.anthropic.claude-sonnet-5-5"
 NOVA = "us.amazon.nova-2-lite-v1:0"
 OPUS = "us.anthropic.claude-opus-4-7"
 

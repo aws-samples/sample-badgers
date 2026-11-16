@@ -664,7 +664,7 @@ The verbose form, one object per model, carries per-model reasoning settings:
         "name": "correlation_specialist",
         "model_selections": {
             "primary": {
-                "model_id": "us.anthropic.claude-sonnet-4-6",
+                "model_id": "us.anthropic.claude-sonnet-5-5",
                 "adaptive_thinking": true,
                 "effort": "high"
             },
@@ -704,7 +704,7 @@ carry `model_selections` use it (`image_enhancer` takes its model from `VISION_M
 
 ```json
 "model_selections": {
-    "primary": "us.anthropic.claude-sonnet-4-6",
+    "primary": "us.anthropic.claude-sonnet-5-5",
     "fallback_list": ["us.openai.gpt-5.6-terra", "us.amazon.nova-2-lite-v1:0"]
 }
 ```
@@ -783,7 +783,7 @@ There are no per-model `*_PROFILE_ARN` environment variables. Every consumer rea
 
 ### Profile Naming
 
-Profiles are named `badgers-{model}-{deployment_id}` — for example `badgers-claude-sonnet-4-6-abc12345`.
+Profiles are named `badgers-{model}-{deployment_id}` — for example `badgers-claude-sonnet-5-5-abc12345`.
 
 > [!NOTE]
 > If no inference profile is configured for a model ID, the system falls back to using the model ID directly. This allows local development without deployed profiles.

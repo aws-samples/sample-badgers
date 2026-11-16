@@ -496,7 +496,7 @@ Each specialist has a manifest file in `manifests/` with this structure:
         "description": "Specialist description",
         "enhancement_eligible": true,
         "model_selections": {
-            "primary": "us.anthropic.claude-sonnet-4-6",
+            "primary": "us.anthropic.claude-sonnet-5-5",
             "fallback_list": ["us.openai.gpt-5.6-terra", "us.amazon.nova-2-lite-v1:0"]
         },
         "max_retries": 3,

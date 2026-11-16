@@ -1,7 +1,7 @@
 """
 Agentic Image Enhancement
 
-Orchestrates the Strands-based agentic enhancement loop with Claude Sonnet 4.6 vision model.
+Orchestrates the Strands-based agentic enhancement loop with Claude Sonnet 5.5 vision model.
 """
 
 import os
@@ -32,9 +32,9 @@ logger = logging.getLogger(__name__)
 
 # Lambda environment configuration
 AWS_REGION = os.environ.get("AWS_REGION", "us-west-2")
-# Read VISION_MODEL, which `lambda_stack.py` sets to the Claude Sonnet 4.6 application
+# Read VISION_MODEL, which `lambda_stack.py` sets to the Claude Sonnet 5.5 application
 # inference profile ARN for cost tracking and cross-region routing. Falls back to the
-# Sonnet 4.6 geo inference ID when unset (local runs, or the container invoked directly).
+# Sonnet 5.5 geo inference ID when unset (local runs, or the container invoked directly).
 #
 # This previously read CLAUDE_OPUS_46_PROFILE_ARN despite being named VISION_MODEL, so the
 # VISION_MODEL the stack set was ignored and the enhancer ran on Opus 4.6 — disagreeing

@@ -24,7 +24,7 @@ import model_discovery as md  # noqa: E402
 import model_mapping as mm  # noqa: E402
 from foundation.model_selection import requirements_from  # noqa: E402
 
-SONNET = "us.anthropic.claude-sonnet-4-6"
+SONNET = "us.anthropic.claude-sonnet-5-5"
 OPUS = "us.anthropic.claude-opus-4-7"
 NOVA = "us.amazon.nova-2-lite-v1:0"
 TERRA = "us.openai.gpt-5.6-terra"
@@ -490,7 +490,7 @@ def test_the_agent_model_must_be_readable(tmp_path: Path) -> None:
 
 def test_rows_use_the_preflights_shape_and_keep_an_unknown_model() -> None:
     rows = mm.model_rows([SONNET, "us.example.unknown-1"], _registry())
-    assert rows[0].split() == [SONNET, "anthropic.claude-sonnet-4-6", _registry()[SONNET].get("transport", "converse")]
+    assert rows[0].split() == [SONNET, "anthropic.claude-sonnet-5-5", _registry()[SONNET].get("transport", "converse")]
     assert rows[1].split() == ["us.example.unknown-1", "example.unknown-1", "converse"]
     mantle = [m for m, spec in _registry().items() if spec.get("transport") == "mantle"]
     for model_id in mantle:
