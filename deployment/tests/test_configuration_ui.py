@@ -713,3 +713,10 @@ def test_the_executor_output_can_pop_out_into_a_large_window() -> None:
     assert _HTML.count('id="execution-output"') == 1
     assert "function setOutputPopout(open)" in _HTML and ".output-box.popout{position:fixed" in _HTML
     assert "event.key==='Escape'" in _HTML
+
+
+def test_the_executor_output_is_coloured_from_ansi_codes_without_injecting_markup() -> None:
+    assert "function ansiNodes(text)" in _HTML and "const ANSI_COLORS" in _HTML
+    # Built from DOM text nodes, never innerHTML, so output text cannot become markup.
+    assert "box.replaceChildren(...ansiNodes(text))" in _HTML
+    assert "execution-output').innerHTML" not in _HTML
