@@ -12,6 +12,14 @@
   ignores the mapping's two timestamps. Any real configuration change still invalidates it. The
   15-minute expiry is unchanged.
 
+- **The observability stack no longer fails to synthesize for a Full deployment.** The specialist
+  error and throttle alarms each summed every specialist function in one CloudWatch math
+  expression, and CloudWatch allows at most 10 metrics in an alarm's expression, so the stack failed
+  with `TooManyMetricsInMathExpression` once a deployment had more than 10 functions (Full has 36).
+  There is now one error alarm and one throttle alarm per group of 10 functions. The first pair keeps
+  its name (`badgers-<id>-specialist-errors`); further pairs end in `-2`, `-3`, and so on. A
+  deployment with 10 or fewer functions is unchanged. The dashboard graph shows every group.
+
 - **The preflight and deployment output is coloured.** `deploy.sh` colours its log lines with ANSI
   codes, and the page printed those codes as raw `[0;34m` text. The output pane now turns them into
   colours (timestamps blue, passed checks green, warnings amber, failures red, headings bold). It is
