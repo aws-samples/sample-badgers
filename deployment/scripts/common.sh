@@ -936,7 +936,10 @@ ensure_cdk_deps() {
   unset VIRTUAL_ENV
   (cd "${REPO_ROOT}" && uv sync --quiet)
   export VIRTUAL_ENV="${REPO_ROOT}/.venv"
-  export PATH="${REPO_ROOT}/.venv/bin:${PATH}"
+  # A Windows virtualenv keeps python.exe in Scripts, not bin. Putting only bin on PATH worked
+  # solely when the launching terminal had the venv activated; otherwise python3 was a system
+  # Python without boto3 and the model mapping failed.
+  export PATH="${REPO_ROOT}/.venv/Scripts:${REPO_ROOT}/.venv/bin:${PATH}"
 }
 
 # ── CDK Bootstrap Preflight ──────────────────────────────────────────────────
