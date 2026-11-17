@@ -12,6 +12,15 @@
   ignores the mapping's two timestamps. Any real configuration change still invalidates it. The
   15-minute expiry is unchanged.
 
+- **The poppler/qpdf layer builds on Windows, and a failed build now stops the deployment.** The
+  build copied the layer out of the container with `docker cp`, which cannot create the symlinks in
+  fontconfig's `conf.d` on a Windows host ("A required privilege is not held by the client").
+  `deploy.sh` ignored that failure, marked the layers step complete, and the infrastructure step
+  then failed with "Poppler layer not found". The image now copies fonts with `cp -rL`, so the
+  layer holds no symlinks, and the step stops with "Poppler/qpdf layer build failed." The zip
+  fallback (`lambdas/zip_dir.py`) now records Unix permissions: without them, files taken from a
+  Windows host are not executable and Lambda could not run `pdftoppm` or `qpdf`.
+
 - **The layer builds no longer need the `zip` program.** Git Bash on Windows does not ship it, so
   step 1 of `deploy.sh` stopped with `zip: command not found` after a successful Docker build. The
   foundation, enhancement and poppler/qpdf layer scripts use `zip` when it is installed and
