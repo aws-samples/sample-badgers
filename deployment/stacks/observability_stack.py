@@ -20,6 +20,19 @@ from aws_cdk import (
 from constructs import Construct
 
 
+#: CloudWatch rejects an alarm whose math expression names more than 10 metrics
+#: ("TooManyMetricsInMathExpression"). One alarm per group of this many functions keeps every
+#: function covered however many specialists a deployment has (the Full product has 27).
+MAX_METRICS_PER_ALARM = 10
+
+
+def _groups(functions: list[lambda_.IFunction]) -> list[list[lambda_.IFunction]]:
+    return [
+        functions[start : start + MAX_METRICS_PER_ALARM]
+        for start in range(0, len(functions), MAX_METRICS_PER_ALARM)
+    ]
+
+
 class ObservabilityStack(Stack):
     """Deploy the selected CloudWatch posture without requiring alert delivery."""
 
@@ -67,54 +80,70 @@ class ObservabilityStack(Stack):
             raise ValueError("Baseline observability requires at least one specialist function.")
 
         period = Duration.minutes(5)
-        errors = cloudwatch.MathExpression(
-            expression="SUM(METRICS())",
-            using_metrics={
-                f"error{index}": function.metric_errors(period=period, statistic="sum")
-                for index, function in enumerate(functions)
-            },
-            period=period,
-            label="Specialist Lambda errors",
-        )
-        throttles = cloudwatch.MathExpression(
-            expression="SUM(METRICS())",
-            using_metrics={
-                f"throttle{index}": function.metric_throttles(period=period, statistic="sum")
-                for index, function in enumerate(functions)
-            },
-            period=period,
-            label="Specialist Lambda throttles",
-        )
-        alarms = [
-            cloudwatch.Alarm(
-                self,
-                "SpecialistErrorsAlarm",
-                alarm_name=f"badgers-{deployment_id}-specialist-errors",
-                alarm_description=(
-                    "Suggested investigation: inspect specialist Lambda logs and the "
-                    "correlated BADGERS job/workflow before defining escalation."
-                ),
-                metric=errors,
-                threshold=1,
-                evaluation_periods=1,
-                comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-                treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-            ),
-            cloudwatch.Alarm(
-                self,
-                "SpecialistThrottlesAlarm",
-                alarm_name=f"badgers-{deployment_id}-specialist-throttles",
-                alarm_description=(
-                    "Suggested investigation: inspect Lambda concurrency, service quotas, "
-                    "and traffic before defining escalation."
-                ),
-                metric=throttles,
-                threshold=1,
-                evaluation_periods=1,
-                comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-                treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
-            ),
-        ]
+        groups = _groups(functions)
+        errors: list[cloudwatch.MathExpression] = []
+        throttles: list[cloudwatch.MathExpression] = []
+        alarms: list[cloudwatch.Alarm] = []
+        for number, group in enumerate(groups, start=1):
+            # The first group keeps the original construct ID and alarm name, so a deployment
+            # small enough for one group is unchanged; later groups are numbered.
+            suffix = "" if number == 1 else str(number)
+            name_suffix = "" if number == 1 else f"-{number}"
+            part = "" if len(groups) == 1 else f" ({number} of {len(groups)})"
+            # The groups share one dashboard graph, where a metric ID may appear only once.
+            offset = (number - 1) * MAX_METRICS_PER_ALARM
+            group_errors = cloudwatch.MathExpression(
+                expression="SUM(METRICS())",
+                using_metrics={
+                    f"error{offset + index}": function.metric_errors(period=period, statistic="sum")
+                    for index, function in enumerate(group)
+                },
+                period=period,
+                label=f"Specialist Lambda errors{part}",
+            )
+            group_throttles = cloudwatch.MathExpression(
+                expression="SUM(METRICS())",
+                using_metrics={
+                    f"throttle{offset + index}": function.metric_throttles(period=period, statistic="sum")
+                    for index, function in enumerate(group)
+                },
+                period=period,
+                label=f"Specialist Lambda throttles{part}",
+            )
+            errors.append(group_errors)
+            throttles.append(group_throttles)
+            alarms.append(
+                cloudwatch.Alarm(
+                    self,
+                    f"SpecialistErrorsAlarm{suffix}",
+                    alarm_name=f"badgers-{deployment_id}-specialist-errors{name_suffix}",
+                    alarm_description=(
+                        "Suggested investigation: inspect specialist Lambda logs and the "
+                        "correlated BADGERS job/workflow before defining escalation."
+                    ),
+                    metric=group_errors,
+                    threshold=1,
+                    evaluation_periods=1,
+                    comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+                    treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+                )
+            )
+            alarms.append(
+                cloudwatch.Alarm(
+                    self,
+                    f"SpecialistThrottlesAlarm{suffix}",
+                    alarm_name=f"badgers-{deployment_id}-specialist-throttles{name_suffix}",
+                    alarm_description=(
+                        "Suggested investigation: inspect Lambda concurrency, service quotas, "
+                        "and traffic before defining escalation."
+                    ),
+                    metric=group_throttles,
+                    threshold=1,
+                    evaluation_periods=1,
+                    comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+                    treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+                )
+            )
 
         dashboard_widgets: list[cloudwatch.IWidget] = [
             cloudwatch.TextWidget(
@@ -129,7 +158,7 @@ class ObservabilityStack(Stack):
             ),
             cloudwatch.GraphWidget(
                 title="Specialist Lambda health",
-                left=[errors, throttles],
+                left=[*errors, *throttles],
                 width=12,
             ),
         ]
