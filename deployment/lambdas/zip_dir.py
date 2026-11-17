@@ -28,7 +28,7 @@ def _mode(path: Path) -> int:
         return 0o755
     with path.open("rb") as handle:
         head = handle.read(4)
-    return 0o755 if head == b"ELF" or head[:2] == b"#!" else 0o644
+    return 0o755 if head == b"\x7fELF" or head[:2] == b"#!" else 0o644
 
 
 def zip_directory(source: Path, output: Path) -> int:
