@@ -41,3 +41,39 @@ def test_the_layer_builders_only_call_zip_through_the_fallback() -> None:
         # A call on its own line is a bare call; the one inside make_zip sits behind `command -v zip`.
         bare = [line for line in text.splitlines() if re.match(r"\s*zip\s+-r", line)]
         assert not bare, (name, bare)
+
+
+def test_the_poppler_layer_holds_no_symlinks_and_a_failed_build_stops_the_deploy() -> None:
+    script = (LAMBDAS / "build_poppler_qdf_layer.sh").read_text(encoding="utf-8")
+    copies = [line for line in script.splitlines() if re.search(r"\bcp -r\w* /(etc|usr/share)/", line)]
+    assert copies and all("cp -rL" in line for line in copies), copies
+    deploy = (LAMBDAS.parents[1] / "deploy.sh").read_text(encoding="utf-8")
+    call = deploy[deploy.index("./build_poppler_qdf_layer.sh)") :][:200]
+    assert "||" in call and "return 1" in call, call
+
+
+def test_zip_dir_marks_binaries_and_scripts_executable_on_windows(tmp_path: Path) -> None:
+    import importlib.util
+    import os
+    import stat
+
+    spec = importlib.util.spec_from_file_location("zip_dir", LAMBDAS / "zip_dir.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    root = tmp_path / "layer"
+    (root / "bin").mkdir(parents=True)
+    (root / "bin" / "pdftoppm").write_bytes(b"\x7fELF" + b"\0" * 8)
+    (root / "bin" / "run.sh").write_bytes(b"#!/bin/sh\n")
+    (root / "lib.txt").write_text("plain", encoding="utf-8")
+    out = tmp_path / "layer.zip"
+    module.zip_directory(root, out)
+    with zipfile.ZipFile(out) as archive:
+        modes = {info.filename: stat.S_IMODE(info.external_attr >> 16) for info in archive.infolist()}
+    assert modes["lib.txt"] & 0o444
+    with zipfile.ZipFile(out) as archive:
+        assert {info.create_system for info in archive.infolist()} == {3}
+    if os.name == "nt":
+        assert modes["bin/pdftoppm"] == 0o755 and modes["bin/run.sh"] == 0o755
+        assert modes["lib.txt"] == 0o644
+    else:
+        assert modes["bin/pdftoppm"] == stat.S_IMODE((root / "bin" / "pdftoppm").stat().st_mode)

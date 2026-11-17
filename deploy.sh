@@ -573,7 +573,8 @@ step_layers() {
 
   if [ -f "${DEPLOYMENT_DIR}/lambdas/build_poppler_qdf_layer.sh" ]; then
     log_info "Building Poppler/qpdf layer..."
-    (cd "${DEPLOYMENT_DIR}/lambdas" && ./build_poppler_qdf_layer.sh)
+    (cd "${DEPLOYMENT_DIR}/lambdas" && ./build_poppler_qdf_layer.sh) \
+      || { log_error "Poppler/qpdf layer build failed."; return 1; }
   fi
 
   mark_complete "layers_built"

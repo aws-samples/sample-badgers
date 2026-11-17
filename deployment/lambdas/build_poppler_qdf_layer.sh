@@ -43,9 +43,12 @@ RUN for bin in /opt/layer/bin/*; do \
 RUN cd /opt/layer/lib && rm -f libc.so* libm.so* libpthread.so* libdl.so* librt.so* 2>/dev/null || true
 
 # Copy fonts and fontconfig
-RUN cp -r /etc/fonts /opt/layer/etc/ && \
-    cp -r /usr/share/fonts /opt/layer/share/ && \
-    cp -r /usr/share/fontconfig /opt/layer/share/ 2>/dev/null || true
+# -L copies what a symlink points to instead of the link: the layer then holds no symlinks, which
+# `docker cp` cannot create on a Windows host without the privilege to ("A required privilege is
+# not held by the client"), and fontconfig's absolute conf.d links would not resolve under /opt.
+RUN cp -rL /etc/fonts /opt/layer/etc/ && \
+    cp -rL /usr/share/fonts /opt/layer/share/ && \
+    cp -rL /usr/share/fontconfig /opt/layer/share/ 2>/dev/null || true
 
 # Fix font paths in fonts.conf to point to /opt/share/fonts
 RUN sed -i 's|/usr/share/fonts|/opt/share/fonts|g' /opt/layer/etc/fonts/fonts.conf
