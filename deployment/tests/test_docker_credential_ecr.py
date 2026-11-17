@@ -9,12 +9,20 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import docker_credential_ecr as helper  # noqa: E402
 
 REGISTRY = "123456789012.dkr.ecr.us-west-2.amazonaws.com"
+AWS = "/usr/local/bin/aws"
+
+
+@pytest.fixture(autouse=True)
+def _aws_on_path(monkeypatch):
+    monkeypatch.setattr(helper.shutil, "which", lambda name: AWS if name == "aws" else None)
 
 
 def _run(command: str, stdin: str = "", *, password: str = "pw", returncode: int = 0):
@@ -33,7 +41,7 @@ def test_get_returns_a_fresh_password_for_an_ecr_registry() -> None:
     code, out, _err, calls = _run("get", REGISTRY + "\n", password="s3cret")
     assert code == 0
     assert json.loads(out) == {"ServerURL": REGISTRY, "Username": "AWS", "Secret": "s3cret"}
-    assert calls == [["aws", "ecr", "get-login-password", "--region", "us-west-2"]]
+    assert calls == [[AWS, "ecr", "get-login-password", "--region", "us-west-2"]]
 
 
 def test_the_region_comes_from_the_registry_host() -> None:
@@ -69,3 +77,20 @@ def test_it_runs_as_a_program_the_way_docker_runs_it() -> None:
         timeout=30,
     )
     assert result.returncode == 1 and result.stdout.strip() == helper.NOT_FOUND
+
+
+def test_a_missing_aws_cli_is_an_error_not_a_crash(monkeypatch) -> None:
+    monkeypatch.setattr(helper.shutil, "which", lambda name: None)
+    code, out, err, calls = _run("get", REGISTRY)
+    assert code == 1 and out == "" and "AWS CLI" in err and calls == []
+
+
+def test_it_never_uses_a_shell_and_bounds_what_it_reads() -> None:
+    seen: dict = {}
+
+    def fake(arguments, **kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(stdout="pw\n", stderr="", returncode=0)
+
+    helper.main(["h", "get"], io.StringIO(REGISTRY + "/" + "x" * 100000), io.StringIO(), io.StringIO(), fake)
+    assert seen["shell"] is False and seen["check"] is False and seen["timeout"] == 60

@@ -77,20 +77,3 @@ def test_zip_dir_marks_binaries_and_scripts_executable_on_windows(tmp_path: Path
         assert modes["lib.txt"] == 0o644
     else:
         assert modes["bin/pdftoppm"] == stat.S_IMODE((root / "bin" / "pdftoppm").stat().st_mode)
-
-
-def test_windows_docker_logins_use_a_helper_that_stores_nothing() -> None:
-    deployment = LAMBDAS.parent
-    common = (deployment / "scripts" / "common.sh").read_text(encoding="utf-8")
-    body = common[common.index("use_private_docker_config() {") :]
-    body = body[: body.index("\n}\n")]
-    # Windows only: other platforms keep their own Docker config untouched.
-    assert "MINGW*|MSYS*|CYGWIN*" in body and "*) return 0" in body
-    # Our helper replaces the Windows store, and no login is written into the private config.
-    assert 'config["credsStore"] = "badgers-ecr"' in body
-    assert 'for key in ("credHelpers", "auths")' in body
-    assert "docker_credential_ecr.py" in body and "docker-credential-badgers-ecr.cmd" in body
-    # The user's own config is only read; the copy lives in the git-ignored state directory.
-    assert ".deploy-state/docker-config" in body and "contexts" in body
-    deploy = (deployment.parent / "deploy.sh").read_text(encoding="utf-8")
-    assert deploy.index("ensure_cdk_deps ||") < deploy.index("\nuse_private_docker_config\n")

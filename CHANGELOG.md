@@ -12,16 +12,20 @@
   ignores the mapping's two timestamps. Any real configuration change still invalidates it. The
   15-minute expiry is unchanged.
 
-- **Image pushes work on Windows: `docker login` to ECR no longer fails with "The stub received bad
-  data".** Docker Desktop on Windows keeps registry logins in Windows Credential Manager, which
-  rejects a secret over 2560 bytes, and an ECR login password is about 3200 characters. Step 4
-  (container Lambdas) stopped on it, and the runtime and UI image steps would have too. On
-  Windows, `deploy.sh` now points Docker at a private copy of your config in
-  `.deploy-state/docker-config` (same Docker contexts) whose credential helper,
+- **ECR logins are never stored on disk, on any platform.** `docker login` to ECR keeps the login
+  wherever the machine keeps Docker logins. On Windows that is Credential Manager, which rejects a
+  secret over 2560 bytes (an ECR password is about 3200 characters), so step 4 stopped with "error
+  saving credentials ... The stub received bad data" and the image pushes could not work. On a Linux
+  Engine with no credential helper it is `~/.docker/config.json`, in plain text. `deploy.sh` now
+  points Docker at a private config in `.deploy-state/docker-config` (built by
+  `deployment/scripts/docker_private_config.py`) whose credential helper,
   `deployment/scripts/docker_credential_ecr.py`, asks AWS for a fresh ECR password whenever Docker
-  needs one and stores nothing, so no token is ever written to disk. It answers only for ECR
-  registries; any other registry is anonymous. Your own `~/.docker` is never changed. Other
-  platforms are unaffected.
+  needs one and stores nothing. It answers only for ECR registries; any other registry is
+  anonymous. Your own Docker directory is only read (contexts and CLI plugins are linked, or on
+  Windows without symlink rights only the context metadata is copied), and the private directory is
+  rebuilt each run with owner-only permissions. Needs Python and the AWS CLI on `PATH`, which the
+  deployment already requires. On Linux and macOS a previous deploy's token may remain in your
+  `~/.docker/config.json` until it expires or you run `docker logout`.
 
 - **The observability stack no longer fails to synthesize for a Full deployment.** The specialist
   error and throttle alarms each summed every specialist function in one CloudWatch math
