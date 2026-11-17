@@ -4,6 +4,13 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **The Claude Fable 5, 5.1 and 5.2 models are removed.** They were not offered in us-west-2 and no
+  specialist used them. Their registry entries and model-guide notes are gone, so the deployment
+  no longer creates inference profiles or IAM grants for them, and they are not offered anywhere.
+  Earlier entries below that mention them describe what was true then. A deployment that wants one
+  can add it back to `model_registry.json`. Redeploy the inference profile stack to drop the
+  three profiles.
+
 - **The agent runtime's model can be chosen in the wizard.** The chat agent runs on one model with
   no fallback (Claude Opus 4.7 as shipped). The "Models for this configuration" page now has an
   `agent_runtime` row with a picker, and `./deploy.sh models map set agent_runtime <model-id>`

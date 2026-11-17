@@ -310,11 +310,6 @@ def agent_model(path: Path = AGENT_MODEL_CONFIG) -> str:
 AGENT_TARGET = "agent_runtime"
 
 
-def is_fable(model_id: str) -> bool:
-    """Fable-class models are not offered as choices (they stay in the registry)."""
-    return "claude-fable" in model_id
-
-
 def agent_candidates(registry: dict[str, dict[str, Any]]) -> list[str]:
     """Models the agent runtime can run on.
 
@@ -325,8 +320,7 @@ def agent_candidates(registry: dict[str, dict[str, Any]]) -> list[str]:
     return [
         model_id
         for model_id in md.active_models(registry)
-        if not is_fable(model_id)
-        and registry[model_id].get("provider") == "anthropic"
+        if registry[model_id].get("provider") == "anthropic"
         and registry[model_id].get("transport", "converse") == "converse"
         and registry[model_id].get("thinking") == "adaptive"
     ]
@@ -476,8 +470,6 @@ def build_view(
     found = (availability or {}).get("models", {})
     choices = []
     for model_id in md.active_models(registry):
-        if is_fable(model_id):
-            continue
         seen = found.get(model_id, {})
         access = seen.get("access") or {"state": md.UNVERIFIED, "reason": "Not checked yet.", "hint": ""}
         choices.append(

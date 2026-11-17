@@ -185,7 +185,7 @@ def get_transport(model_id: str) -> str:
     return "converse"
 
 
-_DEFAULT_ON_THINKING = re.compile(r"claude-(?:opus|sonnet|haiku|fable|mythos)-(?:[5-9]|[1-9]\d)(?!\d)")
+_DEFAULT_ON_THINKING = re.compile(r"claude-(?:opus|sonnet|haiku|mythos)-(?:[5-9]|[1-9]\d)(?!\d)")
 
 
 def thinking_default_on(model_id: str) -> bool:
