@@ -612,3 +612,8 @@ def test_staging_writes_the_chosen_agent_model_and_keeps_its_other_settings() ->
     assert json.loads(
         (S3_FILES / "agent_config" / "agent_model_config.json").read_text(encoding="utf-8")
     )["model_id"] == shipped["model_id"]
+
+
+def test_the_virtualenv_is_found_on_windows_as_well_as_posix() -> None:
+    common = (DEPLOYMENT_DIR / "scripts" / "common.sh").read_text(encoding="utf-8")
+    assert '.venv/Scripts:${REPO_ROOT}/.venv/bin' in common
