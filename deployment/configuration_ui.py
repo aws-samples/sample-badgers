@@ -70,10 +70,40 @@ class UIError(ValueError):
     """A safe, user-facing local configuration error."""
 
 
-def _configuration_fingerprint(path: Path) -> str:
-    """Bind a preflight result to the exact saved local desired state."""
+#: Timestamps the model mapping records each time it is resolved. A resolve with no real change
+#: still rewrites them, so they must not decide whether the configuration changed.
+_MAPPING_CLOCK_KEYS = ("generated_at", "availability_generated_at")
 
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def _configuration_fingerprint(path: Path) -> str:
+    """Bind a preflight result to the saved local desired state.
+
+    Only what the deployer configured counts (the ``desired_*`` records, the product and the
+    deployment ID). ``deploy.sh`` keeps its own progress in the same file (``layers_built``,
+    ``infra_complete``, the image flags) and a resumed run re-runs preflight, which re-saves the
+    model mapping with new timestamps. Hashing the whole file made a preflight look stale as soon
+    as a deployment started or failed, and the page fell back to "Preflight required".
+    """
+
+    raw = path.read_bytes()
+    try:
+        state = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return hashlib.sha256(raw).hexdigest()
+    if not isinstance(state, dict):
+        return hashlib.sha256(raw).hexdigest()
+    chosen = {
+        key: value
+        for key, value in state.items()
+        if key.startswith("desired_") or key in ("deployment_id", "product_profile")
+    }
+    mapping = chosen.get("desired_model_mapping")
+    if isinstance(mapping, dict):
+        chosen["desired_model_mapping"] = {
+            key: value for key, value in mapping.items() if key not in _MAPPING_CLOCK_KEYS
+        }
+    canonical = json.dumps(chosen, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _execution_identity(repo_root: Path, payload: dict[str, Any]) -> tuple[str, str, Path, str]:

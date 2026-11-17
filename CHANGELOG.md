@@ -4,6 +4,14 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **The wizard keeps "Preflight passed" after a deployment starts or fails.** It tied a passed
+  preflight to a hash of the whole state file. `deploy.sh` writes its progress flags into that file
+  and a resumed run re-runs preflight, which re-saves the model mapping's timestamps, so the page
+  fell back to "Preflight required" as soon as a deployment began or failed. The hash now covers
+  only the saved configuration (the `desired_*` records, the product and the deployment ID) and
+  ignores the mapping's two timestamps. Any real configuration change still invalidates it. The
+  15-minute expiry is unchanged.
+
 - **The layer builds no longer need the `zip` program.** Git Bash on Windows does not ship it, so
   step 1 of `deploy.sh` stopped with `zip: command not found` after a successful Docker build. The
   foundation, enhancement and poppler/qpdf layer scripts use `zip` when it is installed and
