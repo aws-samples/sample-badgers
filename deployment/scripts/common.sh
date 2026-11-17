@@ -1941,6 +1941,49 @@ preflight_ecs_slr() {
   return 1
 }
 
+# ── Docker credential store (Windows) ────────────────────────────────────────
+# Docker Desktop on Windows keeps registry logins in Windows Credential Manager, which refuses
+# a secret over 2560 bytes. An ECR login password is about 3200 characters, so `docker login`
+# fails with "error storing credentials ... The stub received bad data" and no image can be
+# pushed. For the deployment's own docker commands, use a private config directory that is a copy
+# of the user's without the credential store (the same contexts, so the same Docker Desktop
+# engine). `docker login` then keeps the 12 hour token in that directory instead. The user's
+# ~/.docker is never changed, and the private copy is rebuilt on every run, which drops the
+# previous token. (Removing credsStore alone is not enough: with no auth entry the CLI would pick
+# wincred as its default, so the copy carries an empty placeholder auth entry.)
+use_private_docker_config() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *) return 0 ;;
+  esac
+  local source="${DOCKER_CONFIG:-${HOME}/.docker}"
+  local target="${REPO_ROOT}/.deploy-state/docker-config"
+  [ "${source}" = "${target}" ] && return 0
+  [ -f "${source}/config.json" ] || return 0
+  grep -q -e '"credsStore"' -e '"credHelpers"' "${source}/config.json" || return 0
+
+  python3 - "${source}" "${target}" <<'PY' || { log_warn "Could not prepare a private Docker config; docker login may fail on this machine."; return 0; }
+import json, shutil, sys
+from pathlib import Path
+
+source, target = Path(sys.argv[1]), Path(sys.argv[2])
+config = json.loads((source / "config.json").read_text(encoding="utf-8"))
+for key in ("credsStore", "credHelpers", "auths"):
+    config.pop(key, None)
+# With no credential store and no auth entry the Docker CLI on Windows falls back to wincred (the
+# same size limit). An auth entry, even an empty one, makes it keep logins in this file instead.
+config["auths"] = {"https://index.docker.io/v1/": {}}
+shutil.rmtree(target, ignore_errors=True)
+target.mkdir(parents=True)
+(target / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+contexts = source / "contexts"
+if contexts.is_dir():
+    shutil.copytree(contexts, target / "contexts")
+PY
+  export DOCKER_CONFIG="${target}"
+  log_info "Using a private Docker config (Windows Credential Manager cannot hold an ECR login)."
+}
+
 ecr_login() {
   ensure_account
   log_info "Logging into ECR..."

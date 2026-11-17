@@ -521,6 +521,7 @@ export RUNTIME_IMAGE_TAG
 log_info "Runtime image tag: ${RUNTIME_IMAGE_TAG}"
 
 ensure_cdk_deps || { log_error "ensure_cdk_deps failed — check node/cdk/uv installation"; exit 1; }
+use_private_docker_config
 
 ECR_BASE="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
 # One repository per deployment, named badgers-{DEPLOYMENT_ID}-{suffix} by the ECR
