@@ -101,12 +101,18 @@ Import foundation in your specialist:
 Version: $(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 EOF
 
+# zip is missing from Git Bash on Windows; fall back to Python's zipfile (same result).
+make_zip() {  # make_zip DIRECTORY OUTPUT.zip
+    if command -v zip >/dev/null 2>&1; then
+        (cd "$1" && zip -r "$2" . -q)
+    else
+        "$(command -v python3 || command -v python)" "$(dirname "${BASH_SOURCE[0]}")/zip_dir.py" "$1" "$2"
+    fi
+}
+
 # Create zip file
 echo "🗜️  Creating layer package..."
-(
-    cd "${LAYER_DIR}"
-    zip -r "${SCRIPT_DIR}/layer.zip" . -q
-)
+make_zip "${LAYER_DIR}" "${SCRIPT_DIR}/layer.zip"
 
 # Get size info
 LAYER_SIZE=$(du -h layer.zip | cut -f1)

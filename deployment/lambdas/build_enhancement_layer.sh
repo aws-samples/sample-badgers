@@ -69,11 +69,18 @@ image processing dependencies for any Lambda that needs them.
 Version: $(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 EOF
 
+# zip is missing from Git Bash on Windows; fall back to Python's zipfile (same result).
+make_zip() {  # make_zip DIRECTORY OUTPUT.zip
+    if command -v zip >/dev/null 2>&1; then
+        (cd "$1" && zip -r "$2" . -q)
+    else
+        "$(command -v python3 || command -v python)" "$(dirname "${BASH_SOURCE[0]}")/zip_dir.py" "$1" "$2"
+    fi
+}
+
 # Create zip file
 echo "🗜️  Creating layer package..."
-cd enhancement_build/layer
-zip -r "../../$OUTPUT_FILE" . -q
-cd ../..
+make_zip enhancement_build/layer "$PWD/$OUTPUT_FILE"
 
 # Cleanup build directory
 rm -rf enhancement_build/

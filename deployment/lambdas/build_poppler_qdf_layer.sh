@@ -63,11 +63,18 @@ CONTAINER_ID=$(docker create poppler-qpdf-layer-builder)
 docker cp "$CONTAINER_ID:/opt/layer" poppler_build/layer
 docker rm "$CONTAINER_ID"
 
+# zip is missing from Git Bash on Windows; fall back to Python's zipfile (same result).
+make_zip() {  # make_zip DIRECTORY OUTPUT.zip
+    if command -v zip >/dev/null 2>&1; then
+        (cd "$1" && zip -r "$2" . -q)
+    else
+        "$(command -v python3 || command -v python)" "$(dirname "${BASH_SOURCE[0]}")/zip_dir.py" "$1" "$2"
+    fi
+}
+
 # Create the layer zip
 echo "🗜️  Creating layer zip..."
-cd poppler_build/layer
-zip -r "../../$OUTPUT_FILE" . -q
-cd ../..
+make_zip poppler_build/layer "$PWD/$OUTPUT_FILE"
 
 # Cleanup
 rm -rf poppler_build/

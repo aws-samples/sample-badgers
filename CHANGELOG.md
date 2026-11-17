@@ -4,6 +4,11 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **The layer builds no longer need the `zip` program.** Git Bash on Windows does not ship it, so
+  step 1 of `deploy.sh` stopped with `zip: command not found` after a successful Docker build. The
+  foundation, enhancement and poppler/qpdf layer scripts use `zip` when it is installed and
+  otherwise `deployment/lambdas/zip_dir.py` (Python's `zipfile`), which makes the same archive.
+
 - **The Claude Fable 5, 5.1 and 5.2 models are removed.** They were not offered in us-west-2 and no
   specialist used them. Their registry entries and model-guide notes are gone, so the deployment
   no longer creates inference profiles or IAM grants for them, and they are not offered anywhere.
