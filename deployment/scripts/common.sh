@@ -1946,11 +1946,10 @@ preflight_ecs_slr() {
 # a secret over 2560 bytes. An ECR login password is about 3200 characters, so `docker login`
 # fails with "error storing credentials ... The stub received bad data" and no image can be
 # pushed. For the deployment's own docker commands, use a private config directory that is a copy
-# of the user's without the credential store (the same contexts, so the same Docker Desktop
-# engine). `docker login` then keeps the 12 hour token in that directory instead. The user's
-# ~/.docker is never changed, and the private copy is rebuilt on every run, which drops the
-# previous token. (Removing credsStore alone is not enough: with no auth entry the CLI would pick
-# wincred as its default, so the copy carries an empty placeholder auth entry.)
+# of the user's, with the same contexts, and a credential helper of ours
+# (deployment/scripts/docker_credential_ecr.py) in place of the Windows store. The helper fetches a
+# fresh ECR password from AWS each time Docker asks for one and stores nothing, so no token is ever
+# written to disk. The user's ~/.docker is never changed; the private copy holds no secret.
 use_private_docker_config() {
   case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) ;;
@@ -1962,26 +1961,38 @@ use_private_docker_config() {
   [ -f "${source}/config.json" ] || return 0
   grep -q -e '"credsStore"' -e '"credHelpers"' "${source}/config.json" || return 0
 
-  python3 - "${source}" "${target}" <<'PY' || { log_warn "Could not prepare a private Docker config; docker login may fail on this machine."; return 0; }
+  local python_exe helper
+  python_exe="$(command -v python3 || command -v python)" || return 0
+  python_exe="$(cygpath -w "${python_exe}")"
+  helper="$(cygpath -w "${DEPLOYMENT_DIR}/scripts/docker_credential_ecr.py")"
+
+  python3 - "${source}" "${target}" "${python_exe}" "${helper}" <<'PY' || { log_warn "Could not prepare a private Docker config; docker login may fail on this machine."; return 0; }
 import json, shutil, sys
 from pathlib import Path
 
 source, target = Path(sys.argv[1]), Path(sys.argv[2])
+python_exe, helper = sys.argv[3], sys.argv[4]
 config = json.loads((source / "config.json").read_text(encoding="utf-8"))
-for key in ("credsStore", "credHelpers", "auths"):
+for key in ("credHelpers", "auths"):
     config.pop(key, None)
-# With no credential store and no auth entry the Docker CLI on Windows falls back to wincred (the
-# same size limit). An auth entry, even an empty one, makes it keep logins in this file instead.
-config["auths"] = {"https://index.docker.io/v1/": {}}
+# A helper answering for every registry: it returns a login for ECR hosts and "not found" for the
+# rest, which Docker treats as anonymous. Naming a store also stops the CLI on Windows from
+# falling back to wincred, which has the size limit.
+config["credsStore"] = "badgers-ecr"
 shutil.rmtree(target, ignore_errors=True)
-target.mkdir(parents=True)
+(target / "bin").mkdir(parents=True)
 (target / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
 contexts = source / "contexts"
 if contexts.is_dir():
     shutil.copytree(contexts, target / "contexts")
+# Docker runs `docker-credential-<name>` from PATH; on Windows a .cmd file is found like an .exe.
+(target / "bin" / "docker-credential-badgers-ecr.cmd").write_text(
+    '@echo off\r\n"%s" "%s" %%*\r\n' % (python_exe, helper), encoding="utf-8", newline=""
+)
 PY
   export DOCKER_CONFIG="${target}"
-  log_info "Using a private Docker config (Windows Credential Manager cannot hold an ECR login)."
+  export PATH="${target}/bin:${PATH}"
+  log_info "Using a private Docker config with an ECR credential helper (no login is stored on disk)."
 }
 
 ecr_login() {
