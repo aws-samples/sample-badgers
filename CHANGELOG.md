@@ -12,6 +12,11 @@
   ignores the mapping's two timestamps. Any real configuration change still invalidates it. The
   15-minute expiry is unchanged.
 
+- **The preflight and deployment output can open in a large window.** The output stayed in a narrow
+  box inside "Technical details". An Expand button beside Copy now lifts that same box into a
+  window covering most of the screen over a dimmed page, and Close or Escape puts it back. It is
+  one element, so live updates and the follow-the-bottom scrolling keep working in both places.
+
 - **Native XLSX is selected by default in the Full product, and the wizard no longer says it is
   Headless only.** `xlsx_processor` was marked `default_enabled: false`, so every Full
   configuration needed it ticked by hand. The marker is removed, so a Full deployment now includes
