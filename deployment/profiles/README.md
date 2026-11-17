@@ -42,8 +42,10 @@ the source-release and publication policy.
 `deployment_config.json`, preserving today’s deployment behavior. Supported
 specialists marked `default_enabled: false` remain available through an
 eligible explicit pack or direct selection without forcing their container
-image into every Full deployment. The paired `workbook-analysis` pack is
-available in every product, like the DOCX and PPTX processors.
+image into every Full deployment. No specialist is marked that way today:
+`xlsx_processor` was, and is now selected by default like the DOCX and PPTX
+processors, so a Full deployment builds its container image. The paired
+`workbook-analysis` pack is available in every product.
 
 `headless.json` selects curated specialist packs and is wired into the
 deployment engine. Headless synthesizes and deploys its selected specialists,

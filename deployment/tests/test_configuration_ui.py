@@ -93,7 +93,8 @@ def test_configurations_lists_valid_local_deployment_records(tmp_path: Path) -> 
 
 def test_local_planner_offers_xlsx_as_one_processor_workflow() -> None:
     assert "native-xlsx-analysis" in _HTML
-    assert "XLSX',['xlsx_processor'],'headless" in _HTML
+    # Available in every product, like DOCX and PPTX; not restricted to Headless.
+    assert "XLSX',['xlsx_processor'],null" in _HTML
     assert "Workbook Analysis pack first" in _HTML
 
 

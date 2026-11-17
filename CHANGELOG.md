@@ -12,6 +12,14 @@
   ignores the mapping's two timestamps. Any real configuration change still invalidates it. The
   15-minute expiry is unchanged.
 
+- **Native XLSX is selected by default in the Full product, and the wizard no longer says it is
+  Headless only.** `xlsx_processor` was marked `default_enabled: false`, so every Full
+  configuration needed it ticked by hand. The marker is removed, so a Full deployment now includes
+  the XLSX processor (and builds its container image) like the DOCX and PPTX processors. The
+  routing step still labelled the native XLSX workflow "available in Headless only" although the
+  Full restriction had been removed in the routing code, and a test asserted the label; both are
+  fixed. Existing configurations keep the specialists they saved.
+
 - **The poppler/qpdf layer builds on Windows, and a failed build now stops the deployment.** The
   build copied the layer out of the container with `docker cp`, which cannot create the symlinks in
   fontconfig's `conf.d` on a Windows host ("A required privilege is not held by the client").
