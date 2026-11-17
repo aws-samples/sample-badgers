@@ -53,31 +53,6 @@
         "Effort defaults to medium; thinking can be disabled only at high effort or below."
       ]
     },
-    "us.anthropic.claude-fable-5": {
-      "summary": "Anthropic Claude Fable 5: Fable-tier Claude 5 model with adaptive thinking and prompt caching.",
-      "tradeoffs": [
-        "Adaptive thinking is on by default: a request with no thinking field still thinks, and the thinking tokens are billed as output. The runtime pins temperature to 1.",
-        "Thinking cannot be turned off: a disabled request returns a 400 error.",
-        "Fixed-budget extended thinking (budget_tokens) is rejected with a 400 error; use adaptive thinking.",
-        "Text the model writes between tool calls is returned as a thinking block, not plain text, so tool-use responses can contain extra thinking blocks."
-      ]
-    },
-    "us.anthropic.claude-fable-5-1": {
-      "summary": "Anthropic Claude Fable 5.1: Fable-tier Claude 5.1 model with adaptive thinking and prompt caching.",
-      "tradeoffs": [
-        "Adaptive thinking is on by default: a request with no thinking field still thinks, and the thinking tokens are billed as output. The runtime pins temperature to 1.",
-        "Thinking cannot be turned off: a disabled request returns a 400 error.",
-        "Fixed-budget extended thinking (budget_tokens) is rejected with a 400 error; use adaptive thinking."
-      ]
-    },
-    "us.anthropic.claude-fable-5-2": {
-      "summary": "Anthropic Claude Fable 5.2: the latest Fable-tier Claude model, with adaptive thinking and prompt caching.",
-      "tradeoffs": [
-        "Adaptive thinking is on by default: a request with no thinking field still thinks, and the thinking tokens are billed as output. The runtime pins temperature to 1.",
-        "Thinking cannot be turned off: a disabled request returns a 400 error.",
-        "Fixed-budget extended thinking (budget_tokens) is rejected with a 400 error; use adaptive thinking."
-      ]
-    },
     "us.amazon.nova-2-lite-v1:0": {
       "summary": "Amazon Nova 2 Lite: low-priced model with extended thinking and prompt caching.",
       "tradeoffs": [

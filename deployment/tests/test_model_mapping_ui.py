@@ -366,11 +366,3 @@ def test_the_agent_model_must_suit_the_agent_and_be_usable_in_this_account(tmp_p
 def test_the_page_has_an_agent_model_picker_wired_to_the_agent_action() -> None:
     assert "data-map-agent" in _HTML and "mappingAction('agent'" in _HTML
 
-
-def test_fable_models_are_not_offered_as_choices(tmp_path: Path) -> None:
-    _setup(tmp_path, _availability())
-    view = model_mapping_overview(tmp_path, "beta", "headless")
-    assert not [c for c in view["choices"] if "fable" in c["model_id"]]
-    assert not [c for c in view["agent"]["choices"] if "fable" in c["model_id"]]
-    with pytest.raises(UIError, match="cannot run the agent"):
-        _act(tmp_path, "agent", model_id="us.anthropic.claude-fable-5-2")

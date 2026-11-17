@@ -99,39 +99,6 @@
       "prompt_caching": true,
       "status": "active"
     },
-    "us.anthropic.claude-fable-5": {
-      "display_name": "Claude Fable 5",
-      "provider": "anthropic",
-      "transport": "converse",
-      "price_in": 11.0,
-      "price_out": 55.0,
-      "thinking": "adaptive",
-      "thinking_default_on": true,
-      "prompt_caching": true,
-      "status": "active"
-    },
-    "us.anthropic.claude-fable-5-1": {
-      "display_name": "Claude Fable 5.1",
-      "provider": "anthropic",
-      "transport": "converse",
-      "price_in": 11.0,
-      "price_out": 55.0,
-      "thinking": "adaptive",
-      "thinking_default_on": true,
-      "prompt_caching": true,
-      "status": "active"
-    },
-    "us.anthropic.claude-fable-5-2": {
-      "display_name": "Claude Fable 5.2",
-      "provider": "anthropic",
-      "transport": "converse",
-      "price_in": 8.8,
-      "price_out": 44.0,
-      "thinking": "adaptive",
-      "thinking_default_on": true,
-      "prompt_caching": true,
-      "status": "active"
-    },
     "us.amazon.nova-2-lite-v1:0": {
       "display_name": "Amazon Nova 2 Lite",
       "provider": "amazon",

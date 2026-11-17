@@ -44,8 +44,6 @@ def test_runtime_thinking_default_matches_the_registry_for_every_model() -> None
         "us.anthropic.claude-sonnet-5",
         "us.anthropic.claude-sonnet-5-5",
         "us.anthropic.claude-haiku-5-5",
-        "us.anthropic.claude-fable-5",
-        "us.anthropic.claude-fable-5-2",
     ],
 )
 def test_claude_5_models_are_default_on(model_id: str) -> None:
