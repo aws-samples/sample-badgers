@@ -705,3 +705,11 @@ def test_the_preflight_fingerprint_ignores_deploy_progress_and_mapping_timestamp
     changed = json.loads(json.dumps(resumed))
     changed["desired_tag_configuration"]["tags"]["a"] = "c"
     assert fingerprint(changed) != before
+
+
+def test_the_executor_output_can_pop_out_into_a_large_window() -> None:
+    assert 'id="output-box"' in _HTML and 'id="expand-output"' in _HTML
+    # One element moves between the page and the window, so live updates and scrolling keep working.
+    assert _HTML.count('id="execution-output"') == 1
+    assert "function setOutputPopout(open)" in _HTML and ".output-box.popout{position:fixed" in _HTML
+    assert "event.key==='Escape'" in _HTML
