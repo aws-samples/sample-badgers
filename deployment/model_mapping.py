@@ -27,7 +27,8 @@ mapping that was verified. The source manifests are never edited.
 Commands (each takes ``--state``, the deployment state file)::
 
     model_mapping.py resolve --state S --profile full [--region R] [--discover]
-    model_mapping.py set     --state S --specialist NAME --models ID[,ID...] | --clear
+    model_mapping.py set     --state S NAME ID[,ID...] | --clear
+    model_mapping.py set     --state S agent_runtime ID | --clear      (the agent's own model)
     model_mapping.py confirm --state S [--unverified ID ...] [--unknown-vision ID ...]
     model_mapping.py show    --state S
 """
@@ -305,18 +306,56 @@ def agent_model(path: Path = AGENT_MODEL_CONFIG) -> str:
     return model_id.strip()
 
 
+#: The name the agent runtime goes by in ``set`` and in the wizard. It is not a specialist.
+AGENT_TARGET = "agent_runtime"
+
+
+def agent_candidates(registry: dict[str, dict[str, Any]]) -> list[str]:
+    """Models the agent runtime can run on.
+
+    The agent drives Strands over Converse with adaptive thinking and an ``output_config`` effort
+    (see ``_build_additional_request_fields`` in the runtime), which only Claude models with
+    adaptive thinking accept, so nothing else is offered.
+    """
+    return [
+        model_id
+        for model_id in md.active_models(registry)
+        if registry[model_id].get("provider") == "anthropic"
+        and registry[model_id].get("transport", "converse") == "converse"
+        and registry[model_id].get("thinking") == "adaptive"
+    ]
+
+
+def validate_agent_model(model_id: str, registry: dict[str, dict[str, Any]]) -> None:
+    if model_id not in agent_candidates(registry):
+        raise MappingError(
+            f"{model_id or 'That model'} cannot run the agent. It needs an active Claude model "
+            "with adaptive thinking: " + ", ".join(agent_candidates(registry))
+        )
+
+
+def agent_record(
+    mapping: dict[str, Any] | None, agent_config: Path | None = None
+) -> dict[str, str]:
+    """The agent's model and where it came from: the mapping's choice, else the shipped config."""
+    chosen = (mapping or {}).get("agent_override") if isinstance(mapping, dict) else None
+    if isinstance(chosen, str) and chosen:
+        return {"model_id": chosen, "source": "override"}
+    return {"model_id": agent_model(agent_config or AGENT_MODEL_CONFIG), "source": "manifest"}
+
+
 def required_models(
     mapping: dict[str, Any] | None, *, include_agent: bool = False, agent_config: Path = AGENT_MODEL_CONFIG
 ) -> list[str]:
     """The models the deployment will call: the mapped specialists' models, and the agent's.
 
-    The agent runtime's model is not part of the mapping (it is a single configured model with
-    no fallback), but a deployment that includes the runtime cannot work if that model is
+    The agent runtime's model is one model with no fallback (the shipped config's, or the one chosen
+    in the mapping), and a deployment that includes the runtime cannot work if that model is
     blocked, so the account checks cover it. Sorted, so the checks run in a stable order.
     """
     models = used_models(mapping)
     if include_agent:
-        models.add(agent_model(agent_config))
+        models.add(agent_record(mapping, agent_config)["model_id"])
     return sorted(models)
 
 
@@ -363,6 +402,9 @@ def specialists_from_state(state: dict[str, Any]) -> list[str] | None:
     return None
 
 
+_KEEP = object()
+
+
 def update_mapping(
     state_path: Path,
     profile: str,
@@ -372,6 +414,7 @@ def update_mapping(
     *,
     overrides: dict[str, list[str]] | None = None,
     confirmed: dict[str, list[str]] | None = None,
+    agent_override: str | None | object = _KEEP,
 ) -> dict[str, Any]:
     """Resolve ``specialists`` against ``availability`` and save the result in the state.
 
@@ -391,6 +434,11 @@ def update_mapping(
         confirmed_unverified=set(confirmed.get("unverified", [])),
         confirmed_unknown_vision=set(confirmed.get("unknown_vision", [])),
     )
+    chosen = previous.get("agent_override") if agent_override is _KEEP else agent_override
+    if chosen:
+        validate_agent_model(str(chosen), registry)
+        mapping["agent_override"] = str(chosen)
+    mapping["agent"] = agent_record(mapping)
     save_mapping(state_path, mapping)
     return mapping
 
@@ -448,6 +496,15 @@ def build_view(
         "confirmed": (mapping or {}).get("confirmed", {"unverified": [], "unknown_vision": []}),
         "needs_confirmation": {"unverified": [], "unknown_vision": []},
         "unresolved_count": len((mapping or {}).get("unresolved", {})),
+    }
+    agent = agent_record(mapping)
+    agent_state = (found.get(agent["model_id"], {}).get("access") or {}).get("state")
+    view["agent"] = {
+        "model_id": agent["model_id"],
+        "display_name": display.get(agent["model_id"], agent["model_id"]),
+        "source": agent["source"],
+        "state": agent_state,
+        "choices": [c for c in choices if c["model_id"] in agent_candidates(registry)],
     }
     if mapping is None:
         return view
@@ -531,6 +588,9 @@ def render_report(mapping: dict[str, Any], registry: dict[str, dict[str, Any]]) 
         lines.append(f"  {name}{tag}: {chain}")
         for notice in record.get("notices", []):
             lines.append(f"      ! {notice}")
+    agent = agent_record(mapping)
+    tag = " (your choice)" if agent["source"] == "override" else ""
+    lines.append(f"  {AGENT_TARGET}{tag}: {display.get(agent['model_id'], agent['model_id'])}")
     unresolved = mapping.get("unresolved", {})
     if unresolved:
         lines += ["", "No usable model, so the deployment cannot go ahead:"]
@@ -623,7 +683,9 @@ def _profile_specialists(args: argparse.Namespace) -> list[str]:
     return list(profile.specialists)
 
 
-def _resolve_into_state(args: argparse.Namespace, *, overrides=None, confirmed=None) -> dict[str, Any]:
+def _resolve_into_state(
+    args: argparse.Namespace, *, overrides=None, confirmed=None, agent_override=_KEEP
+) -> dict[str, Any]:
     registry = md.load_registry()
     mapping = update_mapping(
         Path(args.state),
@@ -633,6 +695,7 @@ def _resolve_into_state(args: argparse.Namespace, *, overrides=None, confirmed=N
         registry,
         overrides=overrides,
         confirmed=confirmed,
+        agent_override=agent_override,
     )
     sys.stdout.write(render_report(mapping, registry))
     return mapping
@@ -732,6 +795,12 @@ def main(argv: list[str] | None = None) -> int:
             registry = md.load_registry()
             previous = load_mapping(Path(args.state)) or {}
             overrides = dict(previous.get("overrides", {}))
+            if args.target == AGENT_TARGET:
+                chosen = None if args.clear else args.models.strip()
+                if chosen:
+                    validate_agent_model(chosen, registry)
+                mapping = _resolve_into_state(args, agent_override=chosen)
+                return 1 if mapping.get("unresolved") else 0
             if args.clear:
                 overrides.pop(args.target, None)
             else:
