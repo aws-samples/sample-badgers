@@ -444,6 +444,24 @@ def _apply_model_mapping(
             raise ConfigurationStagingError(f"The saved model mapping for {specialist} is invalid.")
         manifest["specialist"]["model_selections"] = selections
         path.write_text(json.dumps(manifest, indent=4, ensure_ascii=False) + chr(10), encoding="utf-8")
+    _apply_agent_model(destination, mapping.get("agent"))
+
+
+def _apply_agent_model(destination: Path, agent: object) -> None:
+    """Write the agent runtime's chosen model into the staged ``agent_model_config.json``.
+
+    Only ``model_id`` changes; temperature, token budget, thinking and effort stay as shipped.
+    A mapping that predates the agent choice carries no ``agent`` record and leaves the file as is.
+    """
+
+    if not isinstance(agent, dict) or not agent.get("model_id"):
+        return
+    path = destination / "agent_config" / "agent_model_config.json"
+    if not path.is_file():
+        return
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["model_id"] = agent["model_id"]
+    path.write_text(json.dumps(config, indent=4, ensure_ascii=False) + chr(10), encoding="utf-8")
 
 
 def stage_profile_config(

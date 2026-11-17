@@ -326,3 +326,42 @@ def test_the_page_has_the_mapping_panel_wired_to_the_routes() -> None:
     # Everything a model or specialist contributes is escaped before it reaches innerHTML.
     for dynamic in ("esc(s.name)", "esc(s.chain[0].display_name)", "esc(c.display_name)", "esc(t.reason)", "esc(n)"):
         assert dynamic in _HTML, dynamic
+
+
+# --- the agent runtime's model ---
+
+
+def test_the_overview_offers_only_agent_capable_available_models(tmp_path: Path) -> None:
+    _setup(tmp_path, _availability(blocked={OPUS}))
+    agent = model_mapping_overview(tmp_path, "beta", "headless")["agent"]
+    assert agent["source"] == "manifest" and agent["model_id"] == OPUS and agent["state"] == "denied"
+    offered = {c["model_id"] for c in agent["choices"]}
+    assert SONNET in offered and NOVA not in offered
+
+
+def test_choosing_the_agent_model_saves_it_and_invalidates_the_stages_that_use_it(tmp_path: Path) -> None:
+    state_path = _setup(tmp_path, _availability())
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["s3_files_uploaded"] = True
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    view = _act(tmp_path, "agent", model_id=SONNET)
+    assert view["agent"]["model_id"] == SONNET and view["agent"]["source"] == "override"
+    saved = json.loads(state_path.read_text(encoding="utf-8"))
+    assert saved["desired_model_mapping"]["agent_override"] == SONNET
+    assert not saved.get("s3_files_uploaded")
+    view = _act(tmp_path, "resolve")
+    assert view["agent"]["model_id"] == SONNET
+    view = _act(tmp_path, "agent", clear=True)
+    assert view["agent"]["source"] == "manifest" and view["agent"]["model_id"] == OPUS
+
+
+def test_the_agent_model_must_suit_the_agent_and_be_usable_in_this_account(tmp_path: Path) -> None:
+    _setup(tmp_path, _availability(blocked={SONNET}))
+    with pytest.raises(UIError, match="cannot run the agent"):
+        _act(tmp_path, "agent", model_id=NOVA)
+    with pytest.raises(UIError, match="cannot use that model"):
+        _act(tmp_path, "agent", model_id=SONNET)
+
+
+def test_the_page_has_an_agent_model_picker_wired_to_the_agent_action() -> None:
+    assert "data-map-agent" in _HTML and "mappingAction('agent'" in _HTML

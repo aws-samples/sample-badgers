@@ -4,6 +4,17 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **The agent runtime's model can be chosen in the wizard.** The chat agent runs on one model with
+  no fallback (Claude Opus 4.7 as shipped). The "Models for this configuration" page now has an
+  `agent_runtime` row with a picker, and `./deploy.sh models map set agent_runtime <model-id>`
+  (or `--clear`) does the same from the command line. Only active Claude models with adaptive
+  thinking are offered, because the agent sends adaptive thinking and an effort level that other
+  models reject, and the wizard accepts only a model this account can use. The choice is saved
+  in the mapping, written into the staged `agent_model_config.json` (only `model_id` changes),
+  and checked by the access and invocation preflights. The agent's IAM role already covers every
+  registry model, so no infrastructure changes. Create a new configuration release and
+  redeploy the runtime to use it.
+
 - **Claude Sonnet 4.6 is replaced by Claude Sonnet 5.5 everywhere it was chosen.** Sonnet 4.6 is not
   offered in us-west-2, so the 28 specialists that listed it had no usable model there. Their
   manifests (primary or fallback), the image enhancer, the XLSX processor, the Create Specialist
@@ -21,7 +32,7 @@
   now caught here instead of on the first chat message). New command:
   `python3 deployment/model_mapping.py used-models [--agent]`. Not included: provisioning is
   unchanged, so inference profiles, IAM grants and the wizard's model lists still cover every
-  active model, and the agent's model is checked but not yet remapped. See
+  active model. See
   `SCOPED_PROVISIONING.md` in the badgers-adjustment folder.
 
 - **The correlation specialist now carries the specialists' confidence and review flags into the

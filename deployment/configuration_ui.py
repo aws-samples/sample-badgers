@@ -681,15 +681,33 @@ def model_mapping_action(repo_root: Path, action: str, payload: dict[str, Any]) 
                     raise UIError(f"{model_id or 'That model'} is not an active registry model.")
                 if model_id not in confirmed[kind]:
                     confirmed[kind].append(model_id)
-            elif action != "resolve":
+            elif action != "resolve" and action != "agent":
                 raise UIError("Unknown model mapping action.")
-            before = previous.get("specialists")
+            agent_override: Any = model_mapping._KEEP
+            if action == "agent":
+                if payload.get("clear"):
+                    agent_override = None
+                else:
+                    chosen = str(payload.get("model_id") or "")
+                    model_mapping.validate_agent_model(chosen, registry)
+                    state_of = ((availability.get("models") or {}).get(chosen, {}).get("access") or {}).get("state")
+                    if state_of != model_discovery.AVAILABLE:
+                        raise UIError("This account cannot use that model right now; choose one marked available.")
+                    agent_override = chosen
+            before = (previous.get("specialists"), previous.get("agent"))
             mapping = model_mapping.update_mapping(
-                path, profile, specialists, availability, registry, overrides=overrides, confirmed=confirmed
+                path,
+                profile,
+                specialists,
+                availability,
+                registry,
+                overrides=overrides,
+                confirmed=confirmed,
+                agent_override=agent_override,
             )
         except (model_mapping.MappingError, model_discovery.RegistryError) as error:
             raise UIError(str(error)) from error
-        if mapping.get("specialists") != before:
+        if (mapping.get("specialists"), mapping.get("agent")) != before:
             # The release and the specialists' environment depend on the mapping.
             _invalidate_consumers(path)
     return model_mapping_overview(repo_root, deployment_id, profile, region)
@@ -1320,6 +1338,9 @@ let notices=s.notices.map(n=>`<small class="model-why">${esc(n)}</small>`).join(
 let tried=s.status==='unresolved'?`<small class="model-why">${esc(s.message)}</small>`+s.tried.map(t=>`<small>${esc(t.display_name)}: ${esc(t.reason)} ${esc(t.hint)}</small>`).join(''):'';
 let options=mappingChoices(s).map(c=>`<option value="${esc(c.model_id)}"${s.source==='override'&&c.model_id===current?' selected':''}>${esc(c.display_name)}</option>`).join('');
 return `<div class="row model-row"><div class="copy"><b>${esc(s.name)}</b>${chain}${needs}${notices}${tried}<label class="map-pick">Primary model <select data-map-set="${esc(s.name)}"><option value="">Manifest order</option>${options}</select></label></div><div class="model-pills"><span class="pill ${st[0]}">${esc(st[1])}</span></div></div>`}).join('');
+let a=m.agent,agentOptions=a.choices.filter(c=>c.state==='available').map(c=>`<option value="${esc(c.model_id)}"${a.source==='override'&&c.model_id===a.model_id?' selected':''}>${esc(c.display_name)}</option>`).join('');
+list.innerHTML+=`<div class="row model-row"><div class="copy"><b>agent_runtime</b><small>The model that runs the chat agent: ${esc(a.display_name)}. It has no fallback.</small>${a.state&&a.state!=='available'?'<small class="model-why">This account cannot use it right now, so the deployment will stop at the access check.</small>':''}<label class="map-pick">Model <select data-map-agent><option value="">Shipped default</option>${agentOptions}</select></label></div><div class="model-pills"><span class="pill ${a.state==='available'?'g':'bad'}">${a.source==='override'?'Your choice':'Default'}</span></div></div>`;
+list.querySelectorAll('[data-map-agent]').forEach(x=>x.onchange=()=>mappingAction('agent',x.value?{model_id:x.value}:{clear:true},x.value?'Agent model chosen.':'Back to the shipped agent model.'));
 list.querySelectorAll('[data-map-set]').forEach(x=>x.onchange=()=>mappingAction('set',x.value?{specialist:x.dataset.mapSet,primary:x.value}:{specialist:x.dataset.mapSet,clear:true},x.value?'Model chosen.':'Back to the manifest order.'));
 confirm.querySelectorAll('[data-confirm-kind]').forEach(x=>x.onclick=()=>mappingAction('confirm',{kind:x.dataset.confirmKind,model_id:x.dataset.confirmModel},'Model confirmed.'))}
 async function loadMapping(){if(!state){mappingState=null;renderMapping();return}let region=document.querySelector('#models-region').value.trim();try{mappingState=await api(`/api/model-mapping?id=${encodeURIComponent(state.deployment_id)}&profile=${encodeURIComponent(state.profile)}`+(region?`&region=${encodeURIComponent(region)}`:''));renderMapping()}catch(e){mappingState=null;renderMapping();document.querySelector('#mapping-status').textContent=e.message}}
@@ -1516,6 +1537,7 @@ class ConfigurationHandler(BaseHTTPRequestHandler):
                 "/api/model-mapping/resolve": "model_mapping_resolve",
                 "/api/model-mapping/set": "model_mapping_set",
                 "/api/model-mapping/confirm": "model_mapping_confirm",
+                "/api/model-mapping/agent": "model_mapping_agent",
                 "/api/deployment/preflight": "deployment_preflight",
                 "/api/deployment/apply": "deployment_apply",
             }

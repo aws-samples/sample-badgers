@@ -542,3 +542,73 @@ def test_deploy_routes_models_map_and_preflight_runs_the_mapping() -> None:
     assert "preflight_model_mapping()" in common and "model_mapping.py" in common
     # A deployment is never decided on a saved account check.
     assert 'model_mapping.py" resolve --discover' in common
+
+
+# --- the agent runtime's own model ---
+
+SONNET_5_5 = "us.anthropic.claude-sonnet-5-5"
+
+
+def test_only_claude_models_with_adaptive_thinking_can_run_the_agent() -> None:
+    candidates = mm.agent_candidates(_registry())
+    assert OPUS in candidates and SONNET_5_5 in candidates
+    assert NOVA not in candidates and "us.openai.gpt-5.6-terra" not in candidates
+    with pytest.raises(mm.MappingError, match="cannot run the agent"):
+        mm.validate_agent_model(NOVA, _registry())
+
+
+def test_the_agent_model_is_the_shipped_one_until_the_deployer_chooses(tmp_path: Path) -> None:
+    config = _agent_config(tmp_path)
+    assert mm.agent_record(None, config) == {"model_id": OPUS, "source": "manifest"}
+    assert mm.agent_record({"agent_override": SONNET_5_5}, config) == {
+        "model_id": SONNET_5_5,
+        "source": "override",
+    }
+    mapping = {"agent_override": SONNET_5_5}
+    assert mm.required_models(mapping, include_agent=True, agent_config=config) == [SONNET_5_5]
+
+
+def test_set_agent_runtime_is_saved_survives_a_resolve_and_clears(tmp_path: Path, capsys) -> None:
+    state, availability = _state(tmp_path), _write_availability(tmp_path)
+    common = ["--state", str(state), "--profile", "full", "--availability", str(availability)]
+    assert _run("set", "agent_runtime", SONNET_5_5, *common) == 0
+    mapping = mm.load_mapping(state)
+    assert mapping["agent_override"] == SONNET_5_5
+    assert mapping["agent"] == {"model_id": SONNET_5_5, "source": "override"}
+    assert "agent_runtime (your choice): Claude Sonnet 5.5" in capsys.readouterr().out
+    assert _run("resolve", *common) == 0
+    assert mm.load_mapping(state)["agent"]["model_id"] == SONNET_5_5
+    assert mm.required_models(mm.load_mapping(state), include_agent=True).count(SONNET_5_5) == 1
+    assert _run("set", "agent_runtime", "--clear", *common) == 0
+    mapping = mm.load_mapping(state)
+    assert "agent_override" not in mapping and mapping["agent"]["source"] == "manifest"
+
+
+def test_set_agent_runtime_refuses_a_model_that_cannot_run_the_agent(tmp_path: Path, capsys) -> None:
+    state, availability = _state(tmp_path), _write_availability(tmp_path)
+    common = ["--state", str(state), "--profile", "full", "--availability", str(availability)]
+    assert _run("set", "agent_runtime", NOVA, *common) == 2
+    assert "cannot run the agent" in capsys.readouterr().err
+
+
+def test_staging_writes_the_chosen_agent_model_and_keeps_its_other_settings() -> None:
+    def staged_config(mapping: dict | None) -> dict:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            destination = Path(temporary_directory) / "staged"
+            stage_profile_config(_profile(), destination, source_root=S3_FILES, model_mapping=mapping)
+            return json.loads(
+                (destination / "agent_config" / "agent_model_config.json").read_text(encoding="utf-8")
+            )
+
+    shipped = json.loads((S3_FILES / "agent_config" / "agent_model_config.json").read_text(encoding="utf-8"))
+    mapping = _full_mapping()
+    mapping["agent"] = {"model_id": SONNET_5_5, "source": "override"}
+    chosen = staged_config(mapping)
+    assert chosen["model_id"] == SONNET_5_5
+    assert {k: v for k, v in chosen.items() if k != "model_id"} == {
+        k: v for k, v in shipped.items() if k != "model_id"
+    }
+    assert staged_config(_full_mapping())["model_id"] == shipped["model_id"]
+    assert json.loads(
+        (S3_FILES / "agent_config" / "agent_model_config.json").read_text(encoding="utf-8")
+    )["model_id"] == shipped["model_id"]
