@@ -12,6 +12,15 @@
   ignores the mapping's two timestamps. Any real configuration change still invalidates it. The
   15-minute expiry is unchanged.
 
+- **Image pushes work on Windows: `docker login` to ECR no longer fails with "The stub received bad
+  data".** Docker Desktop on Windows keeps registry logins in Windows Credential Manager, which
+  rejects a secret over 2560 bytes, and an ECR login password is about 3200 characters. Step 4
+  (container Lambdas) stopped on it, and the runtime and UI image steps would have too. On
+  Windows, `deploy.sh` now points Docker at a private copy of your config in
+  `.deploy-state/docker-config` (no credential store, the same Docker contexts), so the login is
+  kept there instead. Your own `~/.docker` is never changed, and the private copy, with its 12 hour
+  login, is rebuilt on every run. Other platforms are unaffected.
+
 - **The observability stack no longer fails to synthesize for a Full deployment.** The specialist
   error and throttle alarms each summed every specialist function in one CloudWatch math
   expression, and CloudWatch allows at most 10 metrics in an alarm's expression, so the stack failed
