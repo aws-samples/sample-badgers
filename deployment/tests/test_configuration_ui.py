@@ -669,3 +669,38 @@ def test_executor_output_follows_the_bottom_unless_the_reader_scrolled_up() -> N
     assert "setExecutionOutput(run.output||'No deployment output yet.')" in _HTML
     # Opening the collapsed details has to jump to the end: a closed box has no height to follow.
     assert "addEventListener('toggle'" in _HTML[start:]
+
+
+def test_the_preflight_fingerprint_ignores_deploy_progress_and_mapping_timestamps(tmp_path: Path) -> None:
+    from deployment.configuration_ui import _configuration_fingerprint
+
+    state = {
+        "deployment_id": "beta",
+        "product_profile": "full",
+        "desired_tag_configuration": {"tags": {"a": "b"}},
+        "desired_model_mapping": {
+            "specialists": {"x": {"model_selections": {"primary": "m"}}},
+            "generated_at": "2026-11-17T16:00:00+00:00",
+            "availability_generated_at": "2026-11-17T16:00:00+00:00",
+        },
+    }
+    path = tmp_path / "beta.json"
+
+    def fingerprint(value: dict) -> str:
+        path.write_text(json.dumps(value), encoding="utf-8")
+        return _configuration_fingerprint(path)
+
+    before = fingerprint(state)
+    # What a resumed deployment does to the file: progress flags and a re-saved mapping clock.
+    resumed = json.loads(json.dumps(state))
+    resumed.update({"layers_built": True, "infra_complete": True, "stack_suffix": "579"})
+    resumed["desired_model_mapping"]["generated_at"] = "2026-11-17T17:00:00+00:00"
+    resumed["desired_model_mapping"]["availability_generated_at"] = "2026-11-17T17:00:00+00:00"
+    assert fingerprint(resumed) == before
+    # A real change to the configuration still invalidates it.
+    changed = json.loads(json.dumps(resumed))
+    changed["desired_model_mapping"]["specialists"]["x"]["model_selections"]["primary"] = "n"
+    assert fingerprint(changed) != before
+    changed = json.loads(json.dumps(resumed))
+    changed["desired_tag_configuration"]["tags"]["a"] = "c"
+    assert fingerprint(changed) != before
