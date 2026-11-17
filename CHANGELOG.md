@@ -12,6 +12,17 @@
   ignores the mapping's two timestamps. Any real configuration change still invalidates it. The
   15-minute expiry is unchanged.
 
+- **The preflight and deployment output is coloured.** `deploy.sh` colours its log lines with ANSI
+  codes, and the page printed those codes as raw `[0;34m` text. The output pane now turns them into
+  colours (timestamps blue, passed checks green, warnings amber, failures red, headings bold). It is
+  built from text nodes, so output can never become markup, and Copy still gives plain text.
+
+- **The model mapping finds Python's packages on Windows without an activated virtualenv.**
+  `deploy.sh` put `.venv/bin` on `PATH`, but a Windows virtualenv keeps `python.exe` in
+  `.venv/Scripts`. A run started from a terminal where the venv was not activated used a system
+  Python, so preflight stopped with "boto3 is not installed in this Python" and the two model
+  checks that depend on the mapping failed with it. `.venv/Scripts` is now on `PATH` too.
+
 - **The preflight and deployment output can open in a large window.** The output stayed in a narrow
   box inside "Technical details". An Expand button beside Copy now lifts that same box into a
   window covering most of the screen over a dimmed page, and Close or Escape puts it back. It is
