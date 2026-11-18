@@ -9,6 +9,7 @@ The BADGERS element vocabulary defines the document element types and sub-types 
 | [`badgers-content-tree.xsd`](badgers-content-tree.xsd) | XML Schema (XSD) | **Primary interop schema** — formalizes the correlation specialist's content tree (PDF/UA tags) |
 | [`badgers-elements.xsd`](badgers-elements.xsd) | XML Schema (XSD) | Formal schema for validating specialist XML output |
 | [`badgers-document-keywords.xsd`](badgers-document-keywords.xsd) | XML Schema (XSD) | The document-level keyword roll-up shown in the report's document index (counted across pages, no model) |
+| [`badgers-specialist-outputs.xsd`](badgers-specialist-outputs.xsd) | XML Schema (XSD) | The envelope each specialist writes and the sections of its `<specialized>` block, as carried in a page spine's `<specialist_outputs>` |
 | [`badgers-elements.jsonld`](badgers-elements.jsonld) | JSON-LD Context | Linked-data context mapping BADGERS types to [Schema.org](https://schema.org/) and [Dublin Core](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/) |
 | [`MAPPING.md`](MAPPING.md) | Markdown | Rosetta stone — maps between Elements, Content Tree, JATS, ALTO, Dublin Core, and PREMIS |
 

@@ -15,6 +15,9 @@ KEY CHANGES FROM v1:
   - schema_version="2.0" on root for downstream routing
 
 ADDED (additive, schema_version stays "2.0"):
+  - Optional <specialist_ref specialist="..." ref="..."/> inside an element's <enrichments>, for results
+    that have no dedicated enrichment. Written last in <enrichments>, after grounded_to_text.
+  - <specialist_outputs> after <raw_outputs> is added by the system after you respond. Never write it.
   - Optional <review> after <raw_outputs>: the specialists' confidence assessments and the
     merged review flags. Omitted entirely when no specialist produced any.
 -->

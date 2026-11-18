@@ -12,6 +12,8 @@
 
   Namespace:  https://github.com/aws-samples/sample-badgers/schemas/content-tree
   Version:    2.0 (September 2026, BADGERS v5.0)
+  Additive since: optional <specialist_outputs> and enrichment <specialist_ref> (November 2026).
+              Existing 2.0 documents remain valid.
   License:    Apache-2.0
 -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
@@ -29,6 +31,7 @@
                 <xs:element name="content_tree" type="bct:ContentTreeType"/>
                 <xs:element name="cross_reference_index" type="bct:CrossReferenceIndexType" minOccurs="0"/>
                 <xs:element name="raw_outputs" type="bct:RawOutputsType" minOccurs="0"/>
+                <xs:element name="specialist_outputs" type="bct:SpecialistOutputsType" minOccurs="0"/>
                 <xs:element name="review" type="bct:ReviewType" minOccurs="0"/>
                 <xs:element name="summary" type="xs:string" minOccurs="0"/>
             </xs:sequence>
@@ -197,6 +200,23 @@
                     </xs:sequence>
                 </xs:complexType>
             </xs:element>
+            <xs:element name="specialist_ref" minOccurs="0" maxOccurs="unbounded">
+                <xs:annotation>
+                    <xs:documentation>
+                        Anchors a specialist's result to this element when the specialist has no
+                        dedicated enrichment above (code_block, decision_tree, handwriting,
+                        handwriting_math, war_map, edu_transcript, layout, scientific, ...).
+                        The full result is in the page's specialist_outputs; this says which
+                        element it describes. `specialist` matches a specialist_output name and
+                        `ref` is the element or region id inside that result, when it has one.
+                    </xs:documentation>
+                </xs:annotation>
+                <xs:complexType>
+                    <xs:attribute name="specialist" type="xs:string" use="required"/>
+                    <xs:attribute name="ref" type="xs:string"/>
+                    <xs:attribute name="relationship" type="xs:string"/>
+                </xs:complexType>
+            </xs:element>
         </xs:sequence>
     </xs:complexType>
 
@@ -233,6 +253,54 @@
                 </xs:complexType>
             </xs:element>
         </xs:sequence>
+    </xs:complexType>
+
+    <!-- ================================================================
+         SPECIALIST OUTPUTS — every specialist's own result (optional)
+         Added by the correlation specialist's code after the model has answered, so
+         it does not depend on the model having copied anything and the spine is
+         complete without a report. Each entry carries the result's <specialized>
+         section verbatim; its structure is in badgers-specialist-outputs.xsd.
+         ================================================================ -->
+    <xs:complexType name="SpecialistOutputsType">
+        <xs:sequence>
+            <xs:element name="specialist_output" type="bct:SpecialistOutputType" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <xs:attribute name="count" type="xs:nonNegativeInteger"/>
+    </xs:complexType>
+
+    <xs:complexType name="SpecialistOutputType" mixed="true">
+        <xs:sequence>
+            <xs:any namespace="##any" processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <xs:attribute name="name" type="xs:string" use="required"/>
+        <xs:attribute name="s3_uri" type="xs:string" use="required"/>
+        <xs:attribute name="type" type="xs:string" use="optional">
+            <xs:annotation><xs:documentation>The result's specialized type, e.g. "table".</xs:documentation></xs:annotation>
+        </xs:attribute>
+        <xs:attribute name="confidence" type="xs:string" use="optional"/>
+        <xs:attribute name="bytes" type="xs:nonNegativeInteger" use="optional"/>
+        <xs:attribute name="reason" type="xs:string" use="optional"/>
+        <xs:attribute name="status" use="required">
+            <xs:annotation>
+                <xs:documentation>
+                    attached: the specialized section is copied as child content.
+                    raw: the result has no specialized section; all of it is kept as text.
+                    unparsed: a specialized section was found but is not well-formed; kept as text.
+                    omitted: larger than the size cap; only s3_uri is recorded.
+                    unreadable: the result could not be read.
+                </xs:documentation>
+            </xs:annotation>
+            <xs:simpleType>
+                <xs:restriction base="xs:string">
+                    <xs:enumeration value="attached"/>
+                    <xs:enumeration value="raw"/>
+                    <xs:enumeration value="unparsed"/>
+                    <xs:enumeration value="omitted"/>
+                    <xs:enumeration value="unreadable"/>
+                </xs:restriction>
+            </xs:simpleType>
+        </xs:attribute>
     </xs:complexType>
 
     <!-- ================================================================
