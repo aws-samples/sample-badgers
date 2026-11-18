@@ -1048,6 +1048,8 @@ step_ui_build() {
 _prompt_ui_public_access() {
   [ "${_UI_ACCESS_RESOLVED:-0}" = "1" ] && return 0
 
+  # An ECS stack that already exists fixes the answer, so do not ask again.
+  resolve_ui_public_access
   if [ -n "${UI_PUBLIC_ACCESS:-}" ]; then
     log_info "UI_PUBLIC_ACCESS=${UI_PUBLIC_ACCESS} (from the environment)"
     _UI_ACCESS_RESOLVED=1
@@ -1130,6 +1132,7 @@ step_ui_deploy() {
     _ui_deploy_failed "ECS deploy failed."
     return 1
   fi
+  record_ui_public_access
 
   # The stack references the image by a static tag, so pushing a new image to that same
   # tag leaves the template unchanged — cdk reports "no changes" and the service keeps
