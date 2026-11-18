@@ -21,6 +21,10 @@ logger.setLevel(logging.INFO)
 # Output bucket from environment (set by Lambda stack)
 OUTPUT_BUCKET = os.environ.get("OUTPUT_BUCKET", "")
 
+#: qpdf exit status 3 means it finished with warnings and wrote its output.
+QPDF_EXIT_WARNINGS = 3
+QPDF_OK_EXIT_CODES = (0, QPDF_EXIT_WARNINGS)
+
 
 def lambda_handler(event, context):
     import os
@@ -168,10 +172,17 @@ def _decrypt_pdf_if_needed(pdf_data: bytes) -> bytes:
                 timeout=60,
                 check=False,
             )
-            if result.returncode != 0:
+            # qpdf exits 3 for "operation succeeded with warnings": it repaired a damaged
+            # cross-reference table (for example "object has offset 0", common in PDFs made by
+            # some exporters) and wrote a usable file. Only 2, a real error, is a failure.
+            if result.returncode not in QPDF_OK_EXIT_CODES:
                 detail = (result.stderr or result.stdout).strip()
                 raise RuntimeError(f"qpdf decryption failed: {detail[:500]}")
+            if result.returncode == QPDF_EXIT_WARNINGS:
+                logger.warning("qpdf repaired the PDF: %s", (result.stderr or "").strip()[:300])
             decrypted = output_path.read_bytes()
+            if not decrypted:
+                raise RuntimeError("qpdf decryption produced an empty file.")
             logger.info("Decrypted PDF size: %d bytes", len(decrypted))
             return decrypted
         except FileNotFoundError as error:
