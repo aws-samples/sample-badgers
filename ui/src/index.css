@@ -1032,6 +1032,10 @@ pre.eval-result-output {
     word-break: break-all;
 }
 
+.report-result small.attempt.failed {
+    color: var(--red);
+}
+
 .report-inspection-grid {
     display: grid;
     gap: 8px;
@@ -1167,7 +1171,7 @@ pre.eval-result-output {
 
 .report-audit-stats {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     gap: 1px;
     overflow: hidden;
 }

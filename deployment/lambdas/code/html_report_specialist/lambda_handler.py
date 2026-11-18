@@ -20,7 +20,7 @@ import boto3
 from defusedxml.ElementTree import fromstring as _defused_fromstring
 
 from foundation import job_state
-from renderer import render_report
+from renderer import build_document_index, render_report
 
 logger = logging.getLogger()
 logger.setLevel(
@@ -326,6 +326,7 @@ def lambda_handler(
                 correlation_uri,
                 parsed["specialists"],
             )
+            keywords = _page_keywords(s3, audit, output_bucket)
             report_pages.append(
                 {
                     "page_number": page_number,
@@ -334,6 +335,7 @@ def lambda_handler(
                     "specialists": parsed["specialists"],
                     "elements": parsed["elements"],
                     "audit": audit,
+                    "keywords": keywords,
                     "image_key": image_key,
                     # "" when the page was never enhanced. Consumers must treat it
                     # as optional; older reports predate it entirely.
@@ -358,12 +360,7 @@ def lambda_handler(
             }
         )
         element_count = sum(len(page["elements"]) for page in report_pages)
-        complete_count = (
-            sum(1 for record in job_records if record.get("status") == "COMPLETE") + 1
-        )
-        failed_count = sum(
-            1 for record in job_records if record.get("status") == "FAILED"
-        )
+        counts = _execution_counts(job_records)
         title = document_title or source_document_path.rstrip("/").rsplit("/", 1)[-1]
         summary = (
             f"BADGERS analyzed {len(report_pages)} pages using {len(specialists)} "
@@ -385,13 +382,10 @@ def lambda_handler(
             "specialist_count": len(specialists),
             "specialists": specialists,
             "element_count": element_count,
-            "invocation_count": len(
-                [r for r in job_records if r.get("subtask_id") != "orchestrator"]
-            ),
-            "complete_count": complete_count,
-            "failed_count": failed_count,
+            **counts,
             "pages": report_pages,
         }
+        report_model["document_index"] = build_document_index(report_model)
         html_report = render_report(report_model)
         html_key = f"{report_prefix}/report.html"
         manifest_key = f"{report_prefix}/manifest.json"
@@ -834,11 +828,140 @@ def _page_audit(
             "completed_at": str(record.get("completed_at") or ""),
             "result_s3_key": str(record.get("result_s3_key") or ""),
             "error": str(record.get("error") or ""),
+            "attempts": _attempts_for(record),
         }
         for record in records
         if record.get("image_identifier") == image_id
         or record.get("result_s3_key") in result_uris
     ]
+
+
+def _execution_counts(job_records: list[dict[str, Any]]) -> dict[str, int]:
+    """Invocation, complete, failed and retried counts for the report.
+
+    Counted per attempt, so a failure that was retried still shows as one failure and one
+    success. The report's own invocation is still running while it is built, so it is
+    counted as complete here.
+    """
+    attempts_by_record = [(record, _attempts_for(record)) for record in job_records]
+    tracked = [
+        (record, attempts)
+        for record, attempts in attempts_by_record
+        if record.get("subtask_id") != "orchestrator"
+    ]
+    return {
+        "invocation_count": sum(len(attempts) for _, attempts in tracked),
+        "complete_count": 1
+        + sum(
+            1
+            for _, attempts in attempts_by_record
+            for attempt in attempts
+            if attempt["status"] == "COMPLETE"
+        ),
+        "failed_count": sum(
+            1
+            for _, attempts in attempts_by_record
+            for attempt in attempts
+            if attempt["status"] == "FAILED"
+        ),
+        "retried_count": sum(1 for _, attempts in tracked if len(attempts) > 1),
+    }
+
+
+def _attempts_for(record: dict[str, Any]) -> list[dict[str, str]]:
+    """Every attempt a job row has seen, oldest first.
+
+    Rows written since attempts were recorded carry them. An older row has only its latest
+    state, which is reported as the one attempt it is known to have had.
+    """
+    recorded = record.get("attempts")
+    if isinstance(recorded, list) and recorded:
+        return [
+            {
+                "status": str(attempt.get("status") or ""),
+                "started_at": str(attempt.get("started_at") or ""),
+                "completed_at": str(attempt.get("completed_at") or ""),
+                "error": str(attempt.get("error") or ""),
+            }
+            for attempt in recorded
+            if isinstance(attempt, dict)
+        ]
+    if not record.get("status"):
+        return []
+    return [
+        {
+            "status": str(record.get("status") or ""),
+            "started_at": str(record.get("started_at") or ""),
+            "completed_at": str(record.get("completed_at") or ""),
+            "error": str(record.get("error") or ""),
+        }
+    ]
+
+
+_MAX_KEYWORD_BYTES = 1024 * 1024
+_KEYWORD_CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
+_KEYWORD_LISTS = {
+    "primary_keywords": (
+        ("keyword", "intent", "prominence", "excerpt_element_id", "confidence"),
+        40,
+    ),
+    "topics": (("topic", "relevance", "excerpt_element_id", "confidence"), 20),
+    "semantic_clusters": (("cluster_name", "keywords", "relationship"), 12),
+}
+
+
+def _page_keywords(
+    s3: Any, audit: list[dict[str, Any]], output_bucket: str
+) -> dict[str, Any] | None:
+    """The page's keyword/topic result, from its latest completed keyword attempt.
+
+    Returns None when the page has none, or when it cannot be read: a missing keyword
+    section must never stop the report being written.
+    """
+    finished = [
+        entry
+        for entry in audit
+        if entry.get("specialist") == "keyword_topic_specialist"
+        and entry.get("status") == "COMPLETE"
+        and str(entry.get("result_s3_key") or "").startswith("s3://")
+    ]
+    if not finished:
+        return None
+    latest = max(finished, key=lambda entry: entry.get("completed_at") or "")
+    try:
+        text = _get_text(
+            s3, latest["result_s3_key"], output_bucket, max_bytes=_MAX_KEYWORD_BYTES
+        )
+        return _parse_keyword_result(text, latest["result_s3_key"])
+    except Exception as error:  # noqa: BLE001 - optional enrichment
+        logger.warning("Keyword result not added to the report: %s", error)
+        return None
+
+
+def _parse_keyword_result(text: str, uri: str) -> dict[str, Any] | None:
+    """Pick the report's fields out of a keyword specialist result.
+
+    The result is an XML envelope whose specialized block holds the JSON in a CDATA
+    section; a bare JSON document is accepted too.
+    """
+    match = _KEYWORD_CDATA.search(text)
+    try:
+        document = json.loads(match.group(1) if match else text)
+    except ValueError:
+        return None
+    if not isinstance(document, dict):
+        return None
+    result: dict[str, Any] = {"source_uri": uri}
+    for name, (fields, limit) in _KEYWORD_LISTS.items():
+        items = document.get(name)
+        if not isinstance(items, list):
+            continue
+        result[name] = [
+            {field: item[field] for field in fields if field in item}
+            for item in items[:limit]
+            if isinstance(item, dict)
+        ]
+    return result if len(result) > 1 else None
 
 
 def _manifest(

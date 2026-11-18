@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape, quoteattr
 
@@ -43,6 +44,111 @@ def _tree(page: dict[str, Any]) -> str:
     return "".join(nodes) or '<p class="muted">No content-tree elements available.</p>'
 
 
+_HEADING = re.compile(r"^(?:H([1-6])|TITLE)$", re.IGNORECASE)
+_MAX_OUTLINE = 60
+_MAX_TEXT = 160
+
+
+def _clip(value: Any, limit: int = _MAX_TEXT) -> str:
+    text = " ".join(str(value or "").split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def build_document_index(report: dict[str, Any]) -> str:
+    """The document-wide correlated index: one block per page, as XML text.
+
+    Each page lists its summary, the heading outline of its correlated spine, how many
+    elements of each kind it holds, and the keyword/topic result when one exists. The
+    page spine itself stays one click away; this is the whole document at a glance.
+    """
+    out = [
+        "<document_spine job_id=%s pages=%s>"
+        % (
+            quoteattr(str(report.get("job_id") or report.get("report_id") or "")),
+            quoteattr(str(len(report["pages"]))),
+        )
+    ]
+    for page in report["pages"]:
+        elements = page.get("elements") or []
+        out.append(
+            "  <page number=%s source=%s elements=%s specialists=%s>"
+            % (
+                quoteattr(str(page["page_number"])),
+                quoteattr(str(page.get("spine_key") or "")),
+                quoteattr(str(len(elements))),
+                quoteattr(str(len(page.get("specialists") or []))),
+            )
+        )
+        out.append(f"    <summary>{xml_escape(str(page['summary']))}</summary>")
+        headings = [
+            element
+            for element in elements
+            if _HEADING.match(str(element.get("tag") or ""))
+        ]
+        if headings:
+            out.append("    <outline>")
+            for element in headings[:_MAX_OUTLINE]:
+                out.append(
+                    "      <heading tag=%s id=%s>%s</heading>"
+                    % (
+                        quoteattr(str(element.get("tag") or "")),
+                        quoteattr(str(element.get("id") or "")),
+                        xml_escape(_clip(element.get("text"))),
+                    )
+                )
+            if len(headings) > _MAX_OUTLINE:
+                out.append(f"      <!-- {len(headings) - _MAX_OUTLINE} more headings -->")
+            out.append("    </outline>")
+        counts: dict[str, int] = {}
+        for element in elements:
+            tag = str(element.get("tag") or "P")
+            counts[tag] = counts.get(tag, 0) + 1
+        if counts:
+            out.append(
+                "    <element_counts>%s</element_counts>"
+                % xml_escape(
+                    ", ".join(f"{tag}: {n}" for tag, n in sorted(counts.items()))
+                )
+            )
+        keywords = page.get("keywords")
+        if keywords:
+            out.extend(_keyword_lines(keywords))
+        out.append("  </page>")
+    out.append("</document_spine>")
+    return "\n".join(out)
+
+
+def _keyword_lines(keywords: dict[str, Any]) -> list[str]:
+    lines = ["    <keyword_topics>"]
+    for item in keywords.get("primary_keywords") or []:
+        lines.append(
+            "      <keyword prominence=%s intent=%s element=%s>%s</keyword>"
+            % (
+                quoteattr(str(item.get("prominence") or "")),
+                quoteattr(str(item.get("intent") or "")),
+                quoteattr(str(item.get("excerpt_element_id") or "")),
+                xml_escape(_clip(item.get("keyword"))),
+            )
+        )
+    for item in keywords.get("topics") or []:
+        lines.append(
+            "      <topic relevance=%s element=%s>%s</topic>"
+            % (
+                quoteattr(str(item.get("relevance") or "")),
+                quoteattr(str(item.get("excerpt_element_id") or "")),
+                xml_escape(_clip(item.get("topic"))),
+            )
+        )
+    for item in keywords.get("semantic_clusters") or []:
+        members = ", ".join(str(word) for word in (item.get("keywords") or []))
+        lines.append(
+            "      <cluster name=%s>%s</cluster>"
+            % (quoteattr(str(item.get("cluster_name") or "")), xml_escape(_clip(members)))
+        )
+    lines.append("    </keyword_topics>")
+    return lines
+
+
 def render_report(report: dict[str, Any]) -> str:
     """Render a complete offline HTML document from a validated report model."""
     pages = report["pages"]
@@ -51,13 +157,7 @@ def render_report(report: dict[str, Any]) -> str:
         f"""<div class="audit-row"><b>P{_e(page['page_number'])}</b><span>{len(page['specialists'])} specialists · {len(page['elements'])} elements · page spine retained</span><button data-open="{index}">View →</button></div>"""
         for index, page in enumerate(pages)
     )
-    document_spine = '<document_spine pages="%d">\n%s\n</document_spine>' % (
-        len(pages),
-        "\n".join(
-            f"  <page number={quoteattr(str(page['page_number']))} source={quoteattr(str(page['spine_key']))}><summary>{xml_escape(str(page['summary']))}</summary></page>"
-            for page in pages
-        ),
-    )
+    document_spine = report.get("document_index") or build_document_index(report)
     client_pages = [
         {
             "page_number": page["page_number"],
@@ -92,7 +192,7 @@ const dims=v=>Array.isArray(v)&&v.length===2?`${esc(v[0])}×${esc(v[1])} px`:'�
 function show(id){$$('.view').forEach(v=>v.classList.remove('active'));$('#'+id).classList.add('active');$$('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===id))}
 function setImageMode(mode){const p=pages[index],inspection=(p.inspections||[])[selectedInspection],image=$('#page-image'),notice=$('#native-page-notice'),native=['native_pdf','native_docx'].includes(p.processing_mode);let src='',alt='',context='durable report copy';if(native&&mode==='page'){image.hidden=true;notice.hidden=false;$('#image-context').textContent=`${p.processing_mode==='native_pdf'?'Native PDF':'Native DOCX'} extraction — Vision not invoked`;$$('[data-image-mode]').forEach(b=>b.classList.toggle('active',b.dataset.imageMode==='page'));return}notice.hidden=true;image.hidden=false;if(mode==='enhanced'&&p.enhanced_image_data){src=`data:image/jpeg;base64,${p.enhanced_image_data}`;alt=`Enhanced page ${p.page_number}`}else if(mode==='inspection'&&inspection?.crop_data){src=`data:image/png;base64,${inspection.crop_data}`;alt=`Inspected crop ${inspection.region_id||''}`;context=inspection.region_id||'inspection crop'}else{mode='page';src=`data:image/jpeg;base64,${p.image_data}`;alt=`Analysis image for page ${p.page_number}`}imageMode=mode;image.src=src;image.alt=alt;$('#image-context').textContent=context;$$('[data-image-mode]').forEach(b=>b.classList.toggle('active',b.dataset.imageMode===mode))}
 function inspectionMarkup(p){const inspections=p.inspections||[];if(!inspections.length)return '<p class="muted">No region inspections were recorded for this page.</p>';return inspections.map((r,i)=>{const image=r.crop_data?`<img src="data:image/png;base64,${r.crop_data}" alt="Inspected crop ${esc(r.region_id||i+1)}">`:`<span>${esc(r.error||'Crop unavailable')}</span>`;const reading=r.reading?`<p><strong>Blind reading</strong>${esc(r.reading)}</p>`:'';const concern=r.concern?`<p><strong>Original concern</strong>${esc(r.concern)}</p>`:'';const notes=(Array.isArray(r.notes)?r.notes:[]).map(n=>`<small class="inspection-note">${esc(n)}</small>`).join('');return `<button class="inspection-card" data-inspection="${i}" ${r.crop_data?'':'disabled'}><div class="inspection-thumb">${image}</div><div class="inspection-body"><div class="inspection-title"><b>${esc(r.region_id||('Region '+(i+1)))}</b><em>${esc(r.confidence||(r.error?'ERROR':'UNRATED'))}${r.capped?' · CAPPED':''}</em></div>${reading}${concern}<dl><dt>Source</dt><dd>${dims(r.source_px_size)}</dd><dt>Output</dt><dd>${dims(r.output_px_size)}</dd><dt>Scale</dt><dd>${r.scale_factor==null?'—':`${esc(r.scale_factor)}×`} · ${esc(r.detail||'—')}</dd><dt>Flagged by</dt><dd>${esc(r.flagged_by||'—')}</dd></dl>${notes}</div></button>`}).join('')}
-function render(){const p=pages[index],native=['native_pdf','native_docx'].includes(p.processing_mode),nativeLabel=p.processing_mode==='native_pdf'?'Native PDF':'Native DOCX';selectedInspection=-1;$('#counter').textContent=`Page ${p.page_number} of ${pages.length}`;$('#prev').disabled=index===0;$('#next').disabled=index===pages.length-1;$('#page-summary').innerHTML=`<b>Page ${esc(p.page_number)} synthesis</b><br>${esc(p.summary)}`;$('#tree').innerHTML=p.elements.map(e=>`<div class="node" style="margin-left:${Math.min(e.depth||0,5)*16}px"><span class="tag">${esc(e.tag)}</span>${esc(e.text)}<small>${esc(e.id)}</small></div>`).join('');$('#xml').textContent=p.xml;$('#results').innerHTML=p.specialists.map(s=>`<div class="result"><b>${esc(s.name||s)}</b><i>✓ COMPLETE</i><br><small class="muted">${esc(s.s3_uri||'artifact retained')}</small></div>`).join('');$('#page-audit').innerHTML=(p.audit||[]).map(a=>`<div class="result"><b>${esc(a.specialist)}</b><i>${esc(a.status)}</i><br><small class="muted">${esc(a.started_at)} → ${esc(a.completed_at)}</small></div>`).join('')||'<p class="muted">No job timing records available.</p>';$('#inspections').innerHTML=inspectionMarkup(p);$('[data-tab="inspections"]').textContent=`Inspections (${(p.inspections||[]).length})`;$('[data-image-mode="page"]').textContent=native?nativeLabel:'Page';$('[data-image-mode="enhanced"]').hidden=native||!p.enhanced_image_data;$('[data-image-mode="inspection"]').hidden=true;$$('[data-inspection]').forEach(b=>b.onclick=()=>{selectedInspection=Number(b.dataset.inspection);$$('[data-inspection]').forEach(card=>card.classList.toggle('selected',card===b));$('[data-image-mode="inspection"]').hidden=false;setImageMode('inspection')});setImageMode('page')}
+function render(){const p=pages[index],native=['native_pdf','native_docx'].includes(p.processing_mode),nativeLabel=p.processing_mode==='native_pdf'?'Native PDF':'Native DOCX';selectedInspection=-1;$('#counter').textContent=`Page ${p.page_number} of ${pages.length}`;$('#prev').disabled=index===0;$('#next').disabled=index===pages.length-1;$('#page-summary').innerHTML=`<b>Page ${esc(p.page_number)} synthesis</b><br>${esc(p.summary)}`;$('#tree').innerHTML=p.elements.map(e=>`<div class="node" style="margin-left:${Math.min(e.depth||0,5)*16}px"><span class="tag">${esc(e.tag)}</span>${esc(e.text)}<small>${esc(e.id)}</small></div>`).join('');$('#xml').textContent=p.xml;$('#results').innerHTML=p.specialists.map(s=>`<div class="result"><b>${esc(s.name||s)}</b><i>✓ COMPLETE</i><br><small class="muted">${esc(s.s3_uri||'artifact retained')}</small></div>`).join('');$('#page-audit').innerHTML=(p.audit||[]).map(a=>{const tries=a.attempts||[];const detail=tries.length>1?tries.map((t,n)=>`<br><small class="muted">Attempt ${n+1}: ${esc(t.status)} · ${esc(t.started_at)} → ${esc(t.completed_at)}${t.error?' · '+esc(t.error):''}</small>`).join(''):`<br><small class="muted">${esc(a.started_at)} → ${esc(a.completed_at)}${a.error?' · '+esc(a.error):''}</small>`;return `<div class="result"><b>${esc(a.specialist)}</b><i>${esc(a.status)}${tries.length>1?' after '+tries.length+' attempts':''}</i>${detail}</div>`}).join('')||'<p class="muted">No job timing records available.</p>';$('#inspections').innerHTML=inspectionMarkup(p);$('[data-tab="inspections"]').textContent=`Inspections (${(p.inspections||[]).length})`;$('[data-image-mode="page"]').textContent=native?nativeLabel:'Page';$('[data-image-mode="enhanced"]').hidden=native||!p.enhanced_image_data;$('[data-image-mode="inspection"]').hidden=true;$$('[data-inspection]').forEach(b=>b.onclick=()=>{selectedInspection=Number(b.dataset.inspection);$$('[data-inspection]').forEach(card=>card.classList.toggle('selected',card===b));$('[data-image-mode="inspection"]').hidden=false;setImageMode('inspection')});setImageMode('page')}
 function openPage(i){index=Math.max(0,Math.min(pages.length-1,i));show('reader');render()}
 $$('[data-open]').forEach(b=>b.onclick=()=>openPage(+b.dataset.open));
 $$('[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
@@ -105,7 +205,7 @@ render();
 """
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{_e(report['title'])} — BADGERS</title><style>{css}</style></head><body>
 <header class="top"><div class="logo">B</div><div class="title"><b>BADGERS Analysis Report</b><span>{_e(report['title'])} · {_e(report['created_at'])}</span></div><div class="modes"><button class="active" data-mode="analysis">Analysis</button><button data-mode="audit">Audit Trail</button></div></header><div class="shell"><nav class="rail"><button class="active" data-view="overview">⌂<br>Index</button><button data-view="reader">◫<br>Reader</button><button onclick="print()">⇩<br>Export</button></nav><main>
-<section class="view active" id="overview"><div class="hero"><article class="card summary"><span class="muted">DOCUMENT ANALYSIS</span><h1>{_e(report['title'])}</h1><p>{_e(report['summary'])}</p><div class="chips"><span class="chip">{len(pages)} pages</span><span class="chip">{report['specialist_count']} specialists</span><span class="chip">{report['element_count']} elements</span><span class="chip">Page spines retained</span></div></article><article class="card stats"><div class="stat"><label>Pages</label><b>{len(pages)}</b></div><div class="stat"><label>Invocations</label><b>{report['invocation_count']}</b></div><div class="stat"><label>Complete</label><b>{report['complete_count']}</b></div><div class="stat"><label>Failed</label><b>{report['failed_count']}</b></div></article></div><h2 class="section-title">Document pages</h2><div class="page-grid">{cards}</div></section>
+<section class="view active" id="overview"><div class="hero"><article class="card summary"><span class="muted">DOCUMENT ANALYSIS</span><h1>{_e(report['title'])}</h1><p>{_e(report['summary'])}</p><div class="chips"><span class="chip">{len(pages)} pages</span><span class="chip">{report['specialist_count']} specialists</span><span class="chip">{report['element_count']} elements</span><span class="chip">Page spines retained</span></div></article><article class="card stats"><div class="stat"><label>Pages</label><b>{len(pages)}</b></div><div class="stat"><label>Invocations</label><b>{report['invocation_count']}</b></div><div class="stat"><label>Complete</label><b>{report['complete_count']}</b></div><div class="stat"><label>Failed</label><b>{report['failed_count']}</b></div><div class="stat"><label>Retried</label><b>{report.get('retried_count', 0)}</b></div></article></div><h2 class="section-title">Document pages</h2><div class="page-grid">{cards}</div></section>
 <section class="view" id="reader"><div class="reader-nav"><button data-view="overview">⌂ Index</button><button id="prev">← Previous</button><strong id="counter"></strong><button id="next">Next →</button></div><div class="split"><article class="card pane"><div class="pane-head"><b>Analysis image</b><span id="image-context">durable report copy</span></div><div class="tabs image-tabs"><button class="active" data-image-mode="page">Page</button><button data-image-mode="enhanced">Enhanced</button><button data-image-mode="inspection" hidden>Inspection</button></div><div class="canvas"><img id="page-image"><div id="native-page-notice" class="native-page-notice" hidden>Native extraction retained this page’s semantic structure. Vision was not invoked.</div></div></article><article class="card pane"><div class="tabs"><button class="active" data-tab="rendered">Rendered Spine</button><button data-tab="inspections">Inspections</button><button data-tab="xml">Raw XML</button><button data-tab="results">Specialists</button><button data-tab="audit">Audit</button></div><div class="tab-panel active" id="tab-rendered"><div class="callout" id="page-summary"></div><div class="tree" id="tree"></div></div><div class="tab-panel" id="tab-inspections"><div class="inspection-grid" id="inspections"></div></div><div class="tab-panel" id="tab-xml"><pre class="code" id="xml"></pre></div><div class="tab-panel" id="tab-results"><div id="results"></div></div><div class="tab-panel" id="tab-audit"><div id="page-audit"></div></div></article></div></section>
 <section class="view" id="audit"><div class="audit-grid"><div><article class="card audit-card"><h2>Per-page breakdown</h2>{audit_rows}</article><article class="card audit-card"><h2>Document-wide correlated index</h2><pre class="code">{_e(document_spine)}</pre></article></div><aside><article class="card audit-card"><h2>Run identity</h2><dl><dt>User</dt><dd>{_e(report['user_name'])}</dd><dt>Session</dt><dd>{_e(report['session_id'])}</dd><dt>Job</dt><dd>{_e(report['report_id'])}</dd><dt>Document</dt><dd>{_e(report['doc_id'])}</dd><dt>Generated</dt><dd>{_e(report['created_at'])}</dd></dl></article></aside></div></section>
 </main></div><script id="report-data" type="application/json">{safe_page_json}</script><script>{script}</script></body></html>"""

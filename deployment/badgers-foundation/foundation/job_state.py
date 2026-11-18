@@ -15,9 +15,12 @@ Table schema:
 
 The subtask sort key is deterministic rather than a UUID. That gives uniqueness
 across the page fan-out (BADGERS invokes the same specialist once per page)
-while making retries idempotent: re-running the same specialist against the same
-page upserts the same row and increments retry_count rather than creating a
-duplicate.
+while keeping one row per specialist and page: re-running the same specialist
+against the same page upserts the same row rather than creating a duplicate. The
+row shows the latest attempt (status, started_at, completed_at, error). Every
+attempt is also appended to its `attempts` list, so a failure followed by a retry
+and a success is still visible afterwards: each entry is
+{status, started_at, completed_at, error}, and attempt_count is their number.
 
 Every write is a no-op when JOBS_TABLE_NAME is unset, so specialists keep
 working unchanged in deployments (or local runs) without job tracking.
@@ -38,6 +41,11 @@ ORCHESTRATOR_SUBTASK = "orchestrator"
 _TTL_DAYS = 30
 
 _dynamodb = None
+
+#: The index in a row's `attempts` list that this process's current attempt owns, keyed by
+#: (job_id, subtask). mark_running records it, so mark_complete and mark_failed update the
+#: attempt they started without a read. A Lambda container handles one request at a time.
+_ATTEMPT_INDEX: dict[tuple[str, str], int] = {}
 
 
 def _table_name() -> str:
@@ -106,16 +114,34 @@ def mark_running(
     image_id: str = "",
     session_id: str = "",
 ) -> None:
-    """Upsert a record and transition it to RUNNING.
+    """Upsert a record and start a new attempt, transitioning it to RUNNING.
 
-    update_item is an upsert, so no PENDING record needs to exist first.
+    update_item is an upsert, so no PENDING record needs to exist first. The attempt is
+    appended to `attempts`, so an earlier failure is kept; the row-level status, start time
+    and result describe the latest attempt, and the previous attempt's end time and error are
+    cleared from the row (they stay in its `attempts` entry).
     """
     if not (enabled() and job_id and subtask):
         return
 
-    sets = ["#s = :s", "started_at = :t", "#ttl = :ttl"]
-    names: dict[str, str] = {"#s": "status", "#ttl": "ttl"}
-    values: dict[str, Any] = {":s": "RUNNING", ":t": _now_iso(), ":ttl": _ttl()}
+    now = _now_iso()
+    sets = [
+        "#s = :s",
+        "started_at = :t",
+        "#ttl = :ttl",
+        "attempts = list_append(if_not_exists(attempts, :none), :attempt)",
+        "attempt_count = if_not_exists(attempt_count, :zero) + :one",
+    ]
+    names: dict[str, str] = {"#s": "status", "#ttl": "ttl", "#e": "error"}
+    values: dict[str, Any] = {
+        ":s": "RUNNING",
+        ":t": now,
+        ":ttl": _ttl(),
+        ":none": [],
+        ":attempt": [{"status": "RUNNING", "started_at": now}],
+        ":zero": 0,
+        ":one": 1,
+    }
 
     for attr, val in (
         ("doc_id", doc_id),
@@ -128,14 +154,69 @@ def mark_running(
             values[f":{attr}"] = val
 
     try:
-        _table().update_item(
+        response = _table().update_item(
             Key={"job_id": job_id, "subtask_id": subtask},
-            UpdateExpression="SET " + ", ".join(sets),
+            UpdateExpression="SET " + ", ".join(sets) + " REMOVE completed_at, #e",
             ExpressionAttributeNames=names,
             ExpressionAttributeValues=values,
+            ReturnValues="UPDATED_NEW",
         )
+        count = int((response.get("Attributes") or {}).get("attempt_count") or 0)
+        if count > 0:
+            _ATTEMPT_INDEX[(job_id, subtask)] = count - 1
     except Exception as e:  # never fail the analysis because tracking failed
         logger.warning("job_state.mark_running failed (job=%s): %s", job_id, e)
+
+
+def _attempt_index(job_id: str, subtask: str) -> int | None:
+    """The `attempts` index of this process's attempt, or the latest one on the row."""
+    cached = _ATTEMPT_INDEX.get((job_id, subtask))
+    if cached is not None:
+        return cached
+    count = int(get_record(job_id, subtask).get("attempt_count") or 0)
+    return count - 1 if count > 0 else None
+
+
+def _finish(job_id: str, subtask: str, status: str, **fields: str) -> None:
+    """Set the row's status and end time, and close the current attempt with the same values.
+
+    The attempt is closed in the same write. If that write is rejected (a row from before
+    attempts were recorded has no list to update) the row is still updated without it.
+    """
+    now = _now_iso()
+    row_sets = ["#s = :s", "completed_at = :t", "#ttl = :ttl"]
+    names = {"#s": "status", "#ttl": "ttl"}
+    values: dict[str, Any] = {":s": status, ":t": now, ":ttl": _ttl()}
+    attempt_sets = ["#s = :s", "completed_at = :t"]
+    if "error" in fields:
+        names["#e"] = "error"
+        values[":e"] = fields["error"]
+        row_sets.append("#e = :e")
+        attempt_sets.append("#e = :e")
+    if "result_s3_key" in fields:
+        values[":k"] = fields["result_s3_key"]
+        row_sets.append("result_s3_key = :k")
+
+    key = {"job_id": job_id, "subtask_id": subtask}
+    index = _attempt_index(job_id, subtask)
+    if index is not None:
+        sets = row_sets + [f"attempts[{index}].{clause}" for clause in attempt_sets]
+        try:
+            _table().update_item(
+                Key=key,
+                UpdateExpression="SET " + ", ".join(sets),
+                ExpressionAttributeNames=names,
+                ExpressionAttributeValues=values,
+            )
+            return
+        except Exception as e:
+            logger.debug("job_state: attempt update refused, updating the row only: %s", e)
+    _table().update_item(
+        Key=key,
+        UpdateExpression="SET " + ", ".join(row_sets),
+        ExpressionAttributeNames=names,
+        ExpressionAttributeValues=values,
+    )
 
 
 def mark_complete(job_id: str, subtask: str, result_s3_key: str = "") -> None:
@@ -143,19 +224,7 @@ def mark_complete(job_id: str, subtask: str, result_s3_key: str = "") -> None:
     if not (enabled() and job_id and subtask):
         return
     try:
-        _table().update_item(
-            Key={"job_id": job_id, "subtask_id": subtask},
-            UpdateExpression=(
-                "SET #s = :s, completed_at = :t, result_s3_key = :k, #ttl = :ttl"
-            ),
-            ExpressionAttributeNames={"#s": "status", "#ttl": "ttl"},
-            ExpressionAttributeValues={
-                ":s": "COMPLETE",
-                ":t": _now_iso(),
-                ":k": result_s3_key,
-                ":ttl": _ttl(),
-            },
-        )
+        _finish(job_id, subtask, "COMPLETE", result_s3_key=result_s3_key)
     except Exception as e:
         logger.warning("job_state.mark_complete failed (job=%s): %s", job_id, e)
 
@@ -165,17 +234,7 @@ def mark_failed(job_id: str, subtask: str, error: str) -> None:
     if not (enabled() and job_id and subtask):
         return
     try:
-        _table().update_item(
-            Key={"job_id": job_id, "subtask_id": subtask},
-            UpdateExpression="SET #s = :s, completed_at = :t, #e = :e, #ttl = :ttl",
-            ExpressionAttributeNames={"#s": "status", "#e": "error", "#ttl": "ttl"},
-            ExpressionAttributeValues={
-                ":s": "FAILED",
-                ":t": _now_iso(),
-                ":e": str(error)[:1024],
-                ":ttl": _ttl(),
-            },
-        )
+        _finish(job_id, subtask, "FAILED", error=str(error)[:1024])
     except Exception as e:
         logger.warning("job_state.mark_failed failed (job=%s): %s", job_id, e)
 
