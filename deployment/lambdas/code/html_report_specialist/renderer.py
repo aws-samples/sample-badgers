@@ -8,6 +8,8 @@ import re
 from typing import Any
 from xml.sax.saxutils import escape as xml_escape, quoteattr
 
+from document_keywords import roll_up, to_xml as keywords_to_xml
+
 
 def _e(value: Any) -> str:
     return html.escape(str(value or ""), quote=True)
@@ -68,6 +70,9 @@ def build_document_index(report: dict[str, Any]) -> str:
             quoteattr(str(len(report["pages"]))),
         )
     ]
+    rolled = report.get("document_keywords") or roll_up(report["pages"])
+    if rolled:
+        out.extend(keywords_to_xml(rolled))
     for page in report["pages"]:
         elements = page.get("elements") or []
         out.append(

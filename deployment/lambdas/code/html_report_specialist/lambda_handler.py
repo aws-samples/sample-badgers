@@ -20,6 +20,7 @@ import boto3
 from defusedxml.ElementTree import fromstring as _defused_fromstring
 
 from foundation import job_state
+from document_keywords import roll_up
 from renderer import build_document_index, render_report
 
 logger = logging.getLogger()
@@ -390,6 +391,7 @@ def lambda_handler(
             **counts,
             "pages": report_pages,
         }
+        report_model["document_keywords"] = roll_up(report_pages)
         report_model["document_index"] = build_document_index(report_model)
         html_report = render_report(report_model)
         html_key = f"{report_prefix}/report.html"
