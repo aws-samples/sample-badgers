@@ -1,0 +1,295 @@
+"""A retried specialist keeps every attempt, and the report shows them and the page's keywords."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import sys
+import types
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+
+DEPLOYMENT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(DEPLOYMENT / "badgers-foundation"))
+
+from foundation import job_state  # noqa: E402
+
+REPORT = DEPLOYMENT / "lambdas" / "code" / "html_report_specialist"
+
+
+# ── job_state: attempt history ───────────────────────────────────────────────
+
+
+class FakeTable:
+    """Records update_item calls and checks DynamoDB's rule that every name is used."""
+
+    def __init__(self, attempt_count: int = 1, reject_attempt_paths: bool = False) -> None:
+        self.calls: list[dict] = []
+        self.attempt_count = attempt_count
+        self.reject_attempt_paths = reject_attempt_paths
+
+    def update_item(self, **kwargs):
+        expression = kwargs["UpdateExpression"]
+        names, values = kwargs.get("ExpressionAttributeNames", {}), kwargs.get("ExpressionAttributeValues", {})
+        assert set(re.findall(r"#\w+", expression)) == set(names), (expression, names)
+        assert set(re.findall(r":\w+", expression)) == set(values), (expression, values)
+        if self.reject_attempt_paths and "attempts[" in expression:
+            raise RuntimeError("The document path provided in the update expression is invalid")
+        self.calls.append(kwargs)
+        return {"Attributes": {"attempt_count": self.attempt_count}}
+
+    def get_item(self, **kwargs):
+        return {"Item": {"attempt_count": self.attempt_count}}
+
+
+@pytest.fixture()
+def table(monkeypatch):
+    monkeypatch.setenv("JOBS_TABLE_NAME", "jobs")
+    fake = FakeTable()
+    monkeypatch.setattr(job_state, "_table", lambda: fake)
+    job_state._ATTEMPT_INDEX.clear()
+    return fake
+
+
+def test_a_new_attempt_is_appended_and_the_previous_end_and_error_are_cleared(table) -> None:
+    job_state.mark_running("job", "keyword#page_001", specialist="keyword_topic_specialist")
+    call = table.calls[0]
+    assert "list_append(if_not_exists(attempts, :none), :attempt)" in call["UpdateExpression"]
+    assert "attempt_count = if_not_exists(attempt_count, :zero) + :one" in call["UpdateExpression"]
+    assert call["UpdateExpression"].endswith("REMOVE completed_at, #e")
+    assert call["ExpressionAttributeValues"][":attempt"][0]["status"] == "RUNNING"
+
+
+def test_a_failure_closes_the_attempt_it_started(table) -> None:
+    table.attempt_count = 2  # the second attempt, list index 1
+    job_state.mark_running("job", "keyword#page_001")
+    job_state.mark_failed("job", "keyword#page_001", "boom")
+    expression = table.calls[1]["UpdateExpression"]
+    assert "attempts[1].#s = :s" in expression and "attempts[1].#e = :e" in expression
+    assert "#e = :e" in expression.split("attempts[")[0]
+    assert table.calls[1]["ExpressionAttributeValues"][":s"] == "FAILED"
+
+
+def test_a_success_closes_the_attempt_and_records_the_result(table) -> None:
+    job_state.mark_running("job", "keyword#page_001")
+    job_state.mark_complete("job", "keyword#page_001", "s3://out/result.json")
+    expression = table.calls[1]["UpdateExpression"]
+    assert "attempts[0].#s = :s" in expression and "result_s3_key = :k" in expression
+    assert table.calls[1]["ExpressionAttributeValues"][":k"] == "s3://out/result.json"
+
+
+def test_a_process_that_did_not_start_the_attempt_finds_the_latest_one(table) -> None:
+    table.attempt_count = 3
+    job_state.mark_failed("job", "other#page_002", "late")
+    assert "attempts[2].#s = :s" in table.calls[0]["UpdateExpression"]
+
+
+def test_a_row_from_before_attempts_were_recorded_is_still_updated(monkeypatch) -> None:
+    monkeypatch.setenv("JOBS_TABLE_NAME", "jobs")
+    fake = FakeTable(attempt_count=1, reject_attempt_paths=True)
+    monkeypatch.setattr(job_state, "_table", lambda: fake)
+    job_state._ATTEMPT_INDEX.clear()
+    job_state.mark_failed("job", "old#page_001", "boom")
+    assert len(fake.calls) == 1 and "attempts[" not in fake.calls[0]["UpdateExpression"]
+    assert fake.calls[0]["ExpressionAttributeValues"][":s"] == "FAILED"
+
+
+def test_tracking_stays_off_without_a_table(monkeypatch) -> None:
+    monkeypatch.delenv("JOBS_TABLE_NAME", raising=False)
+    job_state.mark_running("job", "x#y")
+    job_state.mark_failed("job", "x#y", "boom")  # no table, no error
+
+
+# ── the report ───────────────────────────────────────────────────────────────
+
+
+@pytest.fixture()
+def report(monkeypatch):
+    monkeypatch.setitem(sys.modules, "boto3", types.ModuleType("boto3"))
+    try:
+        import defusedxml.ElementTree  # noqa: F401
+    except ImportError:
+        package = types.ModuleType("defusedxml")
+        module = types.ModuleType("defusedxml.ElementTree")
+        module.fromstring = lambda text, **kwargs: ET.fromstring(text)
+        monkeypatch.setitem(sys.modules, "defusedxml", package)
+        monkeypatch.setitem(sys.modules, "defusedxml.ElementTree", module)
+    monkeypatch.syspath_prepend(str(REPORT))
+    monkeypatch.delitem(sys.modules, "renderer", raising=False)
+    spec = importlib.util.spec_from_file_location("html_report_handler_under_test", REPORT / "lambda_handler.py")
+    handler = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(handler)
+    return handler
+
+
+def _row(specialist, status, attempts=None, subtask=None, **extra):
+    return {
+        "subtask_id": subtask or f"{specialist}#page_001",
+        "specialist": specialist,
+        "status": status,
+        "started_at": "2026-11-18T16:00:00+00:00",
+        "completed_at": "2026-11-18T16:00:09+00:00",
+        "image_identifier": "page_001",
+        **({"attempts": attempts} if attempts is not None else {}),
+        **extra,
+    }
+
+
+FAILED_THEN_OK = [
+    {"status": "FAILED", "started_at": "t1", "completed_at": "t2", "error": "cannot identify image file"},
+    {"status": "COMPLETE", "started_at": "t3", "completed_at": "t4"},
+]
+
+
+def test_a_retried_specialist_shows_both_attempts(report) -> None:
+    audit = report._page_audit(
+        [_row("keyword_topic_specialist", "COMPLETE", FAILED_THEN_OK)], "s3://b/temp/x/page_001.b64", "", []
+    )
+    assert [a["status"] for a in audit[0]["attempts"]] == ["FAILED", "COMPLETE"]
+    assert audit[0]["attempts"][0]["error"] == "cannot identify image file"
+    assert audit[0]["status"] == "COMPLETE"
+
+
+def test_an_older_row_counts_as_the_one_attempt_it_is_known_to_have_had(report) -> None:
+    assert [a["status"] for a in report._attempts_for(_row("charts_specialist", "COMPLETE"))] == ["COMPLETE"]
+    assert report._attempts_for({"subtask_id": "x"}) == []
+
+
+def test_counts_are_per_attempt_and_the_reports_own_run_is_complete(report) -> None:
+    records = [
+        {"subtask_id": "orchestrator", "status": "RUNNING"},
+        _row("full_text_specialist", "COMPLETE"),
+        _row("keyword_topic_specialist", "COMPLETE", FAILED_THEN_OK),
+        _row("html_report_specialist", "RUNNING", subtask="html_report_specialist#doc"),
+    ]
+    assert report._execution_counts(records) == {
+        "invocation_count": 4,  # 1 + 2 attempts + the report's own
+        "complete_count": 3,  # 2 complete attempts + the report itself
+        "failed_count": 1,
+        "retried_count": 1,
+    }
+
+
+KEYWORD_RESULT = """<response specialist="keyword_topic">
+<specialized type="keyword_topic"><json_output><![CDATA[
+{"page_number": "1",
+ "primary_keywords": [{"keyword": "construction management software", "intent": "commercial",
+   "prominence": "high", "competition": "high", "source_excerpt": "x", "excerpt_element_id": "elem_003"}],
+ "topics": [{"topic": "Construction Management Software", "relevance": "primary", "excerpt_element_id": "elem_003"}],
+ "semantic_clusters": [{"cluster_name": "Branding", "keywords": ["IDC MarketScape"], "relationship": "r"}]}
+]]></json_output></specialized></response>"""
+
+
+def test_the_keyword_result_is_read_from_its_xml_envelope(report) -> None:
+    parsed = report._parse_keyword_result(KEYWORD_RESULT, "s3://out/k.json")
+    assert parsed["primary_keywords"][0] == {
+        "keyword": "construction management software",
+        "intent": "commercial",
+        "prominence": "high",
+        "excerpt_element_id": "elem_003",
+    }
+    assert parsed["topics"][0]["topic"] == "Construction Management Software"
+    assert "source_excerpt" not in json.dumps(parsed) and parsed["source_uri"] == "s3://out/k.json"
+    assert report._parse_keyword_result(json.dumps({"topics": [{"topic": "T"}]}), "u")["topics"] == [{"topic": "T"}]
+    assert report._parse_keyword_result("not json at all", "u") is None
+
+
+class FakeS3:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def get_object(self, Bucket, Key):  # noqa: N803 - boto3 signature
+        body = self.text.encode("utf-8")
+        return {"ContentLength": len(body), "Body": types.SimpleNamespace(read=lambda n=None: body)}
+
+
+def test_a_page_gets_the_keywords_of_its_latest_completed_attempt_and_never_fails_without_them(report) -> None:
+    audit = [
+        {"specialist": "keyword_topic_specialist", "status": "FAILED", "completed_at": "2", "result_s3_key": ""},
+        {
+            "specialist": "keyword_topic_specialist",
+            "status": "COMPLETE",
+            "completed_at": "3",
+            "result_s3_key": "s3://out/k.json",
+        },
+    ]
+    got = report._page_keywords(FakeS3(KEYWORD_RESULT), audit, "out")
+    assert got and got["topics"]
+    assert report._page_keywords(FakeS3(KEYWORD_RESULT), audit[:1], "out") is None
+    assert report._page_keywords(FakeS3(KEYWORD_RESULT), audit, "another-bucket") is None
+    assert report._page_keywords(FakeS3("garbage"), audit, "out") is None
+
+
+def _page(**extra):
+    return {
+        "page_number": "1",
+        "spine_key": "reports/x/pages/page-1.xml",
+        "summary": "Correlated outputs <b> & more.",
+        "specialists": [{"name": "full_text"}, {"name": "charts"}],
+        "elements": [
+            {"id": "elem_001", "tag": "P", "text": "body", "depth": 0},
+            {"id": "elem_003", "tag": "H1", "text": "IDC MarketScape: Vendor Assessment", "depth": 0},
+            {"id": "elem_005", "tag": "H2", "text": "FIGURE <1>", "depth": 1},
+            {"id": "elem_008", "tag": "Figure", "text": "chart", "depth": 1},
+        ],
+        **extra,
+    }
+
+
+def test_the_document_index_has_the_outline_counts_and_keywords_not_only_the_summary(report) -> None:
+    import renderer
+
+    keywords = report._parse_keyword_result(KEYWORD_RESULT, "s3://out/k.json")
+    index = renderer.build_document_index({"job_id": "j1", "pages": [_page(keywords=keywords)]})
+    root = ET.fromstring(index)  # well-formed, with the text escaped
+    page = root.find("page")
+    assert page.get("elements") == "4" and page.get("specialists") == "2"
+    assert page.find("summary").text == "Correlated outputs <b> & more."
+    assert [h.get("tag") for h in page.findall("outline/heading")] == ["H1", "H2"]
+    assert page.find("outline/heading[@tag='H2']").text == "FIGURE <1>"
+    assert page.find("element_counts").text == "Figure: 1, H1: 1, H2: 1, P: 1"
+    assert page.find("keyword_topics/keyword").get("prominence") == "high"
+    assert page.find("keyword_topics/topic").text == "Construction Management Software"
+    assert page.find("keyword_topics/cluster").get("name") == "Branding"
+
+
+def test_a_page_without_keywords_or_headings_still_indexes(report) -> None:
+    import renderer
+
+    page = _page()
+    page["elements"] = [{"id": "e", "tag": "P", "text": "x", "depth": 0}]
+    root = ET.fromstring(renderer.build_document_index({"report_id": "r", "pages": [page]}))
+    assert root.find("page/outline") is None and root.find("page/keyword_topics") is None
+
+
+def test_the_html_report_shows_the_index_and_the_attempts(report) -> None:
+    import renderer
+
+    page = _page(
+        keywords=None,
+        audit=[{"specialist": "keyword_topic_specialist", "status": "COMPLETE", "attempts": FAILED_THEN_OK}],
+        xml="<x/>",
+        image_data="",
+    )
+    model = {
+        "title": "T",
+        "created_at": "now",
+        "summary": "s",
+        "specialist_count": 1,
+        "element_count": 4,
+        "invocation_count": 2,
+        "complete_count": 1,
+        "failed_count": 1,
+        "retried_count": 1,
+        "report_id": "r",
+        "user_name": "u",
+        "session_id": "s",
+        "doc_id": "d",
+        "pages": [page],
+    }
+    html_text = renderer.render_report(model)
+    assert "&lt;outline&gt;" in html_text  # the index is shown as text, escaped
+    assert "Retried" in html_text and "Attempt ${n+1}" in html_text
