@@ -13,16 +13,15 @@
             <specialist_name>keyword_topic</specialist_name>
             <timestamp>{ISO_8601_TIMESTAMP}</timestamp>
             <page_number>{PAGE_NUMBER_VISIBLE_ON_PAGE_OR_INFERRED}</page_number>
-            <examples_count>{NUMBER_OF_EXAMPLE_IMAGES_YOU_WERE_GIVEN}</examples_count>
+            <examples_count>0</examples_count>
             <element_count>0</element_count>
             <confidence>{high|medium|low}</confidence>
         </metadata>
 
         <!--
-        The keyword/topic specialist consumes pre-extracted text (typically from
-        full_text or correlation output), so it may not see the raw page image.
-        If it does, populate the common_spine with visible text. If it's working
-        from upstream XML, the common_spine may reference the source elements.
+        The keyword/topic specialist consumes pre-extracted text (the full_text and
+        correlation output) and is never given the page image. The common_spine
+        references the source elements of that upstream XML.
         -->
         <common_spine element_count="{NUMBER_OF_TEXT_ELEMENTS}">
             <element id="elem_001" tag="P" order="1" page="{PAGE}">

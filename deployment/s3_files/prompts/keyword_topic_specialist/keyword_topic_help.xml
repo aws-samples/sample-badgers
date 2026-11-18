@@ -1,7 +1,7 @@
 <!-- Provides guidance on keyword and topic extraction for SEO optimization -->
 <keyword_topic_help>
     <critical_instructions>
-        <item>Analyze ONLY the final image provided for analysis. NEVER analyze any of the example images provided earlier.</item>
+        <item>Analyze ONLY the extracted page text provided in the request. You are not given a page image; use the correlation output's tags and element IDs for structure when it is present.</item>
         <item>Focus on MARKET keywords, not document-derived phrases. Think like a SEMRUSH researcher.</item>
         <item>Keywords must be real search terms people actually use, not invented phrases from the content.</item>
         <item>Every primary keyword and topic MUST include source_excerpt and excerpt_element_id for grounding.</item>
