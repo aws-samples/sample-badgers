@@ -117,12 +117,18 @@ def test_the_vision_requirement_matches_what_each_handler_does() -> None:
         if body.get("model_selections") and (".analyze(" in _handler_source(name))
     } | {"region_inspector", "image_enhancer"}
     assert declared == sends_images
-    assert len(declared) == 24
+    assert len(declared) == 23
 
 
 def test_text_only_and_optional_vision_specialists_do_not_require_vision() -> None:
     bodies = _manifest_bodies()
-    for name in ("correlation_specialist", "pptx_gestalt_specialist", "docx_structure_specialist", "xlsx_processor"):
+    for name in (
+        "correlation_specialist",
+        "keyword_topic_specialist",
+        "pptx_gestalt_specialist",
+        "docx_structure_specialist",
+        "xlsx_processor",
+    ):
         assert "vision" not in requirements_from(bodies[name]), name
 
 

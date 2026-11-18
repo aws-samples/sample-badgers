@@ -1,16 +1,19 @@
-"""Charts Specialist Lambda - S3-based config version with AgentCore Gateway session tracking."""
+"""Keyword/Topic Specialist Lambda - derives keywords and topics from extracted text.
+
+The input is the page's text, not its picture: the full_text specialist's output and, when the
+agent has it, the correlated spine. Both are already in S3, so this specialist reads them there
+and sends only text to the model. That is cheaper than a vision call and grounds every keyword
+in verbatim text that an earlier specialist already extracted.
+"""
 
 import json
 import logging
-import base64
 import os
 from pathlib import Path
 
 from foundation.lambda_error_handler import (
     create_error_response,
     ValidationError,
-    ResourceNotFoundError,
-    handle_bedrock_error,
     handle_s3_error,
 )
 from foundation.s3_result_saver import save_result_to_s3
@@ -22,9 +25,13 @@ logger = logging.getLogger()
 log_level = os.environ.get("LOGGING_LEVEL", "INFO").upper()
 logger.setLevel(getattr(logging, log_level, logging.INFO))
 
+#: Upper bound on the text sent to the model, per input. A page's text is far smaller; this
+#: only stops a wrong URI (a whole-document dump, a binary) from becoming a huge request.
+MAX_INPUT_CHARS = int(os.environ.get("MAX_INPUT_CHARS", "400000"))
+
 
 def lambda_handler(event, context):
-    """Lambda handler for Charts Specialist using S3-based configuration."""
+    """Lambda handler for the Keyword/Topic Specialist using S3-based configuration."""
     # Job-tracking identifiers are read from the request body inside the try,
     # but must exist out here so the except handler can mark the subtask failed
     # even if the failure happened before they were parsed.
@@ -45,7 +52,7 @@ def lambda_handler(event, context):
 
         # Determine config source
         config_bucket = os.environ.get("CONFIG_BUCKET")
-        specialist_name = os.environ.get("SPECIALIST_NAME", "charts_specialist")
+        specialist_name = os.environ.get("SPECIALIST_NAME", "keyword_topic_specialist")
 
         # Auto-detect: use S3 if in Lambda and CONFIG_BUCKET is set
         if os.environ.get("AWS_EXECUTION_ENV") and config_bucket:
@@ -70,17 +77,27 @@ def lambda_handler(event, context):
         # Extract and log session_id from AgentCore Runtime
         session_id = body.get("session_id", "no_session")
         logger.info("Processing request for runtime session_id: %s", session_id)
+
+        full_text_uri = body.get("full_text_uri") or ""
+        correlation_uri = body.get("correlation_specialist_uri") or ""
+        page_number = str(body.get("page_number") or "")
+        source_image_path = body.get("source_image_path") or ""
+        # The row is keyed off the page this text came from, so it lines up with the other
+        # specialists' rows for the page. Older callers have no source image; fall back to
+        # the text's own URI.
+        tracking_path = source_image_path or full_text_uri
+
         # Job tracking (doc_id -> job_id -> subtask_id). All of these no-op when
         # JOBS_TABLE_NAME is unset, so untracked deployments are unaffected.
         job_id = body.get("job_id") or ""
         doc_id = body.get("doc_id") or ""
-        subtask = job_state.subtask_id(specialist_name, body.get("image_path"))
+        subtask = job_state.subtask_id(specialist_name, tracking_path)
         job_state.mark_running(
             job_id,
             subtask,
             doc_id=doc_id,
             specialist=specialist_name,
-            image_id=job_state.image_identifier(body.get("image_path")),
+            image_id=job_state.image_identifier(tracking_path),
             session_id=session_id,
         )
 
@@ -89,15 +106,8 @@ def lambda_handler(event, context):
         if audit_mode:
             logger.info("Audit mode enabled - confidence assessment will be included")
 
-        # Set dynamic token estimation from request
-        if body.get("dynamic_tokens_enabled", False):
-            os.environ["DYNAMIC_TOKENS_ENABLED"] = "true"
-            logger.info("Dynamic token estimation enabled")
-        else:
-            os.environ["DYNAMIC_TOKENS_ENABLED"] = "false"
-
-        # Get image data
-        image_data = _get_image_data(body)
+        # Get the page text: full text and, optionally, the correlated spine
+        full_text, correlation = _get_text_inputs(full_text_uri, correlation_uri)
 
         # Load configuration
         if config_source == "s3":
@@ -111,7 +121,17 @@ def lambda_handler(event, context):
         )
 
         # Run analysis
-        result = specialist.analyze(image_data, body.get("aws_profile"), audit_mode)
+        user_message = _build_user_message(
+            full_text_uri,
+            full_text,
+            correlation_uri,
+            correlation,
+            page_number,
+            source_image_path,
+        )
+        result = _analyze_text(
+            specialist, user_message, body.get("aws_profile"), audit_mode
+        )
 
         # Log result to CloudWatch
         logger.info("Analysis completed successfully for session: %s", session_id)
@@ -134,7 +154,7 @@ def lambda_handler(event, context):
             specialist_name=specialist_name,
             output_bucket=output_bucket,
             session_id=session_id,
-            image_path=body.get("image_path"),
+            image_path=tracking_path,
         )
         result = f"{result}\n<!-- S3_RESULT_URI: {s3_uri} -->"
         job_state.mark_complete(job_id, subtask, s3_uri)
@@ -151,67 +171,100 @@ def lambda_handler(event, context):
         return create_error_response(e)
 
 
-def _get_image_data(body: dict) -> bytes:
-    """Extract image data from request body."""
-    if "image_data" in body:
-        try:
-            return base64.b64decode(body["image_data"])
-        except Exception as e:
-            raise ValidationError(
-                message="Invalid base64-encoded image data.",
-                details={"error": str(e)},
-            )
+def _get_text_inputs(full_text_uri: str, correlation_uri: str) -> tuple[str, str]:
+    """Read the page text from S3. The full text is required; the correlated spine is optional."""
+    if not full_text_uri:
+        raise ValidationError(
+            message=(
+                "Missing required parameter: full_text_uri. This specialist reads the "
+                "page's extracted text, not an image: pass the analyze_full_text_tool "
+                "result URI as full_text_uri and, when available, the correlation result "
+                "URI as correlation_specialist_uri."
+            ),
+            details={"required": "full_text_uri"},
+        )
+    full_text = _fetch_s3_text(full_text_uri)
+    correlation = _fetch_s3_text(correlation_uri) if correlation_uri else ""
+    return full_text, correlation
 
-    if "image_path" in body:
-        image_path = body["image_path"]
 
-        if image_path.startswith("s3://"):
-            # Download from S3
-            import boto3
+def _fetch_s3_text(s3_uri: str) -> str:
+    """Download one S3 object as UTF-8 text, refusing a path that is not an s3:// URI."""
+    parts = s3_uri[len("s3://") :].split("/", 1) if s3_uri.startswith("s3://") else []
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        raise ValidationError(
+            message="Invalid S3 path format.",
+            details={"uri": s3_uri, "expected_format": "s3://bucket/key"},
+        )
+    bucket, key = parts
+    import boto3
 
-            try:
-                s3 = boto3.client("s3")
-                parts = image_path.replace("s3://", "").split("/", 1)
-                if len(parts) != 2:
-                    raise ValidationError(
-                        message="Invalid S3 path format.",
-                        details={
-                            "image_path": image_path,
-                            "expected_format": "s3://bucket/key",
-                        },
-                    )
-                bucket, key = parts
-                response = s3.get_object(Bucket=bucket, Key=key)
-                data = response["Body"].read()
+    try:
+        data = boto3.client("s3").get_object(Bucket=bucket, Key=key)["Body"].read()
+    except Exception as e:
+        raise handle_s3_error(e, bucket, key)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise ValidationError(
+            message="The URI does not point to a text result (it is not UTF-8 text).",
+            details={"uri": s3_uri, "error": str(e)},
+        )
+    if len(text) > MAX_INPUT_CHARS:
+        raise ValidationError(
+            message="The text result is too large to tag in one request.",
+            details={"uri": s3_uri, "characters": len(text), "limit": MAX_INPUT_CHARS},
+        )
+    return text
 
-                # Handle .b64 files (pre-encoded base64 from pdf_to_images)
-                if key.endswith(".b64"):
-                    logger.info("Loading pre-encoded base64 from %s", image_path)
-                    return base64.b64decode(data.decode("utf-8"))
 
-                return bytes(data)
-            except ValidationError:
-                raise
-            except Exception as e:
-                raise handle_s3_error(e, bucket, key)
+def _build_user_message(
+    full_text_uri: str,
+    full_text: str,
+    correlation_uri: str,
+    correlation: str,
+    page_number: str,
+    source_image_path: str,
+) -> str:
+    """The user turn: the page's text, each input labeled with its URI."""
+    parts = [
+        "Extract keywords and topics from the following extracted page text."
+        + (f" Page: {page_number}." if page_number else ""),
+    ]
+    if source_image_path:
+        parts.append(f"Source image: {source_image_path}")
+    parts += [
+        "",
+        "=== FULL TEXT SPECIALIST OUTPUT ===",
+        f"S3 URI: {full_text_uri}",
+        "",
+        full_text,
+        "",
+    ]
+    if correlation:
+        parts += [
+            "=== CORRELATION SPECIALIST OUTPUT (STRUCTURE AND ELEMENT IDS) ===",
+            f"S3 URI: {correlation_uri}",
+            "",
+            correlation,
+            "",
+        ]
+    parts.append("Produce the response following the response_format.")
+    return "\n".join(parts)
 
-        # Local file in Lambda environment
-        file_path = Path("/var/task") / image_path
-        logger.info("Reading local file: %s", file_path)
 
-        if not file_path.exists():
-            raise ResourceNotFoundError(
-                message="Image file not found.",
-                details={"image_path": image_path},
-            )
+def _analyze_text(specialist, user_message: str, aws_profile, audit_mode: bool) -> str:
+    """Run the foundation's prompt, model call and result clean-up on text instead of an image.
 
-        with open(file_path, "rb") as f:
-            return f.read()
-
-    raise ValidationError(
-        message="Missing required parameter: image_data or image_path.",
-        details={"provided_keys": list(body.keys())},
-    )
+    These are the same steps ``SpecialistFoundation.analyze`` performs after it has prepared
+    its image, so the system prompt, model fallbacks, thinking settings and result formatting
+    match every other specialist. They are called here so that this handler needs only a
+    code deployment, not a rebuilt foundation layer.
+    """
+    system_prompt = specialist._load_system_prompt(None, audit_mode)
+    messages = [{"role": "user", "content": user_message}]
+    response = specialist._invoke_bedrock_model(system_prompt, messages, aws_profile)
+    return specialist._finalize_result(specialist._process_response(response))
 
 
 def _load_config_from_s3(bucket: str, specialist_name: str) -> dict:
@@ -237,8 +290,6 @@ def _load_config_from_local() -> dict:
 
     config: dict[str, Any] = manifest["specialist"]
 
-    # Resolve all paths relative to /var/task
-
     logger.info("Loaded config from local filesystem")
     return config
 
@@ -260,7 +311,7 @@ def _initialize_specialist(
 
     # Create specialist instance
     specialist = object.__new__(SpecialistFoundation)
-    specialist.specialist_type = specialist_name or "charts_specialist"
+    specialist.specialist_type = specialist_name or "keyword_topic_specialist"
     specialist.s3_bucket = s3_bucket if config_source == "s3" else None
     specialist.logger = logging.getLogger(f"foundation.{specialist.specialist_type}")
     specialist.config = config
