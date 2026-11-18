@@ -111,3 +111,16 @@ def test_every_cdk_run_keeps_the_ui_exposure_the_deployment_already_has() -> Non
     assert prompt.index("resolve_ui_public_access") < prompt.index("read -rp")
     step = deploy[deploy.index("step_ui_deploy() {") :]
     assert step.index('cdk_deploy "$(_sn ECS)"') < step.index("record_ui_public_access")
+
+
+def test_ui_deploy_creates_and_waits_for_the_ecs_service_linked_role_without_get_role() -> None:
+    deploy = (DEPLOYMENT_DIR.parent / "deploy.sh").read_text(encoding="utf-8")
+    body = deploy[deploy.index("step_ui_deploy() {") :]
+    body = body[: body.index(chr(10) + "}" + chr(10))]
+    assert "PREFLIGHT_READ_ONLY=0 preflight_ecs_slr" in body
+    assert body.index("preflight_ecs_slr") < body.index('cdk_deploy "$(_sn ECS)"')
+    common = (DEPLOYMENT_DIR / "scripts" / "common.sh").read_text(encoding="utf-8")
+    check = common[common.index("preflight_ecs_slr() {") :]
+    check = check[: check.index(chr(10) + "}" + chr(10))]
+    # PowerUserAccess denies iam:GetRole; the check lists roles and waits for a new role to settle.
+    assert "get-role" not in check and "ecs_slr_created_at" in check and "ecs_slr_wait_to_settle" in check

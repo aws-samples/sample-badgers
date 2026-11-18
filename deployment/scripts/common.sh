@@ -1946,35 +1946,66 @@ preflight_model_invocation() {
 }
 
 # ── ECS Service-Linked Role ──────────────────────────────────────────────────
-# Ensure the ECS service-linked role exists, creating it only if genuinely absent.
+# Ensure the ECS service-linked role exists and has had time to propagate, creating it only if
+# genuinely absent.
+#
+# Why it is created here and waited for: in an account that has never run ECS, the first ECS call
+# creates the role itself, and IAM is eventually consistent, so a call made a second later can
+# still fail with "Unable to assume the service linked role" (seen on the first
+# CreateExpressGatewayService, one second after the role appeared). Creating the role first and
+# letting it settle moves that wait out of the CloudFormation deploy.
+#
+# The check lists roles instead of calling GetRole: the PowerUserAccess permission set allows
+# iam:ListRoles and iam:CreateServiceLinkedRole but denies iam:GetRole, so GetRole would report
+# AccessDenied for a role that exists. The service-linked path prefix limits the listing to this
+# one role. MSYS_NO_PATHCONV stops Git Bash on Windows rewriting that prefix's leading / as a path.
+ECS_SLR_PREFIX="/aws-service-role/ecs.amazonaws.com/"
+#: A role younger than this has not necessarily propagated; a new one is waited on this long.
+ECS_SLR_SETTLE_SECONDS="${ECS_SLR_SETTLE_SECONDS:-20}"
+
+# Prints the role's creation time when it exists, nothing when it does not. Returns non-zero
+# only when IAM could not be asked, after writing AWS's error to stderr (the caller runs this in
+# a command substitution, so a variable set here would not reach it).
+ecs_slr_created_at() {
+  local out
+  out="$(MSYS_NO_PATHCONV=1 aws iam list-roles --path-prefix "${ECS_SLR_PREFIX}" --query "Roles[?RoleName=='AWSServiceRoleForECS'].CreateDate | [0]" --output text 2>&1)" || {
+    printf '%s\n' "${out}" >&2
+    return 1
+  }
+  [ "${out}" = "None" ] && out=""
+  printf '%s' "${out}"
+}
+
+# Sleeps until the role is at least ECS_SLR_SETTLE_SECONDS old, given its creation time.
+ecs_slr_wait_to_settle() {
+  local created="$1" created_epoch now age remaining
+  created_epoch="$(date -u -d "${created}" +%s 2>/dev/null)" || return 0
+  now="$(date -u +%s)"
+  age=$(( now - created_epoch ))
+  remaining=$(( ECS_SLR_SETTLE_SECONDS - age ))
+  if [ "${remaining}" -gt 0 ]; then
+    log_info "  ECS service-linked role is ${age}s old; waiting ${remaining}s for IAM to propagate it..."
+    sleep "${remaining}"
+  fi
+}
+
 preflight_ecs_slr() {
   log_info "Checking ECS service-linked role..."
 
-  local slr_arn get_err get_rc
-  get_err="$(aws iam get-role \
-    --role-name AWSServiceRoleForECS \
-    --query 'Role.Arn' --output text 2>&1 >/dev/null)"
-  get_rc=$?
-  slr_arn="$(aws iam get-role \
-    --role-name AWSServiceRoleForECS \
-    --query 'Role.Arn' --output text 2>/dev/null)"
-
-  if [ "${get_rc}" -eq 0 ] && [ -n "${slr_arn}" ] && [ "${slr_arn}" != "None" ]; then
-    log_info "  ✓ ECS service-linked role exists: ${slr_arn}"
-    return 0
-  fi
-
-  # get-role failed. Only "NoSuchEntity" means it truly isn't there — anything
-  # else (AccessDenied, wrong account/profile, expired creds) means we can't
-  # see it, and creating would be wrong.
-  if ! printf '%s' "${get_err}" | grep -qi 'NoSuchEntity'; then
-    log_error "  Cannot verify ECS service-linked role — get-role did not return NoSuchEntity."
-    log_error "  AWS error: ${get_err:-<none>}"
+  local created
+  if ! created="$(ecs_slr_created_at)"; then
+    log_error "  Cannot verify ECS service-linked role: iam list-roles failed (AWS error above)."
     log_error "  Confirm the CLI is using the same account/region as the console:"
-    aws sts get-caller-identity \
-      --query '{Account:Account,Arn:Arn}' --output text 2>&1 | sed 's/^/    /'
+    aws sts get-caller-identity --query '{Account:Account,Arn:Arn}' --output text 2>&1 | sed 's/^/    /'
     log_error "  Region: ${AWS_REGION:-$(aws configure get region 2>/dev/null)}"
     return 1
+  fi
+
+  if [ -n "${created}" ]; then
+    log_info "  ✓ ECS service-linked role exists (created ${created})."
+    # A read-only preflight never sleeps; the deploy that follows does.
+    [ "${PREFLIGHT_READ_ONLY:-}" = "1" ] || ecs_slr_wait_to_settle "${created}"
+    return 0
   fi
 
   if [ "${PREFLIGHT_READ_ONLY:-}" = "1" ]; then
@@ -1985,23 +2016,30 @@ preflight_ecs_slr() {
 
   log_warn "  ECS service-linked role not found — creating..."
   local create_err
-  create_err="$(aws iam create-service-linked-role \
-    --aws-service-name ecs.amazonaws.com 2>&1 >/dev/null)"
-  if [ $? -eq 0 ]; then
+  if create_err="$(aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com 2>&1 >/dev/null)"; then
     log_success "  Created ECS service-linked role."
-    return 0
-  fi
-
-  # Create failed. "already exists" is benign (race, or it was there all along).
-  if printf '%s' "${create_err}" | grep -qiE 'has been taken|InvalidInput|EntityAlreadyExists'; then
+  elif printf '%s' "${create_err}" | grep -qiE 'has been taken|InvalidInput|EntityAlreadyExists'; then
+    # Created by someone else between the listing and now (for example by ECS itself).
     log_info "  ✓ ECS service-linked role already exists (confirmed)."
-    return 0
+  else
+    log_error "  Failed to create ECS service-linked role."
+    log_error "  AWS error: ${create_err:-<none>}"
+    log_error "  Retry manually: aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com"
+    return 1
   fi
 
-  log_error "  Failed to create ECS service-linked role."
-  log_error "  AWS error: ${create_err:-<none>}"
-  log_error "  Retry manually: aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com"
-  return 1
+  # Wait for the role to be visible, then for it to settle.
+  local attempt
+  for attempt in 1 2 3 4 5 6; do
+    created="$(ecs_slr_created_at)" && [ -n "${created}" ] && break
+    sleep 5
+  done
+  if [ -z "${created}" ]; then
+    log_error "  The ECS service-linked role was created but is not visible yet; try again in a minute."
+    return 1
+  fi
+  ecs_slr_wait_to_settle "${created}"
+  return 0
 }
 
 # ── Docker credential store ──────────────────────────────────────────────────

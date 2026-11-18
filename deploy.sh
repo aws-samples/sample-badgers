@@ -1126,6 +1126,12 @@ step_ui_deploy() {
 
   case "$ecs_choice" in
   1)
+  # A full deployment's preflight defers this check to here (see preflight.sh). It creates the
+  # ECS service-linked role when the account has none and waits for IAM to propagate it.
+  PREFLIGHT_READ_ONLY=0 preflight_ecs_slr || {
+    _ui_deploy_failed "ECS service-linked role is missing or not ready."
+    return 1
+  }
   export_cdk_env
   log_info "Deploying $(_sn ECS)..."
   if ! cdk_deploy "$(_sn ECS)"; then
