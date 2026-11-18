@@ -98,3 +98,16 @@ def test_a_resumed_deploy_reuses_the_runtime_image_tag_that_was_pushed() -> None
     step = deploy[deploy.index("step_runtime() {") :] if "step_runtime() {" in deploy else deploy
     assert 'set_state "runtime_image_tag"' in step
     assert step.index('set_state "runtime_image_tag"') < step.index('mark_complete "runtime_image_pushed"')
+
+
+def test_every_cdk_run_keeps_the_ui_exposure_the_deployment_already_has() -> None:
+    common = (DEPLOYMENT_DIR / "scripts" / "common.sh").read_text(encoding="utf-8")
+    export = common[common.index("export_cdk_env() {") :]
+    export = export[: export.index(chr(10) + "}" + chr(10))]
+    assert "resolve_ui_public_access" in export
+    deploy = (DEPLOYMENT_DIR.parent / "deploy.sh").read_text(encoding="utf-8")
+    prompt = deploy[deploy.index("_prompt_ui_public_access() {") :]
+    prompt = prompt[: prompt.index(chr(10) + "}" + chr(10))]
+    assert prompt.index("resolve_ui_public_access") < prompt.index("read -rp")
+    step = deploy[deploy.index("step_ui_deploy() {") :]
+    assert step.index('cdk_deploy "$(_sn ECS)"') < step.index("record_ui_public_access")

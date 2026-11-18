@@ -1228,9 +1228,46 @@ use_pushed_runtime_image_tag() {
   return 0
 }
 
+# Keep every cdk run on the UI exposure the deployment already has.
+#
+# UI_PUBLIC_ACCESS decides whether the ECS stack takes the VPC's public or private subnets, and
+# so which subnet exports the VPC stack must keep. It was asked only in step 8 and held in the
+# shell, so a later step run from a new shell (step 6 deploys RuntimeWebSocket, which depends on
+# the VPC stack) synthesized the default, private, and the VPC update tried to delete the public
+# subnet exports the deployed ECS stack imports: "Cannot delete export ... in use by ...-ECS".
+# The value is read, in order, from the environment, from the state file (written after a
+# successful ECS deploy), and from the deployed ECS stack's own template for a deployment that
+# predates the record. With none of those (no ECS stack yet) it stays unset and step 8 asks.
+resolve_ui_public_access() {
+  [ -n "${UI_PUBLIC_ACCESS:-}" ] && return 0
+  local saved template
+  saved="$(get_state "ui_public_access")"
+  case "${saved}" in
+    True)  export UI_PUBLIC_ACCESS=true;  return 0 ;;
+    False) export UI_PUBLIC_ACCESS=false; return 0 ;;
+  esac
+  template="$(aws cloudformation get-template --stack-name "$(_sn ECS)" --region "${AWS_REGION}" --query TemplateBody --output json 2>/dev/null)" || return 0
+  case "${template}" in
+    *PublicSubnet*)  export UI_PUBLIC_ACCESS=true ;;
+    *PrivateSubnet*) export UI_PUBLIC_ACCESS=false ;;
+    *) return 0 ;;
+  esac
+  log_info "UI_PUBLIC_ACCESS=${UI_PUBLIC_ACCESS} (read from the deployed ECS stack)"
+  record_ui_public_access
+}
+
+# Remembers the exposure the ECS stack was deployed with, for resolve_ui_public_access.
+record_ui_public_access() {
+  case "${UI_PUBLIC_ACCESS:-}" in
+    true)  set_state "ui_public_access" "True" ;;
+    false) set_state "ui_public_access" "False" ;;
+  esac
+}
+
 export_cdk_env() {
   ensure_account
   use_pushed_runtime_image_tag
+  resolve_ui_public_access
   export DEPLOYMENT_ID
   export STACK_SUFFIX
   export STACK_PREFIX
