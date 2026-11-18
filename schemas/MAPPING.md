@@ -10,8 +10,9 @@ BADGERS uses two complementary vocabularies at different stages of the pipeline:
 |---|---|---|---|
 | **Elements** | [`badgers-elements.xsd`](badgers-elements.xsd) | Analysis (per-specialist) | Semantic content classification — "what is this?" |
 | **Content Tree** (Spine) | [`badgers-content-tree.xsd`](badgers-content-tree.xsd) | Correlation (unified output) | PDF/UA structure tagging — "how should this be tagged?" |
+| **Document Keywords** | [`badgers-document-keywords.xsd`](badgers-document-keywords.xsd) | Report (whole document) | Keywords, topics and clusters merged across pages by counting — "what is the document about?" |
 
-The **elements vocabulary** is what individual specialists produce. The **content tree vocabulary** is what the correlation specialist produces after merging all specialist outputs into a single hierarchical document spine. The content tree uses PDF/UA (ISO 14289-1) tag names directly.
+The **elements vocabulary** is what individual specialists produce. The **content tree vocabulary** is what the correlation specialist produces after merging all specialist outputs into a single hierarchical document spine. The content tree uses PDF/UA (ISO 14289-1) tag names directly. The content tree describes one page; the **document keywords** roll-up is separate, because a page's keywords say little about the document as a whole. It is computed without a model and is not part of any page's spine.
 
 ---
 

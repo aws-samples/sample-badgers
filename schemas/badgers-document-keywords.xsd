@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  BADGERS Document Keywords Schema v1.0
+  =====================================
+  The document-level keyword roll-up. The per-page keyword/topic tagger works one page at a
+  time; this element merges those results for the whole document. It is computed by counting,
+  with no model: terms are matched on normalised wording (case, spacing and edge punctuation),
+  so synonyms stay separate and nothing is stemmed.
+
+  It is not part of a page's unified_document (badgers-content-tree.xsd), which describes one
+  page. It appears as the first child of <document_spine> in the report's document index and
+  as the `document_keywords` object in the report manifest.
+
+  Namespace:  none (the element is embedded in the report's document index)
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="unqualified">
+
+    <xs:element name="document_keywords">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="keyword" type="TermType" minOccurs="0" maxOccurs="unbounded"/>
+                <xs:element name="topic" type="TermType" minOccurs="0" maxOccurs="unbounded"/>
+                <xs:element name="cluster" type="ClusterType" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+            <xs:attribute name="pages_tagged" type="xs:nonNegativeInteger" use="required"/>
+            <xs:attribute name="pages_total" type="xs:nonNegativeInteger" use="required"/>
+        </xs:complexType>
+    </xs:element>
+
+    <!-- A keyword or topic. Ordered by pages it appears on, then rating, then mentions. -->
+    <xs:complexType name="TermType">
+        <xs:simpleContent>
+            <xs:extension base="xs:string">
+                <xs:attribute name="page_count" type="xs:positiveInteger" use="required"/>
+                <xs:attribute name="pages" type="xs:string" use="required">
+                    <xs:annotation><xs:documentation>Comma-separated page numbers.</xs:documentation></xs:annotation>
+                </xs:attribute>
+                <xs:attribute name="mentions" type="xs:positiveInteger" use="required"/>
+                <xs:attribute name="prominence" type="RatingType" use="optional">
+                    <xs:annotation><xs:documentation>Keywords: the highest prominence any page gave it.</xs:documentation></xs:annotation>
+                </xs:attribute>
+                <xs:attribute name="relevance" type="RelevanceType" use="optional">
+                    <xs:annotation><xs:documentation>Topics: the highest relevance any page gave it.</xs:documentation></xs:annotation>
+                </xs:attribute>
+                <xs:attribute name="confidence" type="RatingType" use="optional"/>
+                <xs:attribute name="intents" type="xs:string" use="optional">
+                    <xs:annotation><xs:documentation>Keywords: comma-separated intents seen.</xs:documentation></xs:annotation>
+                </xs:attribute>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
+
+    <!-- Clusters with the same name are merged; the text is the union of their keywords. -->
+    <xs:complexType name="ClusterType">
+        <xs:simpleContent>
+            <xs:extension base="xs:string">
+                <xs:attribute name="name" type="xs:string" use="required"/>
+                <xs:attribute name="page_count" type="xs:positiveInteger" use="required"/>
+                <xs:attribute name="pages" type="xs:string" use="required"/>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
+
+    <xs:simpleType name="RatingType">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value=""/>
+            <xs:enumeration value="high"/>
+            <xs:enumeration value="medium"/>
+            <xs:enumeration value="low"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="RelevanceType">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value=""/>
+            <xs:enumeration value="primary"/>
+            <xs:enumeration value="secondary"/>
+            <xs:enumeration value="tertiary"/>
+        </xs:restriction>
+    </xs:simpleType>
+</xs:schema>
