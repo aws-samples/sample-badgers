@@ -9,8 +9,9 @@ from pathlib import Path
 DEPLOYMENT = Path(__file__).resolve().parents[1]
 REPORT = DEPLOYMENT / "lambdas" / "code" / "html_report_specialist"
 sys.path.insert(0, str(REPORT))
+sys.path.insert(0, str(DEPLOYMENT / "badgers-foundation"))
 
-import document_keywords as dk  # noqa: E402
+from foundation import document_keywords as dk  # noqa: E402
 from renderer import build_document_index  # noqa: E402
 
 

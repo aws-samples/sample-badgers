@@ -131,6 +131,7 @@ Lambda execution role with:
 - `bedrock:InvokeModel` for foundation models
 - S3 read/write for config, source, output buckets
 - `dynamodb:PutItem/UpdateItem/GetItem/Query` on the jobs table, for subtask records
+- `dynamodb:Query` on the jobs table's `doc-index` only, so the report builder and the document finalizer can read this user's earlier jobs on a document
 - CloudWatch Logs
 
 ### Lambda (`lambda_stack.py`)

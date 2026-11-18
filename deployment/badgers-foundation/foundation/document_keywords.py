@@ -195,3 +195,45 @@ def to_xml(result: dict[str, Any], indent: str = "  ") -> list[str]:
         )
     lines.append(f"{pad}</document_keywords>")
     return lines
+
+
+# ── Reading one page's keyword result ───────────────────────────────
+
+_KEYWORD_CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
+KEYWORD_LISTS = {
+    "primary_keywords": (
+        ("keyword", "intent", "prominence", "excerpt_element_id", "confidence"),
+        40,
+    ),
+    "topics": (("topic", "relevance", "excerpt_element_id", "confidence"), 20),
+    "semantic_clusters": (("cluster_name", "keywords", "relationship"), 12),
+}
+
+
+def parse_keyword_result(text: str, uri: str) -> dict[str, Any] | None:
+    """Pick the fields the roll-up uses out of one keyword specialist result.
+
+    The result is an XML envelope whose specialized block holds the JSON in a CDATA
+    section; a bare JSON document is accepted too. Returns None when it holds nothing
+    usable.
+    """
+    import json
+
+    match = _KEYWORD_CDATA.search(text)
+    try:
+        document = json.loads(match.group(1) if match else text)
+    except ValueError:
+        return None
+    if not isinstance(document, dict):
+        return None
+    result: dict[str, Any] = {"source_uri": uri}
+    for name, (fields, limit) in KEYWORD_LISTS.items():
+        items = document.get(name)
+        if not isinstance(items, list):
+            continue
+        result[name] = [
+            {field: item[field] for field in fields if field in item}
+            for item in items[:limit]
+            if isinstance(item, dict)
+        ]
+    return result if len(result) > 1 else None

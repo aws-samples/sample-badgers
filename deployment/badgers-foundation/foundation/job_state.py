@@ -334,6 +334,26 @@ def set_report(
         logger.warning("job_state.set_report failed (job=%s): %s", job_id, e)
 
 
+def set_document_package(job_id: str, manifest_uri: str) -> None:
+    """Record the document package written for a job on its job-level row.
+
+    Conditional for the same reason as set_report: an unconditional update would create an
+    ownerless orchestrator row for a job that was never tracked.
+    """
+    if not (enabled() and job_id and manifest_uri):
+        return
+    try:
+        _table().update_item(
+            Key={"job_id": job_id, "subtask_id": ORCHESTRATOR_SUBTASK},
+            UpdateExpression="SET document_package_uri = :uri, #ttl = :ttl",
+            ExpressionAttributeNames={"#ttl": "ttl"},
+            ExpressionAttributeValues={":uri": manifest_uri, ":ttl": _ttl()},
+            ConditionExpression="attribute_exists(job_id)",
+        )
+    except Exception as e:
+        logger.warning("job_state.set_document_package failed (job=%s): %s", job_id, e)
+
+
 def increment_retry(job_id: str, subtask: str) -> int:
     """Atomically increment retry_count. Returns the new value (0 if disabled)."""
     if not (enabled() and job_id and subtask):

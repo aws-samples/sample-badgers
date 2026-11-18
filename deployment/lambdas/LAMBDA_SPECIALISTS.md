@@ -374,6 +374,17 @@ job_state.get_record(job_id, subtask)
 
 ---
 
+## 📦 Document Finalizer
+
+`document_finalizer` (tool `finalize_document_tool`) is deterministic: no model is called. The agent calls it once after the last page's keyword tagging and before the report. It reads every page's spine, finds each page's latest completed keyword result through the job records (across this user's earlier jobs on the document), and writes two files under `documents/{owner}/{job_id}/`:
+
+- `document_manifest.xml`: each page's spine, the specialist results the spine carries, its keyword result, and the roll-up.
+- `document_keywords.xml`: keywords, topics and clusters merged across pages by counting (`schemas/badgers-document-keywords.xsd`). Terms match on normalised wording, so synonyms stay separate.
+
+It records the manifest on the job-level row (`document_package_uri`), so the package exists whether or not a report is ever built. The report builder computes the same roll-up from the same code in `foundation/document_keywords.py`.
+
+The report builder also copies each specialist's result into the report (`pages/page-N-specialist-NN-<name>.xml`) so a report shows the output it was built from even after the system is tweaked and a page re-run. A result is copied only when this user's job records name it.
+
 ## 🔎 Region Inspection Specialist
 
 `region_inspector` is a code-based Gateway specialist exposed as `inspect_region_tool`. It is

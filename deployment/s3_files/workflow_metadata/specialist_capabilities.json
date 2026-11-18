@@ -24,6 +24,7 @@
     "code_block_specialist": { "capabilities": ["code_block"] },
     "scientific_specialist": { "capabilities": ["scientific"] },
     "keyword_topic_specialist": { "capabilities": ["keyword_topic"] },
+    "document_finalizer": { "capabilities": ["document_finalize"] },
     "html_report_specialist": { "capabilities": ["html_report"] },
     "image_enhancer": { "capabilities": ["image_enhancement"] },
     "region_inspector": { "capabilities": ["region_inspection"] },
