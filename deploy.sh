@@ -963,6 +963,8 @@ step_runtime() {
     return 1
   fi
   log_success "Image verified in ECR: ${RUNTIME_IMAGE_TAG}"
+  # Recorded so a later run, which makes a new tag, deploys the image that was pushed here.
+  set_state "runtime_image_tag" "\"${RUNTIME_IMAGE_TAG}\""
   mark_complete "runtime_image_pushed"
 
   ensure_xray_decision || return 1

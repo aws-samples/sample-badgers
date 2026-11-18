@@ -1203,8 +1203,34 @@ runtime_image_tag() {
   echo "websocket-$(date -u +%Y%m%d%H%M%S)"
 }
 
+# Keep the runtime pointed at the image step 6 actually pushed.
+#
+# runtime_image_tag() makes a new timestamp tag on every deploy.sh invocation, but step 6 is
+# skipped on resume once it is recorded complete, so the new tag is never pushed. Step 8's
+# `cdk deploy` includes the RuntimeWebSocket stack as a dependency, and it was updated to a
+# tag that does not exist ("The specified image identifier does not exist in the repository").
+# So once the image is pushed, every later cdk run uses the tag that was pushed: the one
+# recorded in the state file, or for a deployment that predates the record, the newest
+# websocket-* tag in ECR.
+use_pushed_runtime_image_tag() {
+  check_completed "runtime_image_pushed" || return 0
+  local tag
+  tag="$(get_state "runtime_image_tag")"
+  if [ -z "${tag}" ] && [ -n "${ECR_REPO_NAME:-}" ]; then
+    tag="$(aws ecr describe-images --repository-name "${ECR_REPO_NAME}" --region "${AWS_REGION}" --no-cli-pager --query "sort_by(imageDetails[?imageTags && imageTags[?starts_with(@, 'websocket-')]], &imagePushedAt)[-1].imageTags[?starts_with(@, 'websocket-')] | [0]" --output text 2>/dev/null)"
+    [ "${tag}" = "None" ] && tag=""
+    [ -n "${tag}" ] && set_state "runtime_image_tag" "\"${tag}\""
+  fi
+  if [ -n "${tag}" ] && [ "${tag}" != "${RUNTIME_IMAGE_TAG:-}" ]; then
+    log_info "Runtime image tag: ${tag} (already pushed; ${RUNTIME_IMAGE_TAG:-unset} is not in ECR)"
+    export RUNTIME_IMAGE_TAG="${tag}"
+  fi
+  return 0
+}
+
 export_cdk_env() {
   ensure_account
+  use_pushed_runtime_image_tag
   export DEPLOYMENT_ID
   export STACK_SUFFIX
   export STACK_PREFIX
