@@ -4,6 +4,8 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **The PDF-to-images converter accepts a PDF that qpdf repairs.** qpdf exits with status 3 when it finishes with warnings, such as "object has offset 0" from a damaged cross-reference table, and it still writes a usable file. The converter treated any non-zero status as failure, so such a PDF failed with "qpdf decryption failed". Status 0 and 3 are now accepted (3 is logged as a warning), status 2 and an empty result still fail. The change reaches AWS when the specialists stack is deployed (step 4).
+
 - **A resumed deploy no longer points the runtime at an image that was never pushed.** Each `deploy.sh` run makes a new timestamped runtime image tag, but step 6 is skipped on resume once it is recorded complete, so that tag was never pushed. Step 8's `cdk deploy` includes the RuntimeWebSocket stack as a dependency and updated it to the missing tag, which failed with "The specified image identifier does not exist in the repository" and rolled the stack back. Step 6 now records the tag it pushed (`runtime_image_tag` in the state file), and every later CDK run reuses it while the image is recorded as pushed. A deployment from before this change falls back to the newest `websocket-*` tag in ECR. Re-running step 6 or changing something that invalidates the image still builds and deploys a new tag.
 
 - **The wizard keeps "Preflight passed" after a deployment starts or fails.** It tied a passed
