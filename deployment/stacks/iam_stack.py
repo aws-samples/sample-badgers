@@ -221,6 +221,17 @@ class IAMStack(Stack):
                     resources=[jobs_table.table_arn],
                 )
             )
+            # The report builder lists a document's earlier jobs through doc-index so a
+            # report requested after a later run includes it. Query only, on that one
+            # index.
+            self.lambda_role.add_to_policy(
+                iam.PolicyStatement(
+                    sid="DynamoDBJobStateDocIndex",
+                    effect=iam.Effect.ALLOW,
+                    actions=["dynamodb:Query"],
+                    resources=[f"{jobs_table.table_arn}/index/doc-index"],
+                )
+            )
 
         # S3 access for specific buckets (config and output only)
         # Additional bucket access should be granted explicitly

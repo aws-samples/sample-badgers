@@ -219,6 +219,7 @@
         <description>After all page correlations complete, generate one durable document report.</description>
         <rules>
             <rule>Call generate_html_report_tool exactly once per document.</rule>
+            <rule>Refresh: when the user asks you to re-run a specialist on pages of a document that already has a report, and that run succeeds, call generate_html_report_tool once more with the same pages. The new report includes every earlier run of the document, shows each failed and retried attempt, and replaces the earlier report as the newest one. Do not refresh when the re-run failed.</rule>
             <rule>Preserve the original page order in the pages array.</rule>
             <rule>Use the original uploaded source S3 URI as source_document_path.</rule>
             <rule>For visual pages, pass the correlation URI and page image URI. For a native PDF/DOCX or accepted Textract page, pass its canonical spine URI and the appropriate processing_mode; native pages may omit a page image.</rule>
