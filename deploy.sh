@@ -11,14 +11,18 @@ set -euo pipefail
 #   ./deploy.sh full 9      # Run every Full deployment step
 #   ./deploy.sh specialists --pack tables-and-forms 9
 #   ./deploy.sh configure --ui # Open the local deployment wizard
-#   ./deploy.sh preflight   # Validate the selected product before deployment
+#   ./deploy.sh full preflight
+#                           # Validate the selected product before deployment (name the product
+#                           # first, or a bare "preflight" opens the product chooser)
 #   ./deploy.sh models      # Show the model guide and the last saved account check
 #   ./deploy.sh models discover [--region R] [--no-probe]
 #                           # Check which Bedrock models this account can use (changes nothing)
 #   ./deploy.sh models map resolve|set|confirm|show --state FILE --profile PRODUCT
 #                           # Map each specialist onto a model this account can use
-#   ./deploy.sh resume      # Pick a deployment, then run only its remaining steps
-#   ./deploy.sh 4           # Pick a deployment, then run option 4 directly
+#   ./deploy.sh full resume # Pick a deployment, then run only its remaining steps
+#                           # (headless and specialists work the same; without a product
+#                           # first, deploy.sh opens the product chooser instead)
+#   ./deploy.sh full 4      # Pick a deployment, then run option 4 directly
 #
 # DEPLOYMENT_ID is always chosen interactively and is ignored if exported, so a stale
 # value in your shell cannot target the wrong deployment.
