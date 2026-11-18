@@ -4,6 +4,8 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **A resumed deploy no longer points the runtime at an image that was never pushed.** Each `deploy.sh` run makes a new timestamped runtime image tag, but step 6 is skipped on resume once it is recorded complete, so that tag was never pushed. Step 8's `cdk deploy` includes the RuntimeWebSocket stack as a dependency and updated it to the missing tag, which failed with "The specified image identifier does not exist in the repository" and rolled the stack back. Step 6 now records the tag it pushed (`runtime_image_tag` in the state file), and every later CDK run reuses it while the image is recorded as pushed. A deployment from before this change falls back to the newest `websocket-*` tag in ECR. Re-running step 6 or changing something that invalidates the image still builds and deploys a new tag.
+
 - **The wizard keeps "Preflight passed" after a deployment starts or fails.** It tied a passed
   preflight to a hash of the whole state file. `deploy.sh` writes its progress flags into that file
   and a resumed run re-runs preflight, which re-saves the model mapping's timestamps, so the page
