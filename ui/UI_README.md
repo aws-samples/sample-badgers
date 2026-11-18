@@ -195,7 +195,10 @@ authenticated and scoped to the caller.
 | `GET /api/reports/:id/pages/:n/enhanced-image`       | The enhanced copy, when the run made one   |
 | `GET /api/reports/:id/pages/:n/inspections/:i/image` | The durable PNG crop for inspection `i`    |
 | `GET /api/reports/:id/pages/:n/xml`                  | The correlated page spine for one page     |
+| `GET /api/reports/:id/pages/:n/specialists/:i/output` | One specialist's result as the report was built from it |
 | `GET /api/reports/:id/download`                      | The offline single-file HTML report        |
+
+The specialist output route takes `i` as a position in the page's `specialists` list, never a key or URI, and serves only the `output_key` that the caller's own manifest declares (confined to the report's prefix like every other key). It returns 404 when that specialist has no retained output, which is true of every specialist in a report built before outputs were copied. The Specialists tab shows a View XML button only when `output_key` is present.
 
 `enhanced-image` returns **404 rather than an error** when the page has no
 `enhanced_image_key`: a clean page is never enhanced, and reports generated before that

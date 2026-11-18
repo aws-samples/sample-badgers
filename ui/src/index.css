@@ -1271,3 +1271,113 @@ pre.eval-result-output {
         grid-template-columns: 1fr 1fr;
     }
 }
+/* Specialist output viewer: one specialist's result in a modal */
+.report-view-xml {
+    margin-left: 8px;
+    padding: 1px 8px;
+    font-size: 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-hover);
+    color: var(--text);
+    cursor: pointer;
+}
+
+.report-view-xml:hover {
+    border-color: var(--accent-border);
+    color: var(--accent);
+}
+
+.report-output-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(19, 25, 32, 0.6);
+}
+
+.report-output-modal {
+    display: flex;
+    flex-direction: column;
+    width: min(1100px, 100%);
+    max-height: 92vh;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+.report-output-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+}
+
+.report-output-head b {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.report-output-head span {
+    color: var(--text-dim);
+}
+
+.report-output-head button {
+    padding: 3px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-hover);
+    color: var(--text);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.report-output-head button[aria-pressed="true"] {
+    border-color: var(--accent-border);
+    color: var(--accent);
+}
+
+.report-output-source {
+    padding: 4px 14px;
+    color: var(--text-dim);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.report-output-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background: #191724;
+    font-size: 12px;
+}
+
+.report-output-body pre {
+    margin: 0;
+    padding: 14px;
+    color: #e6e1ff;
+    white-space: pre;
+}
+
+.report-output-body.wrap pre,
+.report-output-body pre.wrap {
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.report-output-note {
+    padding: 14px;
+    color: #cfc9e8;
+}

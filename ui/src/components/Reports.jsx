@@ -281,6 +281,80 @@ function Metric({ label, value }) {
   return <div><label>{label}</label><b>{value ?? 0}</b></div>
 }
 
+// One specialist's result as the report was built from it, in a modal. The server is asked for
+// it by position in the manifest's list, so the browser never names a key or URI.
+const MAX_HIGHLIGHT_CHARS = 1500000
+
+function SpecialistOutputModal({ reportId, pageNumber, index, specialist, onClose }) {
+  const [text, setText] = useState('')
+  const [error, setError] = useState('')
+  const [wrap, setWrap] = useState(false)
+  const closeRef = React.useRef(null)
+
+  useEffect(() => {
+    let cancelled = false
+    setText('')
+    setError('')
+    fetch(`/api/reports/${encodeURIComponent(reportId)}/pages/${encodeURIComponent(pageNumber)}/specialists/${index}/output`)
+      .then(async response => {
+        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `HTTP ${response.status}`)
+        return response.text()
+      })
+      .then(body => { if (!cancelled) setText(body) })
+      .catch(e => { if (!cancelled) setError(e.message) })
+    return () => { cancelled = true }
+  }, [reportId, pageNumber, index])
+
+  useEffect(() => {
+    closeRef.current?.focus()
+    const onKey = event => { if (event.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const trimmed = text.trimStart()
+  const isJson = trimmed.startsWith('{') || trimmed.startsWith('[')
+  const filename = `${specialist.name || 'specialist'}-page-${pageNumber}.${isJson ? 'json' : 'xml'}`
+
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  let body
+  if (error) body = <p className="report-output-note">Could not load this output: {error}</p>
+  else if (!text) body = <p className="report-output-note">Loading…</p>
+  else if (text.length > MAX_HIGHLIGHT_CHARS) body = <pre className={wrap ? 'wrap' : ''}>{text}</pre>
+  else {
+    try {
+      body = <ShikiHighlighter language={isJson ? 'json' : 'xml'} theme="github-dark">{text}</ShikiHighlighter>
+    } catch {
+      body = <pre className={wrap ? 'wrap' : ''}>{text}</pre>
+    }
+  }
+
+  return (
+    <div className="report-output-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
+      <div className="report-output-modal" role="dialog" aria-modal="true" aria-label={`${specialist.name} output, page ${pageNumber}`}>
+        <div className="report-output-head">
+          <b>{specialist.name} · page {pageNumber}</b>
+          <span>{specialist.output_bytes ? `${specialist.output_bytes.toLocaleString()} bytes` : ''}</span>
+          <button onClick={() => setWrap(value => !value)} aria-pressed={wrap}>Wrap</button>
+          <CopyButton getText={() => text} label="Copy output" />
+          <button onClick={download} disabled={!text}>Download</button>
+          <button ref={closeRef} onClick={onClose}>Close</button>
+        </div>
+        <small className="report-output-source">{specialist.s3_uri}</small>
+        <div className={`report-output-body${wrap ? ' wrap' : ''}`}>{body}</div>
+      </div>
+    </div>
+  )
+}
+
 // The copy control sits outside the scrolling element so it stays pinned to the
 // visible corner instead of scrolling away with the document.
 function XmlPane({ xml }) {
@@ -340,6 +414,8 @@ function InspectionCards({ inspections, inspectionUrls, selectedIndex, onSelect 
 }
 
 function PageReader({ manifest, page, pageIndex, setPageIndex, imageUrl, enhancedImageUrl, inspectionUrls, selectedInspectionIndex, setSelectedInspectionIndex, imageTab, setImageTab, xml, spineTab, setSpineTab, pageSpecialists, onIndex }) {
+  const [outputIndex, setOutputIndex] = useState(-1)
+  useEffect(() => { setOutputIndex(-1) }, [page.page_number])
   const inspections = page.inspections || []
   const selectedInspection = selectedInspectionIndex == null ? null : inspections[selectedInspectionIndex]
   const selectedInspectionUrl = selectedInspectionIndex == null ? '' : inspectionUrls[selectedInspectionIndex]
@@ -379,7 +455,7 @@ function PageReader({ manifest, page, pageIndex, setPageIndex, imageUrl, enhance
         {spineTab === 'rendered' && <div className="report-spine-scroll"><div className="report-callout"><b>Page {page.page_number} synthesis</b><br />{page.summary}</div><div className="report-tree">{(page.elements || []).map((element, index) => <div className="report-tree-node" key={element.id || index} style={{ marginLeft: Math.min(element.depth || 0, 5) * 16 }}><span>{element.tag || 'P'}</span>{element.text}<small>{element.id}</small></div>)}</div></div>}
         {spineTab === 'inspections' && <div className="report-spine-scroll"><InspectionCards inspections={inspections} inspectionUrls={inspectionUrls} selectedIndex={selectedInspectionIndex} onSelect={selectInspection} /></div>}
         {spineTab === 'xml' && <XmlPane xml={xml} />}
-        {spineTab === 'results' && <div className="report-spine-scroll">{pageSpecialists.map((specialist, index) => <div className="report-result" key={`${specialist.name}-${index}`}><b>{specialist.name}</b><em>✓ COMPLETE</em><small>{specialist.s3_uri || 'Artifact retained'}</small></div>)}</div>}
+        {spineTab === 'results' && <div className="report-spine-scroll">{pageSpecialists.map((specialist, index) => <div className="report-result" key={`${specialist.name}-${index}`}><b>{specialist.name}</b><em>✓ COMPLETE</em>{specialist.output_key ? <button className="report-view-xml" onClick={() => setOutputIndex(index)}>View XML</button> : <small>{specialist.output_status ? `Output not retained (${specialist.output_status})` : 'Output was not copied into this older report'}</small>}<small>{specialist.s3_uri || 'Artifact retained'}</small></div>)}{outputIndex >= 0 && pageSpecialists[outputIndex] && <SpecialistOutputModal reportId={manifest.report_id} pageNumber={page.page_number} index={outputIndex} specialist={pageSpecialists[outputIndex]} onClose={() => setOutputIndex(-1)} />}</div>}
         {spineTab === 'audit' && <div className="report-spine-scroll">{(page.audit || []).length ? page.audit.map((record, index) => {
           const attempts = record.attempts || []
           const retried = attempts.length > 1

@@ -188,6 +188,11 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             for (const inspection of page.inspections || []) {
                 if (inspection.crop_image_key) declaredKeys.push(inspection.crop_image_key);
             }
+            // The report's copy of each specialist's result. Optional: reports built
+            // before specialist outputs were copied have none.
+            for (const specialist of page.specialists || []) {
+                if (specialist && specialist.output_key) declaredKeys.push(specialist.output_key);
+            }
         }
         if (declaredKeys.some(key => typeof key !== 'string' || !key.startsWith(prefix))) {
             throw Object.assign(new Error('Invalid report manifest'), { status: 500 });
@@ -629,6 +634,31 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                 return res.status(404).json({ error: 'Inspection crop not found' });
             }
             await sendReportObject(res, inspection.crop_image_key, 'image/png');
+        } catch (e) {
+            if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });
+        }
+    });
+
+    // One specialist's result as the report was built from it. The caller names a
+    // position in the manifest's list, never a key or URI, so only objects the
+    // owner's own manifest declared (and loadReportManifest confined to the
+    // report's prefix) can be read.
+    app.get('/api/reports/:reportId/pages/:pageNumber/specialists/:specialistIndex/output', async (req, res) => {
+        try {
+            const { manifest } = await loadReportManifest(req, req.params.reportId);
+            const page = (manifest.pages || []).find(item => String(item.page_number) === req.params.pageNumber);
+            if (!page) return res.status(404).json({ error: 'Page not found' });
+            if (!/^(0|[1-9][0-9]*)$/.test(req.params.specialistIndex)) {
+                return res.status(400).json({ error: 'Invalid specialist index' });
+            }
+            const specialist = (page.specialists || [])[Number(req.params.specialistIndex)];
+            if (!specialist?.output_key) {
+                return res.status(404).json({ error: 'Specialist output not retained' });
+            }
+            const contentType = specialist.output_key.endsWith('.json')
+                ? 'application/json; charset=utf-8'
+                : 'application/xml; charset=utf-8';
+            await sendReportObject(res, specialist.output_key, contentType);
         } catch (e) {
             if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });
         }

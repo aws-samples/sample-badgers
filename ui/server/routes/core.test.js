@@ -4,12 +4,14 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
+import { S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { mountCoreRoutes } from './core.js';
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'badgers-core-routes-'));
 process.env.CHAT_LOGS_DIR = join(tempRoot, 'chat_sessions');
 process.env.JOBS_TABLE_NAME = 'test-jobs';
+process.env.S3_OUTPUT_BUCKET = 'test-output';
 
 const routes = new Map();
 const app = {
@@ -109,5 +111,64 @@ test('job routes require the owner on the orchestrator record', async () => {
         assert.deepEqual(foreignDocJobs.body, { doc_id: 'shared-doc', jobs: [] });
     } finally {
         DynamoDBDocumentClient.prototype.send = originalSend;
+    }
+});
+
+test('a specialist output is served only from the callers own report, by position', async () => {
+    const prefix = `reports/${ownerDir('alice-sub')}/rep1/`;
+    const outputKey = `${prefix}pages/page-1-specialist-01-table.xml`;
+    const objects = new Map();
+    const manifest = (extra = {}) => ({
+        owner_sub: 'alice-sub',
+        report_id: 'rep1',
+        manifest_key: `${prefix}manifest.json`,
+        html_key: `${prefix}report.html`,
+        pages: [{
+            page_number: '1',
+            image_key: `${prefix}pages/page-1.jpg`,
+            spine_key: `${prefix}pages/page-1.xml`,
+            specialists: [{ name: 'table', output_key: outputKey }, { name: 'keyword', output_key: '' }],
+            ...extra,
+        }],
+    });
+    objects.set(`${prefix}manifest.json`, JSON.stringify(manifest()));
+    objects.set(outputKey, '<response specialist="table"/>');
+
+    const original = S3Client.prototype.send;
+    S3Client.prototype.send = async function send(command) {
+        const body = objects.get(command.input.Key);
+        if (body === undefined) throw new Error('NoSuchKey');
+        return { Body: { transformToString: async () => body, transformToByteArray: async () => Buffer.from(body) } };
+    };
+    const binary = () => ({
+        statusCode: 200, headers: {}, body: undefined, headersSent: false,
+        status(code) { this.statusCode = code; return this; },
+        json(body) { this.body = body; return this; },
+        setHeader(key, value) { this.headers[key] = value; },
+        send(body) { this.body = body; return this; },
+    });
+    const path = 'GET /api/reports/:reportId/pages/:pageNumber/specialists/:specialistIndex/output';
+    const call = async (sub, specialistIndex) => {
+        const res = binary();
+        await routes.get(path)({ user: { sub }, params: { reportId: 'rep1', pageNumber: '1', specialistIndex } }, res);
+        return res;
+    };
+    try {
+        const ok = await call('alice-sub', '0');
+        assert.equal(ok.statusCode, 200);
+        assert.equal(Buffer.from(ok.body).toString(), '<response specialist="table"/>');
+        assert.match(ok.headers['Content-Type'], /xml/);
+
+        assert.equal((await call('alice-sub', '1')).statusCode, 404, 'an output that was not retained');
+        assert.equal((await call('alice-sub', '7')).statusCode, 404, 'no such specialist');
+        assert.equal((await call('alice-sub', '../0')).statusCode, 400, 'the index is a number, not a path');
+        assert.equal((await call('bob-sub', '0')).statusCode, 404, 'a different users report is not found');
+
+        objects.set(`${prefix}manifest.json`, JSON.stringify(manifest({
+            specialists: [{ name: 'table', output_key: 'reports/someone-else/rep1/x.xml' }],
+        })));
+        assert.equal((await call('alice-sub', '0')).statusCode, 500, 'a key outside the report prefix is refused');
+    } finally {
+        S3Client.prototype.send = original;
     }
 });
