@@ -380,3 +380,108 @@ def get_job_records(job_id: str) -> list[dict[str, Any]]:
     except Exception as e:
         logger.warning("job_state.get_job_records failed (job=%s): %s", job_id, e)
         return []
+
+
+# ── Cross-job read helpers ──────────────────────────────────────────
+
+#: Most recent jobs of one document that a report will draw on.
+MAX_DOCUMENT_JOBS = 25
+_MAX_DOCUMENT_QUERY_PAGES = 20
+
+
+def get_document_job_ids(doc_id: str, limit: int = MAX_DOCUMENT_JOBS) -> list[str]:
+    """Job ids that have worked on one document, newest first (via doc-index)."""
+    if not (enabled() and doc_id):
+        return []
+    job_ids: list[str] = []
+    start_key = None
+    try:
+        for _ in range(_MAX_DOCUMENT_QUERY_PAGES):
+            kwargs: dict[str, Any] = {
+                "IndexName": "doc-index",
+                "KeyConditionExpression": "doc_id = :doc",
+                "ExpressionAttributeValues": {":doc": doc_id},
+                "ProjectionExpression": "job_id",
+                "ScanIndexForward": False,
+            }
+            if start_key:
+                kwargs["ExclusiveStartKey"] = start_key
+            resp = _table().query(**kwargs)
+            for item in resp.get("Items", []) or []:
+                job_id = str(item.get("job_id") or "")
+                if job_id and job_id not in job_ids:
+                    job_ids.append(job_id)
+            start_key = resp.get("LastEvaluatedKey")
+            if len(job_ids) >= limit or not start_key:
+                break
+    except Exception as e:
+        logger.warning("job_state.get_document_job_ids failed (doc=%s): %s", doc_id, e)
+    return job_ids[:limit]
+
+
+def _row_attempts(record: dict[str, Any]) -> list[dict[str, Any]]:
+    recorded = record.get("attempts")
+    if isinstance(recorded, list) and recorded:
+        return [dict(a) for a in recorded if isinstance(a, dict)]
+    if not record.get("status"):
+        return []
+    return [
+        {
+            "status": record.get("status", ""),
+            "started_at": record.get("started_at", ""),
+            "completed_at": record.get("completed_at", ""),
+            "error": record.get("error", ""),
+        }
+    ]
+
+
+def merge_job_records(
+    primary: list[dict[str, Any]], others: list[list[dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    """One record set that spans several jobs of the same document.
+
+    A later turn can re-run a specialist for a page an earlier turn already covered.
+    That is a new job, so it writes its own row. Rows for the same subtask are folded
+    together: the row that started last supplies the status and result, and `attempts`
+    holds every attempt across the jobs, oldest first. The orchestrator row is always the
+    primary job's, since that row is what ownership is checked against.
+    """
+    by_subtask: dict[str, list[dict[str, Any]]] = {}
+    for records in [primary, *others]:
+        for record in records:
+            subtask = str(record.get("subtask_id") or "")
+            if subtask and subtask != ORCHESTRATOR_SUBTASK:
+                by_subtask.setdefault(subtask, []).append(record)
+    merged = [r for r in primary if r.get("subtask_id") == ORCHESTRATOR_SUBTASK]
+    for rows in by_subtask.values():
+        latest = dict(max(rows, key=lambda r: str(r.get("started_at") or "")))
+        attempts = sorted(
+            (a for row in rows for a in _row_attempts(row)),
+            key=lambda a: str(a.get("started_at") or ""),
+        )
+        if len(rows) > 1:
+            latest["attempts"] = attempts
+            latest["attempt_count"] = len(attempts)
+        merged.append(latest)
+    return merged
+
+
+def get_document_records(
+    doc_id: str, owner_sub: str, job_id: str, primary: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """`primary` (this job's rows) merged with the same user's earlier jobs on the document.
+
+    Other jobs count only when their job-level row names the same document and owner, so
+    one user's report never draws on another user's analysis.
+    """
+    others: list[list[dict[str, Any]]] = []
+    for other_id in get_document_job_ids(doc_id):
+        if other_id == job_id:
+            continue
+        rows = get_job_records(other_id)
+        head = next(
+            (r for r in rows if r.get("subtask_id") == ORCHESTRATOR_SUBTASK), None
+        )
+        if head and head.get("owner_sub") == owner_sub and head.get("doc_id") == doc_id:
+            others.append(rows)
+    return merge_job_records(primary, others)

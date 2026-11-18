@@ -127,6 +127,11 @@ def lambda_handler(
             raise ValueError("Report document does not match the analysis job")
         if job_row.get("owner_sub") != user_id:
             raise ValueError("Report user does not own the analysis job")
+        # A report asked for after a later run (a retry in a new turn) must show that
+        # run, so draw on this user's earlier jobs on the same document as well.
+        job_records = job_state.get_document_records(
+            doc_id, user_id, job_id, job_records
+        )
         correlation_records = {
             str(record.get("result_s3_key") or ""): record
             for record in job_records
