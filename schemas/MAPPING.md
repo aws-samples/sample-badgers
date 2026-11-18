@@ -11,6 +11,7 @@ BADGERS uses two complementary vocabularies at different stages of the pipeline:
 | **Elements** | [`badgers-elements.xsd`](badgers-elements.xsd) | Analysis (per-specialist) | Semantic content classification — "what is this?" |
 | **Content Tree** (Spine) | [`badgers-content-tree.xsd`](badgers-content-tree.xsd) | Correlation (unified output) | PDF/UA structure tagging — "how should this be tagged?" |
 | **Document Keywords** | [`badgers-document-keywords.xsd`](badgers-document-keywords.xsd) | Report (whole document) | Keywords, topics and clusters merged across pages by counting — "what is the document about?" |
+| **Specialist Outputs** | [`badgers-specialist-outputs.xsd`](badgers-specialist-outputs.xsd) | Analysis (per-specialist envelope) | The envelope every specialist writes and the sections its `<specialized>` block may hold |
 
 The **elements vocabulary** is what individual specialists produce. The **content tree vocabulary** is what the correlation specialist produces after merging all specialist outputs into a single hierarchical document spine. The content tree uses PDF/UA (ISO 14289-1) tag names directly. The content tree describes one page; the **document keywords** roll-up is separate, because a page's keywords say little about the document as a whole. It is computed without a model and is not part of any page's spine.
 
@@ -140,3 +141,13 @@ unchanged apart from the lowercase element name. They have no PDF/UA equivalent.
 ## Versioning
 
 This mapping tracks BADGERS v5.0 (September 2026). The content tree schema version is `2.0` (introduced with the hierarchical `content_tree` replacing the flat `content_spine`). The elements vocabulary has no independent version number — it tracks the BADGERS release.
+
+---
+
+## Specialist outputs in the spine
+
+A page's `<unified_document>` carries every specialist's own result in an optional `<specialist_outputs>` block after `<raw_outputs>`. The correlation specialist's code adds it after the model has answered, copying each result's `<specialized>` section verbatim, so it does not depend on the model having copied anything and a page spine is complete without a report. Each entry has a `status`: `attached`, `raw` (no specialized section; the whole result is kept as text), `unparsed`, `omitted` (over the size cap; only the S3 URI is kept) or `unreadable`.
+
+The model's part is `<specialist_ref specialist="…" ref="…"/>` inside an element's `<enrichments>`, which says which element a result with no dedicated enrichment (anything other than chart, table or diagram) describes.
+
+`badgers-specialist-outputs.xsd` was built from the specialists' format prompts and describes what they are asked to return, not what any model has returned. It checks the envelope and the section names; the inside of each section is open. Specialists with no format prompt of their own (scientific, editorial, page, pptx gestalt, docx structure, region inspector, image enhancer) are carried with status `raw` until each gets one.

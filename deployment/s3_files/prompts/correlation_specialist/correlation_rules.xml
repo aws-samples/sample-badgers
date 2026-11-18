@@ -90,6 +90,11 @@ Updated for schema_version 2.0 — hierarchical content_tree.
         <description>Include the FULL structure from diagram/table/chart specialists in the enrichment — do not summarize or truncate. This data is used for enhanced accessibility descriptions and data extraction.</description>
     </rule>
 
+    <rule priority="high">
+        <name>Specialists without a dedicated enrichment</name>
+        <description>Chart, table and diagram results have their own enrichment elements. For every OTHER specialist result you are given (code_block, decision_tree, handwriting, handwriting_math, war_map, edu_transcript, layout, scientific, general visual, metadata and so on), add a specialist_ref inside the enrichments of the element it describes: &lt;specialist_ref specialist="{SPECIALIST_NAME}" ref="{ELEMENT_OR_REGION_ID_IN_THAT_RESULT}"/&gt;. Use the specialist name you were given for that result, and put ref only when the result identifies the item. The result itself is copied into the page afterwards by the system, so do NOT copy it, summarize it, or write a specialist_outputs section. specialist_ref only says which element it belongs to.</description>
+    </rule>
+
     <rule priority="critical">
         <name>Evidence-based relationships only</name>
         <description>Every cross-reference (text references figure, figure illustrates text) MUST have explicit evidence. Do not guess or assume relationships. If the text says "as shown in Figure 3" that is evidence. If a paragraph merely discusses a topic that a figure also covers, that is a weaker relationship — note the evidence strength.</description>

@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  BADGERS Specialist Output Envelope Schema v1.0
+  ==============================================
+  The envelope every specialist that uses the common format writes, and the sections its
+  <specialized> block may hold. It is what the correlation specialist copies, verbatim, into
+  a page spine's <specialist_outputs> (see badgers-content-tree.xsd).
+
+  Built from the specialists' own format prompts (deployment/s3_files/prompts/*/*_format.xml),
+  which are the definition of what each specialist is asked to return. It describes what the
+  prompts request, not what any model has returned, and the inside of each section is open:
+  the envelope, the sections and their names are checked; their child elements are not.
+
+  Specialized types covered (the `type` attribute of <specialized>):
+    chart, classification, code_block, decision_tree, diagram, educational_transcript,
+    document_elements, full_text, visual_element, handwriting_math, handwriting,
+    keyword_topic, layout, metadata, mads, mods, robust_elements, table, war_map
+
+  Not covered, because they have no format prompt of their own: scientific_specialist,
+  editorial_specialist, page_specialist, pptx_gestalt_specialist, docx_structure_specialist,
+  region_inspector and image_enhancer. Their results are carried in a spine with status "raw"
+  (the whole result as text) until each gets a format.
+
+  Which child sections each type uses:
+    chart, code_block, decision_tree, diagram, educational_transcript, metadata,
+    robust_elements, table, war_map ........ elements
+    document_elements ..................... format_styles, elements
+    visual_element ........................ visual_styles, elements
+    handwriting ........................... elements, document_assessment
+    layout ................................ document_info, overall_layout, elements
+    classification ........................ content_description, quality_assessment,
+                                            classification_examples
+    full_text ............................. page_summary
+    handwriting_math ...................... color_map, layout_pattern, solution_chains,
+                                            geometric_figures, uncertain_elements,
+                                            illegible_sections, page_assessment
+    mods / mads ........................... mods / mads (Library of Congress records)
+    keyword_topic ......................... text only: the result as JSON in a CDATA section
+
+  No target namespace: specialist output is not namespaced.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="unqualified">
+
+    <xs:element name="response">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="metadata" type="OpenType"/>
+                <xs:element name="common_spine" type="CommonSpineType" minOccurs="0"/>
+                <xs:element name="topical_analysis" type="xs:string" minOccurs="0"/>
+                <xs:element name="specialized" type="SpecializedType" minOccurs="0"/>
+            </xs:sequence>
+            <xs:attribute name="specialist" type="xs:string" use="required"/>
+            <xs:attribute name="schema_version" type="xs:string" use="required"/>
+            <xs:attribute name="page" type="xs:string" use="required"/>
+            <xs:attribute name="session_id" type="xs:string" use="required"/>
+        </xs:complexType>
+    </xs:element>
+
+    <!-- metadata holds source_image, specialist_name, timestamp, page_number, examples_count,
+         element_count and confidence, and several specialists add fields of their own
+         (specialist_version, page_dimensions, ...), so it is open. -->
+
+    <!-- The page's text in reading order, as flat elements. -->
+    <xs:complexType name="CommonSpineType">
+        <xs:sequence>
+            <xs:element name="element" type="SpineElementType" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <xs:attribute name="element_count" type="xs:string"/>
+    </xs:complexType>
+
+    <!-- text, alt_text and caption, and any extra fields a specialist adds (latex, ...). -->
+    <xs:complexType name="SpineElementType" mixed="true">
+        <xs:sequence>
+            <xs:any namespace="##local" processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <xs:anyAttribute processContents="lax"/>
+    </xs:complexType>
+
+    <!-- Open content: any unqualified elements, any text. -->
+    <xs:complexType name="OpenType" mixed="true">
+        <xs:sequence>
+            <xs:any namespace="##local" processContents="lax" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+        <xs:anyAttribute processContents="lax"/>
+    </xs:complexType>
+
+    <!-- A list of typed entries: <element type="..."> with the specialist's own children. -->
+    <xs:complexType name="EntriesType">
+        <xs:sequence>
+            <xs:element name="element" type="OpenType" minOccurs="0" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="SpecializedType" mixed="true">
+        <xs:annotation>
+            <xs:documentation>
+                Text is allowed because the keyword/topic result is JSON in a CDATA section.
+            </xs:documentation>
+        </xs:annotation>
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="elements" type="EntriesType"/>
+            <xs:element name="format_styles" type="OpenType"/>
+            <xs:element name="visual_styles" type="OpenType"/>
+            <xs:element name="page_summary" type="OpenType"/>
+            <xs:element name="content_description" type="OpenType"/>
+            <xs:element name="quality_assessment" type="OpenType"/>
+            <xs:element name="classification_examples" type="OpenType"/>
+            <xs:element name="color_map" type="OpenType"/>
+            <xs:element name="layout_pattern" type="OpenType"/>
+            <xs:element name="solution_chains" type="OpenType"/>
+            <xs:element name="geometric_figures" type="OpenType"/>
+            <xs:element name="uncertain_elements" type="OpenType"/>
+            <xs:element name="illegible_sections" type="OpenType"/>
+            <xs:element name="page_assessment" type="OpenType"/>
+            <xs:element name="document_assessment" type="OpenType"/>
+            <xs:element name="document_info" type="OpenType"/>
+            <xs:element name="overall_layout" type="OpenType"/>
+            <xs:element name="mods" type="OpenType"/>
+            <xs:element name="mads" type="OpenType"/>
+        </xs:choice>
+        <xs:attribute name="type" type="KnownSpecializedType" use="required"/>
+        <xs:attribute name="format" type="xs:string" use="optional"/>
+    </xs:complexType>
+
+    <xs:simpleType name="KnownSpecializedType">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="chart"/>
+            <xs:enumeration value="classification"/>
+            <xs:enumeration value="code_block"/>
+            <xs:enumeration value="decision_tree"/>
+            <xs:enumeration value="diagram"/>
+            <xs:enumeration value="educational_transcript"/>
+            <xs:enumeration value="document_elements"/>
+            <xs:enumeration value="full_text"/>
+            <xs:enumeration value="visual_element"/>
+            <xs:enumeration value="handwriting_math"/>
+            <xs:enumeration value="handwriting"/>
+            <xs:enumeration value="keyword_topic"/>
+            <xs:enumeration value="layout"/>
+            <xs:enumeration value="metadata"/>
+            <xs:enumeration value="mads"/>
+            <xs:enumeration value="mods"/>
+            <xs:enumeration value="robust_elements"/>
+            <xs:enumeration value="table"/>
+            <xs:enumeration value="war_map"/>
+        </xs:restriction>
+    </xs:simpleType>
+</xs:schema>

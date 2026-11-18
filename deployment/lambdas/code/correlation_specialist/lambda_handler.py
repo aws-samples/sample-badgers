@@ -19,7 +19,7 @@ from foundation.s3_config_loader import (
     load_manifest_from_s3,
     load_prompt_with_default,
 )
-from foundation import job_state, operation_state
+from foundation import job_state, operation_state, specialist_outputs
 
 logger = logging.getLogger()
 log_level = os.environ.get("LOGGING_LEVEL", "INFO").upper()
@@ -205,6 +205,22 @@ def lambda_handler(
 
         # Extract summary from the correlation_specialist output
         summary = _extract_summary(unified_document)
+
+        # Carry every specialist's own output into the spine in code, so it does not depend
+        # on the model having copied it and the spine is complete without a report.
+        try:
+            unified_document = specialist_outputs.attach(
+                unified_document,
+                [
+                    {"name": "full_text", "uri": full_text_uri, "content": full_text_content},
+                    *(
+                        {"name": item["name"], "uri": item["uri"], "content": item["content"]}
+                        for item in specialist_contents
+                    ),
+                ],
+            )
+        except Exception as error:  # noqa: BLE001 - the correlated tree is still good
+            logger.warning("Specialist outputs not attached to the spine: %s", error)
 
         # Save to S3
         output_bucket = os.environ.get("OUTPUT_BUCKET")
