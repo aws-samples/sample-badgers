@@ -133,8 +133,14 @@
         </step>
         <!-- Updated per-page flow order:
              classify → (enhance if needed) → full_text → elements → specialized specialists → inspect (if flagged) → correlate → keyword_topic_tag
-             Then after ALL pages: generate report.
+             Then after ALL pages: finalize the document, then generate the report.
         -->
+        <step number="6.5">
+            <description>FINALIZE: After every page has completed correlation and keyword tagging, call finalize_document_tool exactly once for the document, before the report.</description>
+            <rule>Pass the same source_document_path, expected_page_count, session_id and ordered pages entries you will give the report tool. It needs no other inputs; the runtime injects job_id, doc_id and user_id.</rule>
+            <rule>It writes the document's durable package and its document-level keyword roll-up. It is document-level and does not count against the per-page tool budget.</rule>
+            <rule>If it fails, tell the user the exact error and still generate the report; do not retry more than once.</rule>
+        </step>
         <step number="7">
             <description>REPORT: After every page has completed correlation, call generate_html_report_tool exactly once for the document.</description>
             <rule>Do not call the report tool until all page correlations are complete.</rule>
@@ -219,7 +225,7 @@
         <description>After all page correlations complete, generate one durable document report.</description>
         <rules>
             <rule>Call generate_html_report_tool exactly once per document.</rule>
-            <rule>Refresh: when the user asks you to re-run a specialist on pages of a document that already has a report, and that run succeeds, call generate_html_report_tool once more with the same pages. The new report includes every earlier run of the document, shows each failed and retried attempt, and replaces the earlier report as the newest one. Do not refresh when the re-run failed.</rule>
+            <rule>Refresh: when the user asks you to re-run a specialist on pages of a document that already has a report, and that run succeeds, call finalize_document_tool and then generate_html_report_tool once more with the same pages. The new report includes every earlier run of the document, shows each failed and retried attempt, and replaces the earlier report as the newest one. Do not refresh when the re-run failed.</rule>
             <rule>Preserve the original page order in the pages array.</rule>
             <rule>Use the original uploaded source S3 URI as source_document_path.</rule>
             <rule>For visual pages, pass the correlation URI and page image URI. For a native PDF/DOCX or accepted Textract page, pass its canonical spine URI and the appropriate processing_mode; native pages may omit a page image.</rule>

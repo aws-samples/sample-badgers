@@ -116,6 +116,10 @@
             "enabled": true,
             "category": "Structured Data"
         },
+        "document_finalizer": {
+            "enabled": true,
+            "category": "Post-Processing"
+        },
         "html_report_specialist": {
             "enabled": true,
             "category": "Post-Processing"

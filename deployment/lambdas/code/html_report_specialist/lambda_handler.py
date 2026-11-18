@@ -20,7 +20,7 @@ import boto3
 from defusedxml.ElementTree import fromstring as _defused_fromstring
 
 from foundation import job_state
-from document_keywords import roll_up
+from foundation.document_keywords import parse_keyword_result, roll_up
 from renderer import build_document_index, render_report
 
 logger = logging.getLogger()
@@ -36,6 +36,8 @@ _MAX_IMAGE_OBJECT_BYTES = 8 * 1024 * 1024
 _MAX_INSPECTION_JSON_BYTES = 5 * 1024 * 1024
 _MAX_INSPECTIONS_PER_PAGE = 12
 _MAX_AGGREGATE_BYTES = 150 * 1024 * 1024
+_MAX_SPECIALIST_OUTPUT_BYTES = 2 * 1024 * 1024
+_MAX_INLINE_OUTPUT_BYTES = 24 * 1024 * 1024
 _INSPECTION_FIELDS = (
     "region_id",
     "image_uri",
@@ -162,6 +164,14 @@ def lambda_handler(
         normalized_pages = _validate_pages(pages)
         report_pages: list[dict[str, Any]] = []
         aggregate_bytes = 0
+        inline_bytes = 0
+        # A result is copied into the report only when this user's job records name it,
+        # not merely because a spine (which a model wrote) lists it.
+        known_result_uris = {
+            str(record.get("result_s3_key") or "")
+            for record in job_records
+            if record.get("result_s3_key")
+        }
 
         for page in normalized_pages:
             page_number = page["page_number"]
@@ -333,12 +343,22 @@ def lambda_handler(
                 parsed["specialists"],
             )
             keywords = _page_keywords(s3, audit, output_bucket)
+            page_specialists, aggregate_bytes, inline_bytes = _copy_specialist_outputs(
+                s3,
+                _page_specialists(parsed["specialists"], audit),
+                output_bucket=output_bucket,
+                report_prefix=report_prefix,
+                page_token=page_token,
+                known_uris=known_result_uris,
+                aggregate_bytes=aggregate_bytes,
+                inline_bytes=inline_bytes,
+            )
             report_pages.append(
                 {
                     "page_number": page_number,
                     "processing_mode": processing_mode,
                     "summary": parsed["summary"],
-                    "specialists": parsed["specialists"],
+                    "specialists": page_specialists,
                     "elements": parsed["elements"],
                     "audit": audit,
                     "keywords": keywords,
@@ -392,6 +412,7 @@ def lambda_handler(
             "pages": report_pages,
         }
         report_model["document_keywords"] = roll_up(report_pages)
+        report_model["document_package_uri"] = str(job_row.get("document_package_uri") or "")
         report_model["document_index"] = build_document_index(report_model)
         html_report = render_report(report_model)
         html_key = f"{report_prefix}/report.html"
@@ -906,15 +927,6 @@ def _attempts_for(record: dict[str, Any]) -> list[dict[str, str]]:
 
 
 _MAX_KEYWORD_BYTES = 1024 * 1024
-_KEYWORD_CDATA = re.compile(r"<!\[CDATA\[(.*?)\]\]>", re.DOTALL)
-_KEYWORD_LISTS = {
-    "primary_keywords": (
-        ("keyword", "intent", "prominence", "excerpt_element_id", "confidence"),
-        40,
-    ),
-    "topics": (("topic", "relevance", "excerpt_element_id", "confidence"), 20),
-    "semantic_clusters": (("cluster_name", "keywords", "relationship"), 12),
-}
 
 
 def _page_keywords(
@@ -945,30 +957,106 @@ def _page_keywords(
         return None
 
 
-def _parse_keyword_result(text: str, uri: str) -> dict[str, Any] | None:
-    """Pick the report's fields out of a keyword specialist result.
+_parse_keyword_result = parse_keyword_result
 
-    The result is an XML envelope whose specialized block holds the JSON in a CDATA
-    section; a bare JSON document is accepted too.
+
+# Specialists whose result is the spine itself or the report, not an input to it.
+_NOT_PAGE_INPUTS = {"correlation_specialist", "html_report_specialist", "document_finalizer"}
+
+
+def _page_specialists(
+    listed: list[dict[str, str]], audit: list[dict[str, Any]]
+) -> list[dict[str, str]]:
+    """The spine's own list of specialists, plus any completed result the job records add.
+
+    The spine is written before the keyword tagger runs and its list is written by a model, so
+    it can leave out a specialist that did run. The job records are the authority on what ran.
     """
-    match = _KEYWORD_CDATA.search(text)
-    try:
-        document = json.loads(match.group(1) if match else text)
-    except ValueError:
-        return None
-    if not isinstance(document, dict):
-        return None
-    result: dict[str, Any] = {"source_uri": uri}
-    for name, (fields, limit) in _KEYWORD_LISTS.items():
-        items = document.get(name)
-        if not isinstance(items, list):
-            continue
-        result[name] = [
-            {field: item[field] for field in fields if field in item}
-            for item in items[:limit]
-            if isinstance(item, dict)
-        ]
-    return result if len(result) > 1 else None
+    result = [dict(item) for item in listed]
+    seen = {str(item.get("s3_uri") or "") for item in result}
+    for entry in audit:
+        uri = str(entry.get("result_s3_key") or "")
+        name = str(entry.get("specialist") or "")
+        if (
+            entry.get("status") == "COMPLETE"
+            and uri.startswith("s3://")
+            and uri not in seen
+            and name not in _NOT_PAGE_INPUTS
+        ):
+            result.append({"name": name, "s3_uri": uri})
+            seen.add(uri)
+    return result
+
+
+def _copy_specialist_outputs(
+    s3: Any,
+    specialists: list[dict[str, str]],
+    *,
+    output_bucket: str,
+    report_prefix: str,
+    page_token: str,
+    known_uris: set[str],
+    aggregate_bytes: int,
+    inline_bytes: int,
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Copy each specialist's result into the report so it can be read later as it was.
+
+    The originals live under the session and may be rewritten when the system is tweaked and
+    a page re-run; the copy is what this report was built from. Each entry gains output_key,
+    output_bytes and output_status (copied, unverified, too_large, unreadable or no_uri), and
+    output_text for the offline HTML while the inline budget lasts. Failing to copy one result
+    never fails the report.
+    """
+    copied: list[dict[str, Any]] = []
+    for index, item in enumerate(specialists, start=1):
+        entry: dict[str, Any] = dict(item)
+        entry.update(output_key="", output_bytes=0, output_status="", output_text="")
+        uri = str(item.get("s3_uri") or "")
+        if not uri.startswith("s3://"):
+            entry["output_status"] = "no_uri"
+        elif uri not in known_uris:
+            entry["output_status"] = "unverified"
+        else:
+            try:
+                text = _get_text(
+                    s3, uri, output_bucket, max_bytes=_MAX_SPECIALIST_OUTPUT_BYTES
+                )
+            except ValueError as error:
+                too_large = "larger than" in str(error)
+                entry["output_status"] = "too_large" if too_large else "unreadable"
+                logger.warning("Specialist result not copied (%s): %s", uri, error)
+            except Exception as error:  # noqa: BLE001 - supplementary to the report
+                entry["output_status"] = "unreadable"
+                logger.warning("Specialist result not copied (%s): %s", uri, error)
+            else:
+                size = len(text.encode("utf-8"))
+                if aggregate_bytes + size > _MAX_AGGREGATE_BYTES:
+                    entry["output_status"] = "too_large"
+                else:
+                    is_json = text.lstrip().startswith(("{", "["))
+                    safe_name = _safe_id(str(item.get("name") or ""), "specialist")
+                    key = (
+                        f"{report_prefix}/pages/page-{page_token}-specialist-{index:02d}-"
+                        f"{safe_name}.{'json' if is_json else 'xml'}"
+                    )
+                    s3.put_object(
+                        Bucket=output_bucket,
+                        Key=key,
+                        Body=text.encode("utf-8"),
+                        ContentType=(
+                            "application/json; charset=utf-8"
+                            if is_json
+                            else "application/xml; charset=utf-8"
+                        ),
+                        CacheControl="private, max-age=3600",
+                    )
+                    aggregate_bytes += size
+                    entry.update(output_key=key, output_bytes=size, output_status="copied")
+                    if inline_bytes + size <= _MAX_INLINE_OUTPUT_BYTES:
+                        entry["output_text"] = text
+                        inline_bytes += size
+        copied.append(entry)
+    return copied, aggregate_bytes, inline_bytes
 
 
 def _manifest(
@@ -984,6 +1072,10 @@ def _manifest(
             for key, value in report_page.items()
             if key not in {"image_data", "enhanced_image_data", "xml"}
         }
+        page["specialists"] = [
+            {key: value for key, value in specialist.items() if key != "output_text"}
+            for specialist in report_page.get("specialists", [])
+        ]
         page["inspections"] = [
             {key: value for key, value in inspection.items() if key != "crop_data"}
             for inspection in report_page.get("inspections", [])
