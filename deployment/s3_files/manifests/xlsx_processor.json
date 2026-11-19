@@ -30,6 +30,7 @@
       "xlsx_visual_rules.xml",
       "xlsx_visual_format.xml"
     ],
+    "max_output_tokens": 8000,
     "model_selections": {
       "primary": "us.anthropic.claude-sonnet-5-5",
       "fallback_list": [],

@@ -19,16 +19,151 @@ from pathlib import Path
 from typing import Any
 
 
+# Converse "Errors" table (API_runtime_Converse): which failures are worth retrying.
+# ThrottlingException 429, ModelNotReadyException 429 (the SDK already retries it),
+# ModelTimeoutException 408, ServiceUnavailableException 503, InternalServerException 500.
+# ValidationException 400, AccessDeniedException 403, ResourceNotFoundException 404 and
+# ModelErrorException 424 will fail the same way again, so a retry only wastes time.
+_RETRYABLE_CODES = frozenset(
+    {
+        "ThrottlingException",
+        "ModelNotReadyException",
+        "ModelTimeoutException",
+        "ServiceUnavailableException",
+        "InternalServerException",
+        # botocore client-side transient failures (no service response at all)
+        "ReadTimeoutError",
+        "ConnectTimeoutError",
+        "EndpointConnectionError",
+    }
+)
+# Converse stopReason values that arrive with HTTP 200 but mean "no usable answer".
+_UNUSABLE_STOP_REASONS = frozenset(
+    {
+        "max_tokens",
+        "content_filtered",
+        "guardrail_intervened",
+        "malformed_model_output",
+        "model_context_window_exceeded",
+        "refusal",
+    }
+)
+
+
 class VisualAnalysisError(ValueError):
-    """Raised when visual analysis cannot be safely prepared or validated."""
+    """Raised when visual analysis cannot be safely prepared or validated.
+
+    The message stays human-readable, but the facts a person debugging a failed call needs
+    are kept as fields instead of being flattened into (and truncated with) the text:
+    the service error ``code`` (``ValidationException``), the ``http_status``, the AWS
+    ``request_id`` (what AWS support asks for), the ``operation`` that failed, and the
+    original exception class in ``cause_type``.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "",
+        http_status: int | None = None,
+        request_id: str = "",
+        operation: str = "",
+        cause_type: str = "",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.http_status = http_status
+        self.request_id = request_id
+        self.operation = operation
+        self.cause_type = cause_type
+        self.details = dict(details or {})
+
+    @property
+    def retryable(self) -> bool:
+        """True for the transient errors the Converse docs list; False for configuration errors."""
+        return self.code in _RETRYABLE_CODES
+
+    @classmethod
+    def from_exception(
+        cls, error: BaseException, *, operation: str, summary: str, **details: Any
+    ) -> "VisualAnalysisError":
+        """Wrap an AWS/boto3 (or any) exception without losing its structured parts.
+
+        Works by shape rather than import, so it needs no botocore: a ``ClientError`` carries
+        ``error.response["Error"]`` and ``["ResponseMetadata"]``; other botocore errors
+        (timeouts, endpoint, credentials) only have a class name and a message.
+        """
+        response = getattr(error, "response", None)
+        response = response if isinstance(response, dict) else {}
+        service_error = response.get("Error") if isinstance(response.get("Error"), dict) else {}
+        metadata = (
+            response.get("ResponseMetadata") if isinstance(response.get("ResponseMetadata"), dict) else {}
+        )
+        code = str(service_error.get("Code") or type(error).__name__)
+        text = str(service_error.get("Message") or error)
+        # boto3: the Error dict carries any modeled members (its docs read
+        # err.response["Error"]["BucketName"]); Converse's ModelErrorException adds
+        # originalStatusCode and resourceName. Keep them, bounded; never rely on the message.
+        extra = {
+            str(key): str(value)[:200]
+            for key, value in service_error.items()
+            if key not in ("Code", "Message") and isinstance(value, (str, int, float, bool))
+        }
+        details = {**extra, **details}
+        status = metadata.get("HTTPStatusCode")
+        request_id = str(metadata.get("RequestId") or "")
+        parts = [summary, code]
+        if isinstance(status, int):
+            parts.append(f"HTTP {status}")
+        message = ": ".join(parts) + f": {text[:600]}"
+        if request_id:
+            message += f" (request id {request_id})"
+        return cls(
+            message,
+            code=code,
+            http_status=status if isinstance(status, int) else None,
+            request_id=request_id,
+            operation=operation,
+            cause_type=type(error).__name__,
+            details=details,
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        """The structured form stored alongside the message (empty fields omitted)."""
+        record: dict[str, Any] = {
+            "message": str(self)[:1000],
+            "code": self.code,
+            "http_status": self.http_status,
+            "request_id": self.request_id,
+            "operation": self.operation,
+            "cause_type": self.cause_type,
+            "retryable": self.retryable if self.code else None,
+            "details": self.details,
+        }
+        return {key: value for key, value in record.items() if value not in ("", None, {})}
 
 
 MAX_VISUAL_ANALYSIS_OBJECTS = 5
+DEFAULT_MAX_OUTPUT_TOKENS = 8000
+MAX_OUTPUT_TOKENS_LIMIT = 16000
 MAX_VISUAL_ANALYSIS_IMAGE_BYTES = 5 * 1024 * 1024
 SUPPORTED_IMAGE_CONTENT_TYPES = frozenset(
     {"image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"}
 )
-SUPPORTED_ANALYSIS_KINDS = frozenset({"image", "chart"})
+SUPPORTED_ANALYSIS_KINDS = frozenset(
+    {
+        "image",
+        "chart",
+        # Pictures that are not floating drawing pictures but still carry pixels.
+        "cell_image",
+        "unanchored_image",
+        "picture_fill_shape",
+        "legacy_image",
+        "header_footer_image",
+        "sheet_background_image",
+    }
+)
 _JSON_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _GRADES = ((90, "A"), (80, "B"), (70, "C"), (60, "D"), (0, "F"))
 
@@ -61,6 +196,7 @@ def prepare_visual_analysis(
 
     prepared: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
+    candidates: list[tuple[str, dict[str, Any]]] = []
     with zipfile.ZipFile(BytesIO(workbook_bytes)) as archive:
         for sheet in inspection.get("sheets", []):
             if not isinstance(sheet, dict):
@@ -72,6 +208,19 @@ def prepare_visual_analysis(
                 kind = str(visual_object.get("kind", ""))
                 object_id = str(visual_object.get("object_id", "unknown"))
                 if kind not in SUPPORTED_ANALYSIS_KINDS:
+                    continue
+                if kind == "chart" and visual_object.get("chart"):
+                    skipped.append(
+                        {
+                            "object_id": object_id,
+                            "kind": kind,
+                            "status": "native_chart_evidence_extracted",
+                            "reason": (
+                                "Chart type, series, plotted ranges and cached values were "
+                                "read natively; they are more exact than a Vision reading."
+                            ),
+                        }
+                    )
                     continue
                 if kind == "chart":
                     skipped.append(
@@ -86,40 +235,73 @@ def prepare_visual_analysis(
                         }
                     )
                     continue
-                if len(prepared) >= max_objects:
-                    skipped.append(
-                        {
-                            "object_id": object_id,
-                            "kind": kind,
-                            "status": "not_analyzed",
-                            "reason": "visual_analysis_object_limit",
-                        }
-                    )
-                    continue
+                candidates.append((sheet_name, visual_object))
 
-                try:
-                    image_bytes, content_type = _embedded_image(archive, visual_object)
-                except VisualAnalysisError as error:
-                    skipped.append(
-                        {
-                            "object_id": object_id,
-                            "kind": kind,
-                            "status": "not_analyzed",
-                            "reason": str(error),
-                        }
-                    )
-                    continue
-
-                prepared.append(
+        # The cap is a cost limit, so spend it where it matters instead of in sheet order:
+        # floating pictures over populated cells first (they can hide data), then pictures
+        # placed inside cells (they are the data), then the rest. Byte-identical copies of a
+        # picture already chosen are skipped so they do not consume slots.
+        ordered = sorted(
+            enumerate(candidates), key=lambda item: (_analysis_priority(item[1][1]), item[0])
+        )
+        chosen_media: dict[str, str] = {}
+        for _, (sheet_name, visual_object) in ordered:
+            kind = str(visual_object.get("kind", ""))
+            object_id = str(visual_object.get("object_id", "unknown"))
+            digest = str(visual_object.get("media_sha256") or "")
+            if digest and digest in chosen_media:
+                skipped.append(
                     {
-                        "sheet_name": sheet_name,
-                        "object": visual_object,
-                        "image_bytes": image_bytes,
-                        "content_type": content_type,
-                        "runtime_context": _runtime_context(sheet_name, visual_object),
+                        "object_id": object_id,
+                        "kind": kind,
+                        "status": "duplicate_media",
+                        "reason": f"identical_to:{chosen_media[digest]}",
                     }
                 )
+                continue
+            if len(prepared) >= max_objects:
+                skipped.append(
+                    {
+                        "object_id": object_id,
+                        "kind": kind,
+                        "status": "not_analyzed",
+                        "reason": "visual_analysis_object_limit",
+                    }
+                )
+                continue
+            try:
+                image_bytes, content_type = _embedded_image(archive, visual_object)
+            except VisualAnalysisError as error:
+                skipped.append(
+                    {
+                        "object_id": object_id,
+                        "kind": kind,
+                        "status": "not_analyzed",
+                        "reason": str(error),
+                    }
+                )
+                continue
+            if digest:
+                chosen_media[digest] = object_id
+            prepared.append(
+                {
+                    "sheet_name": sheet_name,
+                    "object": visual_object,
+                    "image_bytes": image_bytes,
+                    "content_type": content_type,
+                    "runtime_context": _runtime_context(sheet_name, visual_object),
+                }
+            )
     return prepared, skipped
+
+
+def _analysis_priority(visual_object: dict[str, Any]) -> int:
+    """0 = floating picture over populated cells, 1 = picture inside a cell, 2 = everything else."""
+    anchor = visual_object.get("anchor")
+    in_cell = isinstance(anchor, dict) and anchor.get("type") == "in_cell"
+    if in_cell or str(visual_object.get("kind", "")) in {"cell_image", "cell_web_image"}:
+        return 1
+    return 0 if visual_object.get("covered_cells") else 2
 
 
 def analyze_workbook_visuals(
@@ -137,20 +319,39 @@ def analyze_workbook_visuals(
         workbook_bytes, inspection, max_objects=max_objects
     )
     analyses: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
+    first_error: VisualAnalysisError | None = None
     for item in prepared:
         visual_object = item["object"]
-        analyses.append(
-            invoke_visual_analysis(
-                system_prompt=system_prompt,
-                model_config=model_config,
-                sheet_name=item["sheet_name"],
-                visual_object=visual_object,
-                image_bytes=item["image_bytes"],
-                content_type=item["content_type"],
-                runtime_context=item["runtime_context"],
-                aws_region=aws_region,
+        try:
+            analyses.append(
+                invoke_visual_analysis(
+                    system_prompt=system_prompt,
+                    model_config=model_config,
+                    sheet_name=item["sheet_name"],
+                    visual_object=visual_object,
+                    image_bytes=item["image_bytes"],
+                    content_type=item["content_type"],
+                    runtime_context=item["runtime_context"],
+                    aws_region=aws_region,
+                )
             )
-        )
+        except VisualAnalysisError as error:
+            # One unreadable picture must not discard the others' analyses.
+            first_error = first_error or error
+            failures.append(
+                {
+                    "object_id": str(visual_object.get("object_id", "")),
+                    "kind": str(visual_object.get("kind", "")),
+                    "status": "analysis_failed",
+                    "reason": str(error),
+                    "error": error.as_dict(),
+                }
+            )
+    if failures and not analyses and first_error is not None:
+        # Every picture failed: re-raise the first failure with its structured fields intact.
+        raise first_error
+    skipped = [*skipped, *failures]
 
     return {
         "schema_version": "badgers-xlsx-visual-analysis/v1",
@@ -158,6 +359,7 @@ def analyze_workbook_visuals(
         "model_id": selection["model_id"],
         "analyses": analyses,
         "skipped_objects": skipped,
+        "max_objects": max_objects,
         "processing_guarantees": {
             "workbook_execution": "not_performed",
             "formula_calculation": "not_performed",
@@ -165,6 +367,62 @@ def analyze_workbook_visuals(
             "vision_scope": "embedded_raster_visual_evidence_only",
         },
     }
+
+
+def summarize_visual_analysis(visual_analysis: dict[str, Any]) -> dict[str, Any]:
+    """A small, always-present account of the Vision step for the tool result and the spine.
+
+    The full record stays in workbook-analysis.json; this is what the agent and the report
+    need to know without opening it: whether Vision ran, why not if it failed, and which
+    pictures were analyzed, skipped or failed (with the reason for each).
+    """
+    skipped = [item for item in visual_analysis.get("skipped_objects", []) if isinstance(item, dict)]
+    summary: dict[str, Any] = {
+        "status": str(visual_analysis.get("status", "unknown")),
+        "analyzed_count": len(visual_analysis.get("analyses", [])),
+        "skipped_count": len(skipped),
+        "skipped_by_status": {},
+    }
+    for item in skipped:
+        status = str(item.get("status", "unknown"))
+        summary["skipped_by_status"][status] = summary["skipped_by_status"].get(status, 0) + 1
+    over_limit = [item for item in skipped if item.get("reason") == "visual_analysis_object_limit"]
+    if over_limit:
+        limit = visual_analysis.get("max_objects", MAX_VISUAL_ANALYSIS_OBJECTS)
+        summary["limit_reached"] = True
+        summary["max_objects"] = limit
+        summary["over_limit_count"] = len(over_limit)
+        summary["over_limit_objects"] = [str(item.get("object_id", "")) for item in over_limit[:10]]
+        summary["message"] = (
+            f"Vision analyzed {summary['analyzed_count']} picture(s); the limit is {limit} per workbook, "
+            f"so {len(over_limit)} more were not analyzed: {', '.join(summary['over_limit_objects'])}. "
+            "Their native cell evidence is unaffected; only the Vision description is missing."
+        )
+    if visual_analysis.get("failure_reason"):
+        summary["failure_reason"] = str(visual_analysis["failure_reason"])[:500]
+    failure = visual_analysis.get("failure_details")
+    if isinstance(failure, dict):
+        # Code, HTTP status, request id and operation; never the config bucket or an ARN.
+        summary["failure"] = {
+            key: failure[key]
+            for key in ("code", "http_status", "request_id", "operation", "cause_type")
+            if failure.get(key) not in (None, "")
+        }
+    failed = [item for item in skipped if item.get("status") == "analysis_failed"]
+    if failed:
+        summary["failed_objects"] = [
+            {
+                "object_id": str(item.get("object_id", "")),
+                "reason": str(item.get("reason", ""))[:300],
+                **{
+                    key: (item.get("error") or {}).get(key)
+                    for key in ("code", "http_status", "request_id")
+                    if (item.get("error") or {}).get(key) not in (None, "")
+                },
+            }
+            for item in failed[:10]
+        ]
+    return summary
 
 
 def load_local_visual_configuration(
@@ -209,8 +467,12 @@ def load_deployed_visual_configuration(
             for prompt_file in prompt_files
         ]
     except Exception as error:
-        raise VisualAnalysisError(
-            "Unable to load the release-pinned XLSX Vision configuration."
+        raise VisualAnalysisError.from_exception(
+            error,
+            operation="load_release_pinned_configuration",
+            summary="Unable to load the release-pinned XLSX Vision configuration",
+            config_bucket=config_bucket,
+            specialist=specialist_name,
         ) from error
     return "\n\n".join(part.strip() for part in prompt_parts if part.strip()), dict(specialist)
 
@@ -227,10 +489,9 @@ def invoke_visual_analysis(
     aws_region: str | None = None,
 ) -> dict[str, Any]:
     """Invoke the configured Bedrock model and validate its joined evidence."""
-    if visual_object.get("kind") != "image":
-        raise VisualAnalysisError(
-            f"Vision input for kind {visual_object.get('kind')!r} is not implemented."
-        )
+    kind = visual_object.get("kind")
+    if kind not in SUPPORTED_ANALYSIS_KINDS or kind == "chart":
+        raise VisualAnalysisError(f"Vision input for kind {kind!r} is not implemented.")
     if content_type not in SUPPORTED_IMAGE_CONTENT_TYPES:
         raise VisualAnalysisError(f"Unsupported Bedrock Vision image type: {content_type}.")
 
@@ -239,7 +500,8 @@ def invoke_visual_analysis(
         import boto3
 
         response = boto3.Session().client(
-            "bedrock-runtime", region_name=aws_region or "us-west-2"
+            "bedrock-runtime",
+            region_name=aws_region or os.environ.get("AWS_REGION") or "us-west-2",
         ).converse(
             modelId=os.environ.get("XLSX_VISION_MODEL") or selection["model_id"],
             system=[{"text": system_prompt}],
@@ -257,26 +519,71 @@ def invoke_visual_analysis(
                     ],
                 }
             ],
-            inferenceConfig={
-                "maxTokens": selection["max_tokens"],
-                "temperature": 0,
-            },
+            # No "temperature": the configured Claude model rejects it as deprecated
+            # (ValidationException), which failed every Vision call.
+            inferenceConfig={"maxTokens": selection["max_tokens"]},
+            **(
+                {"additionalModelRequestFields": selection["additional_fields"]}
+                if selection.get("additional_fields")
+                else {}
+            ),
         )
     except Exception as error:
-        raise VisualAnalysisError("Bedrock Vision invocation failed.") from error
+        # Keep the cause in the message: it is stored in the workbook analysis, so a
+        # failed run is diagnosable without hunting through logs that may not exist.
+        raise VisualAnalysisError.from_exception(
+            error,
+            operation="bedrock-runtime:Converse",
+            summary="Bedrock Vision invocation failed",
+            region=aws_region or os.environ.get("AWS_REGION") or "us-west-2",
+            image_bytes=len(image_bytes),
+            content_type=content_type,
+            object_id=str(visual_object.get("object_id", "")),
+            object_kind=str(visual_object.get("kind", "")),
+        ) from error
 
+    # Only "text" blocks are the answer; reasoningContent blocks (thinking) are skipped.
     text = "\n".join(
         str(block.get("text", ""))
         for block in response.get("output", {}).get("message", {}).get("content", [])
         if isinstance(block, dict) and "text" in block
     )
-    return parse_visual_response(
-        text,
-        visual_object=visual_object,
-        expected_object_id=str(visual_object.get("object_id", "")),
-        expected_kind=str(visual_object.get("kind", "")),
-        sheet_name=sheet_name,
-    )
+    stop_reason = str(response.get("stopReason") or "")
+    usage = response.get("usage") if isinstance(response.get("usage"), dict) else {}
+    request_id = str((response.get("ResponseMetadata") or {}).get("RequestId") or "")
+    facts = {
+        "stop_reason": stop_reason,
+        "output_tokens": usage.get("outputTokens"),
+        "max_tokens": selection["max_tokens"],
+        "object_id": str(visual_object.get("object_id", "")),
+    }
+    try:
+        return parse_visual_response(
+            text,
+            visual_object=visual_object,
+            expected_object_id=str(visual_object.get("object_id", "")),
+            expected_kind=str(visual_object.get("kind", "")),
+            sheet_name=sheet_name,
+        )
+    except VisualAnalysisError as error:
+        if stop_reason not in _UNUSABLE_STOP_REASONS:
+            raise VisualAnalysisError(
+                str(error), code=error.code, request_id=request_id, operation="parse_vision_response",
+                details={**facts, **error.details},
+            ) from error
+        hint = ""
+        if stop_reason == "max_tokens":
+            hint = (
+                f" Thinking tokens count toward maxTokens ({selection['max_tokens']}), and Claude 5.x "
+                "models think by default, so the budget was spent before the JSON answer finished; "
+                "raise max_output_tokens (or lower vision_thinking.effort) in the xlsx_processor manifest."
+            )
+        raise VisualAnalysisError(
+            f"Vision response was unusable: stopReason={stop_reason}"
+            f" (outputTokens={usage.get('outputTokens')}).{hint}",
+            code=f"stopReason:{stop_reason}", request_id=request_id,
+            operation="parse_vision_response", details=facts,
+        ) from error
 
 
 def parse_visual_response(
@@ -311,7 +618,13 @@ def parse_visual_response(
     missing = sorted(required - set(parsed))
     if missing:
         raise VisualAnalysisError("Vision response is missing: " + ", ".join(missing))
-    if parsed["object_id"] != expected_object_id or parsed["object_kind"] != expected_kind:
+    # The prompt's example shows "image". Every raster kind (in-cell, picture-fill, header
+    # image...) is still a picture, so a model that answers "image" is accepted; the kind
+    # recorded in the result is always the requested one, never the model's.
+    accepted_kinds = {expected_kind}
+    if expected_kind in SUPPORTED_ANALYSIS_KINDS and expected_kind != "chart":
+        accepted_kinds.add("image")
+    if parsed["object_id"] != expected_object_id or parsed["object_kind"] not in accepted_kinds:
         raise VisualAnalysisError("Vision response does not match the requested visual object.")
     if parsed["classification"] not in {
         "data_overlay",
@@ -399,8 +712,9 @@ def spatial_coverage(visual_object: dict[str, Any]) -> dict[str, Any]:
     start_cell = _cell_coordinate(start["column"], start["row"])
     end_cell = _cell_coordinate(end["column"], end["row"])
     covered_cells = visual_object.get("covered_cells", [])
+    in_cell = anchor.get("type") == "in_cell"
     return {
-        "relation": "drawn_above_native_cells",
+        "relation": "inside_native_cell" if in_cell else "drawn_above_native_cells",
         "from": {
             "column": _column_label(start["column"]),
             "row": start["row"],
@@ -463,12 +777,70 @@ def _model_selection(model_config: dict[str, Any]) -> dict[str, Any]:
         raise VisualAnalysisError(
             "XLSX Vision fallback models are not supported by this isolated component."
         )
-    max_tokens = model_config.get("expected_output_tokens", 1200)
-    if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or not 1 <= max_tokens <= 4096:
+    # max_output_tokens is the project's hard request ceiling (foundation.max_tokens_from).
+    # expected_output_tokens is only the typical size used for cost estimates and must never be
+    # sent as a limit. On Claude 5.x thinking tokens count toward this ceiling, so it needs
+    # headroom for the thinking as well as the short JSON answer.
+    max_tokens = model_config.get("max_output_tokens", DEFAULT_MAX_OUTPUT_TOKENS)
+    if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or not 1 <= max_tokens <= MAX_OUTPUT_TOKENS_LIMIT:
         raise VisualAnalysisError(
-            "XLSX Vision expected_output_tokens must be an integer from 1 to 4096."
+            f"XLSX Vision max_output_tokens must be an integer from 1 to {MAX_OUTPUT_TOKENS_LIMIT}."
         )
-    return {"model_id": model_id, "max_tokens": max_tokens}
+    return {
+        "model_id": model_id,
+        "max_tokens": max_tokens,
+        "additional_fields": _thinking_fields(model_config.get("vision_thinking"), model_id),
+    }
+
+
+# "Thinking configuration by model" (AWS Bedrock, Adaptive thinking). The value that turns
+# up-front thinking off differs per model, and a value the model does not take is a 400:
+#   Sonnet 5.5 -> between_tools (disabled and enabled are 400)
+#   Haiku 5.5, Opus 5 -> disabled          Sonnet 5 -> disabled
+#   Opus 5.5, Fable, Mythos -> thinking cannot be turned off at all
+# "adaptive" is accepted by every model that supports it, so it is the portable setting.
+_THINKING_OFF_MODE = {
+    "claude-sonnet-5-5": "between_tools",
+    "claude-haiku-5-5": "disabled",
+    "claude-opus-5": "disabled",
+    "claude-sonnet-5": "disabled",
+}
+_EFFORT_LEVELS = ("low", "medium", "high")  # xhigh/max are a 400 with between_tools and disabled
+_MODEL_KEY = re.compile(r"claude-(?:sonnet|haiku|opus|fable|mythos)-\d+(?:-\d+)?")
+
+
+def _model_key(model_id: str) -> str:
+    match = _MODEL_KEY.search(model_id.lower())
+    return match.group(0) if match else ""
+
+
+def _thinking_fields(setting: Any, model_id: str = "") -> dict[str, Any] | None:
+    """Optional, off by default: lower the thinking this simple extraction task pays for.
+
+    ``vision_thinking`` is ``{"type": "adaptive" | <this model's off mode>, "effort": low|medium|high}``.
+    Anything the model would reject with a 400 is refused here, at configuration time, instead of
+    failing every picture at run time. Passed through Converse ``additionalModelRequestFields``,
+    with effort in its own ``output_config`` object (inside ``thinking`` it is a 400).
+    """
+    if setting in (None, {}, False):
+        return None
+    if not isinstance(setting, dict):
+        raise VisualAnalysisError("XLSX Vision vision_thinking must be an object.")
+    unknown = sorted(set(setting) - {"type", "effort"})
+    if unknown:
+        raise VisualAnalysisError(f"XLSX Vision vision_thinking has unsupported field(s): {unknown}")
+    kind = setting.get("type")
+    off_mode = _THINKING_OFF_MODE.get(_model_key(model_id))
+    allowed = ["adaptive", *([off_mode] if off_mode else [])]
+    if kind not in allowed:
+        raise VisualAnalysisError(
+            f"XLSX Vision vision_thinking.type {kind!r} is not accepted by {model_id or 'this model'}; "
+            f"use one of {allowed} (Bedrock returns a 400 for any other value)."
+        )
+    effort = setting.get("effort", "low")
+    if effort not in _EFFORT_LEVELS:
+        raise VisualAnalysisError(f"XLSX Vision vision_thinking.effort must be one of {list(_EFFORT_LEVELS)}.")
+    return {"thinking": {"type": kind}, "output_config": {"effort": effort}}
 
 
 def _cell_coordinate(column: int, row: int) -> str:
@@ -496,11 +868,15 @@ def _runtime_context(sheet_name: str, visual_object: dict[str, Any]) -> str:
         "anchor": visual_object.get("anchor", {}),
         "spatial_coverage": spatial_coverage(visual_object),
         "covered_native_cells": visual_object.get("covered_cells", []),
+        "placement": visual_object.get("placement", "floating"),
+        "nearby_native_cells": visual_object.get("nearby_cells", {}),
+        "group_id": visual_object.get("group_id", ""),
         "constraints": [
             "Do not calculate formulas or infer hidden cell values.",
             "Do not replace, correct, or invent native workbook data.",
             "Only describe pixels present in the provided embedded image.",
             "Use covered native cells only to explain possible spatial relationship.",
+            "Nearby native cells are labels that may caption the picture; they are context, not proof.",
         ],
     }
     return json.dumps(context, ensure_ascii=False, sort_keys=True)
