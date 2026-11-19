@@ -456,7 +456,7 @@ function PageReader({ manifest, page, pageIndex, setPageIndex, imageUrl, enhance
     <div className="report-page-context">Spine: <code>{page.spine_key}</code> · {pageSpecialists.length} specialists · Keyboard ← → navigates pages</div>
     <div className="report-reader-grid">
       <div className="card report-image-pane">
-        <div className="report-pane-head">🖼 Analysis Image <span>{imageTab === 'inspection' && selectedInspection ? selectedInspection.region_id : page.processing_mode === 'native_docx' ? 'native DOCX extraction; Vision image not required' : 'durable report copy'}</span></div>
+        <div className="report-pane-head">🖼 Analysis Image <span>{imageTab === 'inspection' && selectedInspection ? selectedInspection.region_id : page.processing_mode === 'native_docx' || page.processing_mode === 'native_xlsx' ? `native ${page.processing_mode === 'native_xlsx' ? 'XLSX' : 'DOCX'} extraction; Vision image not required` : 'durable report copy'}</span></div>
         {imageTabs.length > 1 && <div className="report-spine-tabs">
           {imageTabs.map(([id, label]) => <button key={id} className={imageTab === id ? 'active' : ''} onClick={() => setImageTab(id)}>{label}</button>)}
         </div>}
@@ -467,8 +467,8 @@ function PageReader({ manifest, page, pageIndex, setPageIndex, imageUrl, enhance
               ? <img src={enhancedImageUrl} alt={`Enhanced page ${page.page_number}`} />
               : imageUrl
                 ? <img src={imageUrl} alt={`Page ${page.page_number} as analysed`} />
-                : page.processing_mode === 'native_docx'
-                  ? <span>Native DOCX extraction was sufficient for this page. No Vision image was created.</span>
+                : page.processing_mode === 'native_docx' || page.processing_mode === 'native_xlsx'
+                  ? <span>Native {page.processing_mode === 'native_xlsx' ? 'XLSX' : 'DOCX'} extraction was sufficient for this page. No Vision image was created.</span>
                   : <span>Loading image...</span>}
         </div>
       </div>

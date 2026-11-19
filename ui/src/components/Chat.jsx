@@ -278,7 +278,7 @@ function MyComposer({ attachmentAdapter }) {
           📎
         </ComposerPrimitive.AddAttachment>
         <ComposerPrimitive.Input
-          placeholder="Provide an S3 URI or attach a DOCX, PDF, PowerPoint, or image by clicking the paperclip icon."
+          placeholder="Provide an S3 URI or attach a DOCX, PDF, PowerPoint, Excel, or image by clicking the paperclip icon."
           style={{
             flex: 1, background: 'var(--bg)', border: '1px solid var(--border)',
             color: 'var(--text)', padding: '8px 10px', borderRadius: 'var(--radius)',
