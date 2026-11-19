@@ -1,7 +1,7 @@
 [
   {
     "name": "process_xlsx_tool",
-    "description": "Inspect a macro-free Microsoft Excel .xlsx workbook natively and read-only. It preserves sheets, cells, formulas, formula references, tables, and visual-object evidence without calculating formulas, executing scripts/macros, refreshing connections, or resolving external links.",
+    "description": "Inspect a macro-free Microsoft Excel .xlsx workbook natively and read-only. It preserves sheets, cells, formulas, formula references, tables, charts (type, series, plotted ranges, cached values), shapes, grouped objects, SmartArt, slicers, pictures floating over cells or placed inside cells, comments and threaded comments, hyperlinks, conditional formatting, data validation, sparklines, pivot tables, form controls, header/footer pictures, hidden rows and columns, and number formats without calculating formulas, executing scripts/macros, refreshing connections, or resolving external links.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -49,6 +50,34 @@ def build_xlsx_content_tree_xml(
             },
         )
 
+    if isinstance(vision, dict):
+        # Always recorded, so a failed or partial Vision step is visible in the spine itself.
+        from visual_analysis import summarize_visual_analysis
+
+        summary = summarize_visual_analysis(vision)
+        vision_element = ET.SubElement(
+            metadata,
+            "visual_analysis",
+            {
+                "status": summary["status"],
+                "analyzed": str(summary["analyzed_count"]),
+                "skipped": str(summary["skipped_count"]),
+                **({"failure_reason": summary["failure_reason"]} if summary.get("failure_reason") else {}),
+                **(
+                    {
+                        "limit_reached": "true",
+                        "max_objects": str(summary["max_objects"]),
+                        "over_limit": str(summary["over_limit_count"]),
+                        "notice": summary["message"],
+                    }
+                    if summary.get("limit_reached")
+                    else {}
+                ),
+            },
+        )
+        for failure in summary.get("failed_objects", []):
+            ET.SubElement(vision_element, "failed", {"object_id": failure["object_id"]}).text = failure["reason"]
+
     analysis_metadata = inspection.get("analysis_metadata") or {}
     ET.SubElement(
         metadata,
@@ -64,6 +93,16 @@ def build_xlsx_content_tree_xml(
     cross_reference_index = ET.SubElement(root, "cross_reference_index")
     total_cells = 0
     total_visuals = 0
+    feature_counts: dict[str, int] = {}
+    seen_cross_references: set[tuple[str, str, str]] = set()
+    sheet_lookup = {
+        str(sheet.get("name", "")): (
+            f"xlsx-sheet-{order}",
+            {str(c.get("coordinate", "")) for c in sheet.get("cells", []) if isinstance(c, dict)},
+        )
+        for order, sheet in enumerate(inspection.get("sheets", []), start=1)
+        if isinstance(sheet, dict)
+    }
 
     for sheet_order, sheet in enumerate(inspection.get("sheets", []), start=1):
         if not isinstance(sheet, dict):
@@ -76,8 +115,10 @@ def build_xlsx_content_tree_xml(
                 "id": sheet_id,
                 "name": str(sheet.get("name", "")),
                 "state": str(sheet.get("state", "visible")),
+                "sheet_kind": str(sheet.get("sheet_kind", "worksheet")),
             },
         )
+        layout_items: list[tuple[int, int, str, str, str]] = []
         cells = {
             str(cell.get("coordinate", "")): cell
             for cell in sheet.get("cells", [])
@@ -108,6 +149,7 @@ def build_xlsx_content_tree_xml(
                 },
             )
             _append_table_context(table_element, table)
+            _layout_item(layout_items, str(table.get("range", "")), "table", str(table_element.get("id")))
             children = ET.SubElement(table_element, "children")
             for row_order, row in enumerate(_table_rows(table), start=1):
                 row_element = ET.SubElement(
@@ -171,6 +213,32 @@ def build_xlsx_content_tree_xml(
                 },
             )
             _append_native_visual(figure, visual)
+            anchor = visual.get("anchor") if isinstance(visual.get("anchor"), dict) else {}
+            start = anchor.get("from")
+            if isinstance(start, dict) and start.get("column") and start.get("row"):
+                layout_items.append(
+                    (int(start["row"]), int(start["column"]), str(visual.get("kind", "")), visual_id, "")
+                )
+            for covered in visual.get("covered_cells", [])[:32]:
+                coordinate = str(covered.get("coordinate", "")) if isinstance(covered, dict) else ""
+                if coordinate in cells:
+                    _cross_reference(
+                        cross_reference_index, seen_cross_references, visual_id,
+                        _cell_id(sheet_id, coordinate),
+                        "inside_cell" if anchor.get("type") == "in_cell" else "visually_overlays",
+                        "native_anchor",
+                    )
+            chart = visual.get("chart")
+            if isinstance(chart, dict):
+                for reference in chart.get("plotted_ranges", []):
+                    for target_sheet, coordinates in _expand_reference(str(reference), str(sheet.get("name", ""))):
+                        known = sheet_lookup.get(target_sheet)
+                        for coordinate in coordinates:
+                            if known and coordinate in known[1]:
+                                _cross_reference(
+                                    cross_reference_index, seen_cross_references, visual_id,
+                                    _cell_id(known[0], coordinate), "plots", "native_chart_reference",
+                                )
             analysis = vision_by_key.get((str(sheet.get("name", "")), str(visual["object_id"])))
             if analysis:
                 _append_vision_enrichment(
@@ -179,8 +247,24 @@ def build_xlsx_content_tree_xml(
                     sheet_id=sheet_id,
                     native_coordinates=set(cells),
                     cross_reference_index=cross_reference_index,
+                    seen=seen_cross_references,
                 )
+            kind_name = str(visual.get("kind", "visual"))
+            feature_counts[kind_name] = feature_counts.get(kind_name, 0) + 1
             total_visuals += 1
+
+        element_order = _append_sheet_features(
+            section,
+            sheet,
+            sheet_id=sheet_id,
+            element_order=element_order,
+            cells=cells,
+            cross_reference_index=cross_reference_index,
+            seen=seen_cross_references,
+            layout_items=layout_items,
+            counts=feature_counts,
+        )
+        _append_layout(section, sheet_id, layout_items)
 
     raw_outputs = ET.SubElement(root, "raw_outputs")
     ET.SubElement(raw_outputs, "output", {"specialist": "xlsx_processor", "s3_uri": ""})
@@ -194,10 +278,14 @@ def build_xlsx_content_tree_xml(
                 "s3_uri": "",
             },
         )
-    ET.SubElement(root, "summary").text = (
+    summary = (
         f"Read-only native XLSX analysis across {len(inspection.get('sheets', []))} sheet(s), "
         f"{total_cells} cell(s), and {total_visuals} visual object(s)."
     )
+    extras = ", ".join(f"{count} {name}" for name, count in sorted(feature_counts.items()) if count)
+    if extras:
+        summary += f" Found: {extras}."
+    ET.SubElement(root, "summary").text = summary
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="UTF-8", xml_declaration=True)
 
@@ -240,6 +328,11 @@ def _append_cell_element(
         "data_type": str(cell.get("data_type", "")),
         "style_id": str(cell.get("style_id", "")),
     }
+    for key in ("number_format", "value_kind", "display_value"):
+        if cell.get(key):
+            attributes[key] = str(cell[key])
+    if cell.get("vm"):
+        attributes["rich_value"] = "true"
     if scope:
         attributes["scope"] = scope
     element = ET.SubElement(parent, "element", attributes)
@@ -281,9 +374,95 @@ def _append_native_visual(parent: ET.Element, visual: dict[str, Any]) -> None:
     )
     if visual.get("description"):
         ET.SubElement(native, "alt_text").text = str(visual["description"])
+    for key in ("title", "text", "hyperlink", "linked_cell", "input_range", "preset", "group_id",
+                "control_type", "slicer_name", "prog_id", "location", "placement", "warning",
+                "linked_image_target", "external_target"):
+        if visual.get(key):
+            ET.SubElement(native, key).text = str(visual[key])
+    if visual.get("media_path"):
+        ET.SubElement(
+            native,
+            "media",
+            {
+                "path": str(visual.get("media_path", "")),
+                "content_type": str(visual.get("media_content_type", "")),
+                "bytes": str(visual.get("media_bytes", "")),
+                "sha256": str(visual.get("media_sha256", "")),
+            },
+        )
     anchor = visual.get("anchor")
     if isinstance(anchor, dict):
         ET.SubElement(native, "anchor", _flatten_anchor(anchor))
+    nearby = visual.get("nearby_cells")
+    if isinstance(nearby, dict) and nearby:
+        near = ET.SubElement(native, "nearby_cells")
+        for side, item in nearby.items():
+            if isinstance(item, dict):
+                ET.SubElement(
+                    near, "cell", {"side": str(side), "coordinate": str(item.get("coordinate", ""))}
+                ).text = str(item.get("value", ""))
+    members = visual.get("member_ids")
+    if members:
+        ET.SubElement(native, "group_members").text = " ".join(str(item) for item in members)
+    rows = visual.get("rows")
+    if isinstance(rows, list):
+        table = ET.SubElement(native, "drawing_table")
+        for row in rows:
+            ET.SubElement(table, "row").text = " | ".join(str(value) for value in row)
+    chart = visual.get("chart")
+    if isinstance(chart, dict):
+        _append_chart_evidence(native, chart)
+
+
+def _append_chart_evidence(parent: ET.Element, chart: dict[str, Any]) -> None:
+    element = ET.SubElement(
+        parent,
+        "chart_evidence",
+        {
+            "family": str(chart.get("family", "chart")),
+            "title": str(chart.get("title", "")),
+            "legend": str(chart.get("legend", "")),
+            "secondary_axis": str(bool(chart.get("secondary_axis", False))).lower(),
+            "data_labels": str(bool(chart.get("data_labels", False))).lower(),
+            "provenance": "native_chart_xml",
+        },
+    )
+    ET.SubElement(element, "narrative").text = str(chart.get("narrative", ""))
+    for plot in chart.get("plots", []):
+        ET.SubElement(element, "plot", {key: str(value) for key, value in plot.items() if value})
+    for axis in chart.get("axes", []):
+        ET.SubElement(
+            element,
+            "axis",
+            {key: str(value).lower() if isinstance(value, bool) else str(value) for key, value in axis.items()},
+        )
+    for series in chart.get("series", []):
+        node = ET.SubElement(
+            element,
+            "series",
+            {
+                "name": str(series.get("name", "")),
+                "plot": str(series.get("plot", "")),
+                "values_ref": str(series.get("values_ref", "")),
+                "categories_ref": str(series.get("categories_ref", "")),
+                "number_format": str(series.get("number_format", "")),
+                "trendline": str(series.get("trendline", "")),
+            },
+        )
+        stats = series.get("stats") or {}
+        if stats:
+            ET.SubElement(node, "stats", {key: str(value) for key, value in stats.items()})
+        if series.get("categories"):
+            ET.SubElement(node, "categories").text = " | ".join(str(v) for v in series["categories"])
+        if series.get("values"):
+            ET.SubElement(node, "values").text = " | ".join(f"{v:g}" for v in series["values"])
+    for media in chart.get("embedded_media", []):
+        if media.get("media_path"):
+            ET.SubElement(
+                element,
+                "embedded_media",
+                {"path": str(media["media_path"]), "sha256": str(media.get("media_sha256", ""))},
+            )
 
 
 def _append_vision_enrichment(
@@ -293,6 +472,7 @@ def _append_vision_enrichment(
     sheet_id: str,
     native_coordinates: set[str],
     cross_reference_index: ET.Element,
+    seen: set[tuple[str, str, str]] | None = None,
 ) -> None:
     enrichments = ET.SubElement(parent, "enrichments")
     visual = analysis.get("visual_effect") or {}
@@ -360,15 +540,13 @@ def _append_vision_enrichment(
     for coordinate in _covered_coordinates(analysis):
         if coordinate not in native_coordinates:
             continue
-        ET.SubElement(
+        _cross_reference(
             cross_reference_index,
-            "cross_reference",
-            {
-                "source": parent.get("id", ""),
-                "target": _cell_id(sheet_id, coordinate),
-                "type": "visually_overlays",
-                "provenance": "native_anchor_plus_vision",
-            },
+            seen if seen is not None else set(),
+            parent.get("id", ""),
+            _cell_id(sheet_id, coordinate),
+            "visually_overlays",
+            "native_anchor_plus_vision",
         )
 
 
@@ -466,3 +644,209 @@ def _flatten_anchor(anchor: dict[str, Any]) -> dict[str, str]:
             result[f"{point_name}_column"] = str(point.get("column", ""))
             result[f"{point_name}_row"] = str(point.get("row", ""))
     return result
+
+
+def _cross_reference(
+    index: ET.Element,
+    seen: set[tuple[str, str, str]],
+    source: str,
+    target: str,
+    kind: str,
+    provenance: str,
+) -> None:
+    key = (source, target, kind)
+    if key in seen:
+        return
+    seen.add(key)
+    ET.SubElement(
+        index,
+        "cross_reference",
+        {"source": source, "target": target, "type": kind, "provenance": provenance},
+    )
+
+
+_SHEET_PREFIX = re.compile(r"^(?:'((?:[^']|'')+)'|([^!']+))!(.*)$")
+
+
+def _expand_reference(reference: str, default_sheet: str, limit: int = 200) -> list[tuple[str, list[str]]]:
+    """Resolve ``Sheet!$A$1:$B$2`` (or a multi-area list) to bounded coordinates."""
+    resolved: list[tuple[str, list[str]]] = []
+    text = reference.strip().lstrip("(").rstrip(")")
+    for part in text.split(","):
+        part = part.strip()
+        sheet, body = default_sheet, part
+        match = _SHEET_PREFIX.match(part)
+        if match:
+            sheet = (match.group(1) or match.group(2) or "").replace("''", "'")
+            body = match.group(3)
+        start, _, end = body.replace("$", "").partition(":")
+        coordinates = _range_coordinates(start, end or start)[:limit]
+        if coordinates:
+            resolved.append((sheet, coordinates))
+    return resolved
+
+
+def _layout_item(items: list[tuple[int, int, str, str, str]], reference: str, kind: str, element_id: str) -> None:
+    start = reference.replace("$", "").split(":", 1)[0]
+    parts = _coordinate_parts(start)
+    if parts:
+        items.append((parts[1], parts[0], kind, element_id, reference))
+
+
+def _append_layout(section: ET.Element, sheet_id: str, items: list[tuple[int, int, str, str, str]]) -> None:
+    """Reading order of the non-cell regions, top-to-bottom then left-to-right."""
+    if not items:
+        return
+    layout = ET.SubElement(section, "layout", {"id": f"{sheet_id}-layout", "ordering": "top_to_bottom_left_to_right"})
+    for position, (row, column, kind, element_id, reference) in enumerate(sorted(items), start=1):
+        ET.SubElement(
+            layout,
+            "region",
+            {
+                "reading_index": str(position),
+                "kind": kind,
+                "top_left": f"{_column_label(column)}{row}",
+                "ref": element_id,
+                **({"range": reference} if reference else {}),
+            },
+        )
+
+
+def _feature_element(
+    section: ET.Element, element_id: str, tag: str, order: int, attributes: dict[str, str], text: str
+) -> ET.Element:
+    element = ET.SubElement(
+        section,
+        "element",
+        {
+            "id": element_id,
+            "tag": tag,
+            "order": str(order),
+            "provenance": "native_xlsx",
+            **{key: value for key, value in attributes.items() if value},
+        },
+    )
+    ET.SubElement(element, "text").text = text
+    return element
+
+
+def _append_sheet_features(
+    section: ET.Element,
+    sheet: dict[str, Any],
+    *,
+    sheet_id: str,
+    element_order: int,
+    cells: dict[str, dict[str, Any]],
+    cross_reference_index: ET.Element,
+    seen: set[tuple[str, str, str]],
+    layout_items: list[tuple[int, int, str, str, str]],
+    counts: dict[str, int],
+) -> int:
+    def bump(name: str) -> None:
+        counts[name] = counts.get(name, 0) + 1
+
+    def govern(source: str, ranges: str, kind: str, limit: int = 50) -> None:
+        for _, coordinates in _expand_reference(ranges.replace(" ", ","), str(sheet.get("name", ""))):
+            for coordinate in coordinates[:limit]:
+                if coordinate in cells:
+                    _cross_reference(cross_reference_index, seen, source, _cell_id(sheet_id, coordinate), kind, "native_xlsx")
+
+    for index, note in enumerate(sheet.get("comments", []), start=1):
+        element_id = f"{sheet_id}-comment-{index}"
+        element_order += 1
+        _feature_element(
+            section, element_id, "Note", element_order,
+            {
+                "coordinate": str(note.get("coordinate", "")), "author": str(note.get("author", "")),
+                "comment_kind": str(note.get("kind", "")), "thread_id": str(note.get("thread_id", "")),
+                "parent_id": str(note.get("parent_id", "")), "resolved": "true" if note.get("resolved") else "",
+            },
+            str(note.get("text", "")),
+        )
+        bump("comment")
+        govern(element_id, str(note.get("coordinate", "")), "annotates")
+
+    for index, link in enumerate(sheet.get("hyperlinks", []), start=1):
+        element_id = f"{sheet_id}-link-{index}"
+        element_order += 1
+        destination = link.get("target") or link.get("location") or ""
+        _feature_element(
+            section, element_id, "Link", element_order,
+            {"coordinate": str(link.get("coordinate", "")), "external": str(bool(link.get("external"))).lower(),
+             "tooltip": str(link.get("tooltip", ""))},
+            str(destination),
+        )
+        bump("hyperlink")
+        govern(element_id, str(link.get("coordinate", "")), "links_from")
+
+    for index, rule in enumerate(sheet.get("conditional_formats", []), start=1):
+        element_id = f"{sheet_id}-format-rule-{index}"
+        element_order += 1
+        _feature_element(
+            section, element_id, "Rule", element_order,
+            {"rule_type": str(rule.get("type", "")), "ranges": str(rule.get("ranges", "")),
+             "priority": str(rule.get("priority", ""))},
+            str(rule.get("summary", "")),
+        )
+        bump("conditional_format")
+        govern(element_id, str(rule.get("ranges", "")), "governs", limit=25)
+
+    for index, rule in enumerate(sheet.get("data_validations", []), start=1):
+        element_id = f"{sheet_id}-validation-{index}"
+        element_order += 1
+        text = " ".join(
+            part for part in (
+                str(rule.get("type", "")), str(rule.get("operator", "")),
+                str(rule.get("formula1", "")), str(rule.get("formula2", "")),
+            ) if part
+        )
+        _feature_element(
+            section, element_id, "Validation", element_order,
+            {"ranges": str(rule.get("ranges", "")), "prompt": str(rule.get("prompt", ""))}, text,
+        )
+        bump("data_validation")
+        govern(element_id, str(rule.get("ranges", "")), "governs", limit=25)
+
+    for index, spark in enumerate(sheet.get("sparklines", []), start=1):
+        element_id = f"{sheet_id}-sparkline-{index}"
+        element_order += 1
+        _feature_element(
+            section, element_id, "Sparkline", element_order,
+            {"coordinate": str(spark.get("location", "")), "sparkline_type": str(spark.get("type", ""))},
+            f"{spark.get('type', 'line')} sparkline of {spark.get('source', '')}",
+        )
+        bump("sparkline")
+        govern(element_id, str(spark.get("source", "")), "plots", limit=25)
+
+    for index, pivot in enumerate(sheet.get("pivot_tables", []), start=1):
+        element_id = f"{sheet_id}-pivot-{index}"
+        element_order += 1
+        source = pivot.get("source") or {}
+        values = "; ".join(f"{v.get('aggregation', 'sum')} of {v.get('field', '')}" for v in pivot.get("values", []))
+        text = (
+            f"Pivot table {pivot.get('name', '')} from {source.get('sheet', '') or source.get('name', '')}"
+            f"!{source.get('range', '')}. Rows: {', '.join(pivot.get('rows', [])) or 'none'}. "
+            f"Columns: {', '.join(pivot.get('columns', [])) or 'none'}. "
+            f"Filters: {', '.join(pivot.get('filters', [])) or 'none'}. Values: {values or 'none'}."
+        )
+        _feature_element(
+            section, element_id, "PivotTable", element_order,
+            {"name": str(pivot.get("name", "")), "range": str(pivot.get("location", ""))}, text,
+        )
+        _layout_item(layout_items, str(pivot.get("location", "")), "pivot_table", element_id)
+        bump("pivot_table")
+        govern(element_id, str(pivot.get("location", "")), "occupies", limit=25)
+
+    structure = []
+    if sheet.get("hidden_rows"):
+        structure.append("Hidden rows: " + ", ".join(str(r) for r in sheet["hidden_rows"]))
+    if sheet.get("hidden_columns"):
+        structure.append("Hidden columns: " + ", ".join(sheet["hidden_columns"]))
+    if sheet.get("auto_filter"):
+        structure.append("AutoFilter on " + str(sheet["auto_filter"]))
+    for key, value in (sheet.get("header_footer") or {}).items():
+        structure.append(f"{key}: {value}")
+    if structure:
+        element_order += 1
+        _feature_element(section, f"{sheet_id}-structure", "Structure", element_order, {}, " | ".join(structure))
+    return element_order

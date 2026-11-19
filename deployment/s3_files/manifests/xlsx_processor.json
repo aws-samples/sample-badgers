@@ -18,7 +18,7 @@
   },
   "specialist": {
     "name": "xlsx_processor",
-    "description": "Safely parses XLSX OOXML into authoritative BADGERS-native workbook, formula, table, and visual-object evidence without opening a spreadsheet application or executing workbook content. It conditionally adds bounded Vision evidence for supported embedded raster visuals before returning one canonical result.",
+    "description": "Safely parses XLSX OOXML into authoritative BADGERS-native workbook, formula, table, chart, in-cell and floating picture, comment, rule, pivot, and visual-object evidence without opening a spreadsheet application or executing workbook content. It conditionally adds bounded Vision evidence for supported embedded raster visuals before returning one canonical result.",
     "output_extension": "xml",
     "revision_eligible": false,
     "prompt_files": [

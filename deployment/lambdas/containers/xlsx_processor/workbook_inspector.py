@@ -17,6 +17,8 @@ from typing import Any
 from defusedxml.ElementTree import fromstring
 from defusedxml.common import DefusedXmlException
 
+import workbook_features as features
+
 
 class XlsxProcessingError(ValueError):
     """Raised when a workbook is unsafe, malformed, or exceeds a hard limit."""
@@ -71,6 +73,12 @@ def inspect_xlsx(payload: bytes) -> dict[str, Any]:
         if len(sheets) > MAX_SHEETS:
             raise XlsxProcessingError(f"Workbook exceeds the {MAX_SHEETS}-sheet limit.")
 
+        package = features.Package(archive)
+        workbook_properties = workbook.find("main:workbookPr", _NS)
+        date1904 = workbook_properties is not None and workbook_properties.get("date1904") in ("1", "true")
+        styles = features.parse_styles(package, date1904=date1904)
+        rich_values = features.parse_rich_data(package)
+
         parsed_sheets: list[dict[str, Any]] = []
         warnings = _workbook_warnings(names)
         total_cells = 0
@@ -85,14 +93,17 @@ def inspect_xlsx(payload: bytes) -> dict[str, Any]:
                 descriptor["visual_objects"] = []
                 parsed_sheets.append(descriptor)
                 continue
-            parsed = _inspect_sheet(archive, path, descriptor, shared_strings)
+            parsed = _inspect_sheet(
+                archive, path, descriptor, shared_strings, package, styles, rich_values
+            )
             total_cells += len(parsed["cells"])
             if total_cells > MAX_CELLS:
                 raise XlsxProcessingError(f"Workbook exceeds the {MAX_CELLS}-cell limit.")
             parsed_sheets.append(parsed)
 
         _enrich_formula_references(parsed_sheets, defined_names)
-        _append_unanchored_media(archive, names, parsed_sheets, warnings)
+        _append_unanchored_media(archive, names, parsed_sheets, warnings, package)
+        warnings.extend(package.warnings)
 
     return {
         "schema_version": "badgers-xlsx-analysis/v1",
@@ -131,6 +142,11 @@ def inspect_xlsx(payload: bytes) -> dict[str, Any]:
         "workbook": {
             "sheet_count": len(parsed_sheets),
             "defined_names": defined_names,
+            "date1904": date1904,
+            "in_cell_picture_count": sum(
+                1 for sheet in parsed_sheets for item in sheet.get("visual_objects", [])
+                if isinstance(item, dict) and item.get("kind") == "cell_image"
+            ),
             "external_links_detected": any(name.startswith("xl/externalLinks/") for name in names),
             "connections_detected": "xl/connections.xml" in names,
             "macros_detected": False,
@@ -309,12 +325,27 @@ def _inspect_sheet(
     path: str,
     descriptor: dict[str, Any],
     shared_strings: list[str],
+    package: "features.Package",
+    styles: dict[str, Any],
+    rich_values: dict[int, dict[str, Any]],
 ) -> dict[str, Any]:
     root = _read_xml(archive, path)
-    cells, formulas, cell_index = _cells(root, shared_strings)
+    cells, formulas, cell_index = _cells(root, shared_strings, styles)
     relationships = _relationships(archive, path)
+    try:
+        extras = features.sheet_extras(package, path, root, cell_index, rich_values)
+    except ValueError as error:
+        raise XlsxProcessingError(str(error)) from error
+    if len(extras["visual_objects"]) > MAX_VISUAL_OBJECTS:
+        raise XlsxProcessingError(
+            f"Workbook exceeds the {MAX_VISUAL_OBJECTS}-visual-object limit."
+        )
     descriptor.update(
         {
+            "sheet_kind": (
+                "chartsheet" if "/chartsheets/" in path
+                else "dialogsheet" if "/dialogsheets/" in path else "worksheet"
+            ),
             "dimensions": _dimension(root),
             "cells": cells,
             "formulas": formulas,
@@ -331,10 +362,10 @@ def _inspect_sheet(
                 for merge in root.findall("main:mergeCells/main:mergeCell", _NS)
                 if merge.get("ref")
             ),
-            "visual_objects": _visual_objects(archive, root, relationships, cell_index),
             "warnings": [],
         }
     )
+    descriptor.update(extras)
     return descriptor
 
 
@@ -344,7 +375,7 @@ def _dimension(root: Any) -> str:
 
 
 def _cells(
-    root: Any, shared_strings: list[str]
+    root: Any, shared_strings: list[str], styles: dict[str, Any] | None = None
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, dict[str, Any]]]:
     cells: list[dict[str, Any]] = []
     formulas: list[dict[str, Any]] = []
@@ -363,6 +394,9 @@ def _cells(
             "data_type": data_type,
             "style_id": cell.get("s", ""),
         }
+        if cell.get("vm"):
+            cell_record["vm"] = cell.get("vm", "")
+        _apply_number_format(cell_record, cell.get("s", ""), data_type, value, styles)
         if formula_element is not None:
             formula_text = _formula_text(formula_element)
             shared_index = formula_element.get("si", "")
@@ -391,6 +425,27 @@ def _cells(
         cells.append(cell_record)
         cell_index[coordinate] = cell_record
     return cells, formulas, cell_index
+
+
+def _apply_number_format(
+    record: dict[str, Any], style_id: str, data_type: str, value: Any, styles: dict[str, Any] | None
+) -> None:
+    """Attach the cell's number format and, for dates/percents, a readable value."""
+    if not styles or not style_id.isdigit():
+        return
+    xfs = styles.get("xfs", [])
+    index = int(style_id)
+    if index >= len(xfs):
+        return
+    code, kind = xfs[index]["number_format"], xfs[index]["value_kind"]
+    if code != "General":
+        record["number_format"] = code
+    if kind not in {"general", "number"}:
+        record["value_kind"] = kind
+    if data_type in {"n", ""} and kind in {"date", "time", "datetime", "percent"}:
+        shown = features.display_value(value, code, kind, bool(styles.get("date1904")))
+        if shown:
+            record["display_value"] = shown
 
 
 def _cell_value(cell: Any, data_type: str, shared_strings: list[str]) -> Any:
@@ -504,140 +559,19 @@ def _tables(
     return values
 
 
-def _visual_objects(
-    archive: zipfile.ZipFile,
-    worksheet: Any,
-    relationships: dict[str, str],
-    cells: dict[str, dict[str, Any]],
-) -> list[dict[str, Any]]:
-    objects: list[dict[str, Any]] = []
-    for drawing in worksheet.findall("main:drawing", _NS):
-        relationship_id = drawing.get(f"{{{_DOC_REL_NS}}}id", "")
-        drawing_path = relationships.get(relationship_id)
-        if not drawing_path or drawing_path not in archive.namelist():
-            objects.append({"warning": "drawing_relationship_missing"})
-            continue
-        drawing_relationships = _relationships(archive, drawing_path)
-        root = _read_xml(archive, drawing_path)
-        for z_order, anchor in enumerate(list(root), start=1):
-            if len(objects) >= MAX_VISUAL_OBJECTS:
-                raise XlsxProcessingError(
-                    f"Workbook exceeds the {MAX_VISUAL_OBJECTS}-visual-object limit."
-                )
-            object_record = _drawing_object(
-                archive, anchor, drawing_relationships, cells, z_order
-            )
-            if object_record:
-                objects.append(object_record)
-    return objects
-
-
-def _drawing_object(
-    archive: zipfile.ZipFile,
-    anchor: Any,
-    relationships: dict[str, str],
-    cells: dict[str, dict[str, Any]],
-    z_order: int,
-) -> dict[str, Any] | None:
-    anchor_bounds = _anchor_bounds(anchor)
-    properties = anchor.find(".//xdr:cNvPr", _NS)
-    name = properties.get("name", "") if properties is not None else ""
-    description = properties.get("descr", "") if properties is not None else ""
-    identifier = properties.get("id", "") if properties is not None else str(z_order)
-    picture = anchor.find(".//xdr:pic", _NS)
-    chart = anchor.find(".//c:chart", _NS)
-    shape = anchor.find(".//xdr:sp", _NS)
-    record: dict[str, Any] = {
-        "object_id": f"drawing-{identifier}",
-        "z_order": z_order,
-        "name": _bounded_text(name),
-        "description": _bounded_text(description),
-        "anchor": anchor_bounds,
-        "covered_cells": _covered_cells(cells, anchor_bounds),
-    }
-    if picture is not None:
-        blip = picture.find(".//a:blip", _NS)
-        embed = blip.get(f"{{{_DOC_REL_NS}}}embed", "") if blip is not None else ""
-        media_path = relationships.get(embed, "")
-        record.update({"kind": "image", "media_path": media_path})
-        if media_path and media_path in archive.namelist():
-            media = archive.read(media_path)
-            record.update(
-                {
-                    "media_sha256": hashlib.sha256(media).hexdigest(),
-                    "media_bytes": len(media),
-                    "media_content_type": _media_content_type(media_path),
-                    "vision_status": "pending_contextual_analysis",
-                }
-            )
-        else:
-            record["warning"] = "image_media_missing"
-        return record
-    if chart is not None:
-        relationship_id = chart.get(f"{{{_DOC_REL_NS}}}id", "")
-        chart_path = relationships.get(relationship_id, "")
-        record.update({"kind": "chart", "chart_path": chart_path, "vision_status": "pending_contextual_analysis"})
-        return record
-    if shape is not None:
-        text = "".join(shape.itertext()).strip()
-        record.update({"kind": "shape", "text": _bounded_text(text)})
-        return record
-    if anchor.findall(".//xdr:graphicFrame", _NS):
-        record.update({"kind": "graphic_frame", "warning": "unsupported_graphic_frame"})
-        return record
-    return None
-
-
-def _anchor_bounds(anchor: Any) -> dict[str, Any]:
-    start = anchor.find("xdr:from", _NS)
-    end = anchor.find("xdr:to", _NS)
-    if start is None:
-        return {"type": "absolute_or_unknown"}
-
-    def coordinate(node: Any) -> dict[str, int]:
-        column = int((node.findtext("xdr:col", default="0", namespaces=_NS) or "0")) + 1
-        row = int((node.findtext("xdr:row", default="0", namespaces=_NS) or "0")) + 1
-        return {"column": column, "row": row}
-
-    result: dict[str, Any] = {"type": "cell_anchor", "from": coordinate(start)}
-    result["to"] = coordinate(end) if end is not None else dict(result["from"])
-    return result
-
-
-def _covered_cells(
-    cells: dict[str, dict[str, Any]], anchor: dict[str, Any]
-) -> list[dict[str, Any]]:
-    start = anchor.get("from")
-    end = anchor.get("to")
-    if not isinstance(start, dict) or not isinstance(end, dict):
-        return []
-    values: list[dict[str, Any]] = []
-    min_column, max_column = sorted((int(start["column"]), int(end["column"])))
-    min_row, max_row = sorted((int(start["row"]), int(end["row"])))
-    for coordinate, cell in cells.items():
-        parsed = _coordinate_parts(coordinate)
-        if parsed is None:
-            continue
-        column, row = parsed
-        if min_column <= column <= max_column and min_row <= row <= max_row:
-            values.append({"coordinate": coordinate, "value": cell.get("value", "")})
-    return sorted(values, key=lambda item: _coordinate_sort_key(item["coordinate"]))[
-        :MAX_RESOLVED_CELLS_PER_REFERENCE
-    ]
-
-
 def _append_unanchored_media(
     archive: zipfile.ZipFile,
     names: set[str],
     sheets: list[dict[str, Any]],
     warnings: list[str],
+    package: "features.Package",
 ) -> None:
     linked = {
         item.get("media_path")
         for sheet in sheets
         for item in sheet.get("visual_objects", [])
         if isinstance(item, dict)
-    }
+    } | set(package.referenced_media)
     unanchored = sorted(name for name in names if name.startswith("xl/media/") and name not in linked)
     if unanchored:
         warnings.append("unanchored_media_detected")
@@ -670,6 +604,9 @@ def _media_content_type(path: str) -> str:
         ".tif": "image/tiff",
         ".tiff": "image/tiff",
         ".svg": "image/svg+xml",
+        ".webp": "image/webp",
+        ".emf": "image/emf",
+        ".wmf": "image/wmf",
     }.get(suffix, "application/octet-stream")
 
 

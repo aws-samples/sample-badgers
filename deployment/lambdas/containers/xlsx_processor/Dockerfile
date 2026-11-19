@@ -17,7 +17,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir "awslambdaric>=3.1.1,<4" \
     && pip install --no-cache-dir -r requirements.txt
 
-COPY lambda_handler.py workbook_inspector.py visual_analysis.py xlsx_content_tree.py ./
+COPY lambda_handler.py workbook_inspector.py workbook_features.py visual_analysis.py xlsx_content_tree.py ./
 COPY foundation/ foundation/
 COPY config/ config/
 
