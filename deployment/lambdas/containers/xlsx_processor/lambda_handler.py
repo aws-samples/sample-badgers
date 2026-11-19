@@ -11,6 +11,7 @@ from typing import Any
 
 import boto3
 
+from artifact_location import TEMPORARY, choose_prefix
 from foundation import job_state, operation_state
 from visual_analysis import (
     VisualAnalysisError,
@@ -68,13 +69,29 @@ def _put_xml(s3: Any, bucket: str, key: str, value: bytes) -> str:
     return f"s3://{bucket}/{key}"
 
 
+def _job_owner(job_id: str) -> str:
+    """The owner recorded on the job's own orchestrator row (written when the job is created)."""
+    try:
+        for row in job_state.get_job_records(job_id):
+            if row.get("subtask_id") == "orchestrator" and row.get("owner_sub"):
+                return str(row["owner_sub"])
+    except Exception as error:  # noqa: BLE001 - a lookup failure falls back to temp, with a warning
+        logger.warning("Could not read the job owner for %s: %s", job_id, error)
+    return ""
+
+
 def _artifact_prefix(
     session_id: str, document_digest: str, job_id: str, owner_sub: str
-) -> str:
-    """Use the workflow-owned private prefix when this is a durable operation."""
-    if job_id.startswith("op_") and owner_sub:
-        return f"{operation_state.operation_prefix(owner_sub, job_id)}/xlsx/{document_digest}"
-    return f"temp/{session_id}/xlsx/{document_digest}"
+) -> tuple[str, str]:
+    """Durable prefix for a tracked job; temp/ (one-day expiry) only when no owner is known."""
+    return choose_prefix(
+        session_id=session_id,
+        document_digest=document_digest,
+        job_id=job_id,
+        owner_sub=owner_sub,
+        job_owner=_job_owner(job_id) if job_id and not job_id.startswith("op_") else "",
+        operation_prefix=operation_state.operation_prefix,
+    )
 
 
 def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
@@ -157,9 +174,12 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
             # Never silent: a cap that drops pictures must show up where the agent looks.
             inspection["warnings"].append("vision_object_limit_reached")
         document_digest = hashlib.sha256(payload).hexdigest()[:16]
-        prefix = _artifact_prefix(
+        prefix, artifact_location = _artifact_prefix(
             session_id, document_digest, job_id, str(body.get("owner_sub") or "")
         )
+        if artifact_location == TEMPORARY:
+            # Never silent: temp/ is deleted after one day, so the links would quietly die.
+            inspection["warnings"].append("artifacts_are_temporary")
         inspection.update(
             {
                 "source_document_path": document_path,
@@ -198,6 +218,7 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
             "source_format": "xlsx",
             "sheet_count": inspection["workbook"]["sheet_count"],
             "warnings": inspection["warnings"],
+            "artifact_location": artifact_location,
             "vision_analysis_status": visual_analysis["status"],
             # Why Vision did or did not run, so a failure is not visible only in S3.
             "vision_analysis": summarize_visual_analysis(visual_analysis),
