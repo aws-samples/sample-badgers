@@ -114,6 +114,86 @@ test('job routes require the owner on the orchestrator record', async () => {
     }
 });
 
+test('deleting a job removes its rows, report, package and result files, and only the callers own', async () => {
+    const owner = ownerDir('alice-sub');
+    const bucketUri = key => `s3://test-output/${key}`;
+    const rows = [
+        { job_id: 'job1', subtask_id: 'orchestrator', owner_sub: 'alice-sub', report_id: 'job1', status: 'COMPLETE' },
+        { job_id: 'job1', subtask_id: 'pdf#1', status: 'COMPLETE', result_s3_key: bucketUri('temp/sess/page_001.b64') },
+        { job_id: 'job1', subtask_id: 'table#1', status: 'COMPLETE', result_s3_key: bucketUri('sess/table/t.xml') },
+        { job_id: 'job1', subtask_id: 'evil#1', status: 'COMPLETE', result_s3_key: bucketUri('reports/someone-else/x/manifest.json') },
+        { job_id: 'job1', subtask_id: 'evil#2', status: 'COMPLETE', result_s3_key: bucketUri('sess/../other/x.xml') },
+        { job_id: 'job1', subtask_id: 'evil#3', status: 'COMPLETE', result_s3_key: 's3://another-bucket/x.xml' },
+    ];
+    const bucket = new Set([
+        'temp/sess/page_001.b64', 'temp/sess/page_002.b64', 'sess/table/t.xml', 'sess/table/unrelated.xml',
+        `reports/${owner}/job1/manifest.json`, `reports/${owner}/job1/pages/page-1.jpg`,
+        `documents/${owner}/job1/document_manifest.xml`, 'reports/someone-else/x/manifest.json',
+    ]);
+    const deletedRows = [];
+    const originalDdb = DynamoDBDocumentClient.prototype.send;
+    const originalS3 = S3Client.prototype.send;
+    DynamoDBDocumentClient.prototype.send = async function send(command) {
+        const input = command.input;
+        if (command.constructor.name === 'DeleteCommand') { deletedRows.push(input.Key.subtask_id); return {}; }
+        return { Items: input.ExpressionAttributeValues?.[':jid'] === 'job1' ? rows : [] };
+    };
+    S3Client.prototype.send = async function send(command) {
+        const input = command.input;
+        if (command.constructor.name === 'ListObjectsV2Command') {
+            return { Contents: [...bucket].filter(key => key.startsWith(input.Prefix)).map(Key => ({ Key })), IsTruncated: false };
+        }
+        for (const { Key } of input.Delete.Objects) bucket.delete(Key);
+        return {};
+    };
+    try {
+        const foreign = await invoke('DELETE /api/jobs/:jobId', { user: { sub: 'bob-sub' }, params: { jobId: 'job1' }, query: {} });
+        assert.equal(foreign.statusCode, 404);
+        assert.equal(deletedRows.length, 0);
+        assert.equal(bucket.size, 8, 'nothing is removed for another caller');
+
+        const res = await invoke('DELETE /api/jobs/:jobId', { user: { sub: 'alice-sub' }, params: { jobId: 'job1' }, query: {} });
+        assert.equal(res.statusCode, 200);
+        assert.equal(res.body.deleted_rows, 6);
+        assert.equal(deletedRows.at(-1), 'orchestrator', 'the job-level row goes last');
+        assert.deepEqual([...bucket].sort(), ['reports/someone-else/x/manifest.json', 'sess/table/unrelated.xml']);
+
+        const bad = await invoke('DELETE /api/jobs/:jobId', { user: { sub: 'alice-sub' }, params: { jobId: '../x' }, query: {} });
+        assert.equal(bad.statusCode, 400);
+    } finally {
+        DynamoDBDocumentClient.prototype.send = originalDdb;
+        S3Client.prototype.send = originalS3;
+    }
+});
+
+test('a running job is not deleted unless forced', async () => {
+    const rows = [
+        { job_id: 'job2', subtask_id: 'orchestrator', owner_sub: 'alice-sub' },
+        { job_id: 'job2', subtask_id: 'table#1', status: 'RUNNING' },
+    ];
+    const deleted = [];
+    const originalDdb = DynamoDBDocumentClient.prototype.send;
+    const originalS3 = S3Client.prototype.send;
+    DynamoDBDocumentClient.prototype.send = async function send(command) {
+        if (command.constructor.name === 'DeleteCommand') { deleted.push(command.input.Key.subtask_id); return {}; }
+        return { Items: rows };
+    };
+    S3Client.prototype.send = async function send(command) {
+        return command.constructor.name === 'ListObjectsV2Command' ? { Contents: [], IsTruncated: false } : {};
+    };
+    try {
+        const refused = await invoke('DELETE /api/jobs/:jobId', { user: { sub: 'alice-sub' }, params: { jobId: 'job2' }, query: {} });
+        assert.equal(refused.statusCode, 409);
+        assert.equal(deleted.length, 0);
+        const forced = await invoke('DELETE /api/jobs/:jobId', { user: { sub: 'alice-sub' }, params: { jobId: 'job2' }, query: { force: '1' } });
+        assert.equal(forced.statusCode, 200);
+        assert.equal(deleted.length, 2);
+    } finally {
+        DynamoDBDocumentClient.prototype.send = originalDdb;
+        S3Client.prototype.send = originalS3;
+    }
+});
+
 test('a specialist output is served only from the callers own report, by position', async () => {
     const prefix = `reports/${ownerDir('alice-sub')}/rep1/`;
     const outputKey = `${prefix}pages/page-1-specialist-01-table.xml`;

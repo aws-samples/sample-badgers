@@ -8,10 +8,10 @@ import { HttpRequest } from '@smithy/protocol-http';
 import { Sha256 } from '@aws-crypto/sha256-js';
 import { fromNodeProviderChain } from '@aws-sdk/credential-providers';
 import { BedrockAgentCoreControlClient, ListGatewayTargetsCommand } from '@aws-sdk/client-bedrock-agentcore-control';
-import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command, DeleteObjectsCommand } from '@aws-sdk/client-s3';
 import { CloudWatchLogsClient, StartQueryCommand, GetQueryResultsCommand } from '@aws-sdk/client-cloudwatch-logs';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, QueryCommand, DeleteCommand } from '@aws-sdk/lib-dynamodb';
 import multer from 'multer';
 import { listModels } from './models.js';
 
@@ -774,6 +774,108 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                 return res.status(404).json({ error: 'Job not found' });
             }
             res.json({ job_id: jobId, ...summarizeJob(items) });
+        } catch (e) {
+            res.status(500).json({ error: e.message });
+        }
+    });
+
+    // ── Deleting a job ──
+    // A job is one chat turn. Deleting it removes its job rows, the report built
+    // from it, the document package the finalizer wrote for it, and every S3 result
+    // its rows name. Only objects under prefixes derived from the caller's own owner
+    // key and job id, or named by the caller's own job rows, are ever touched, and
+    // the source upload (uploads/{doc_id}/) is left alone because other jobs on the
+    // same document read it.
+
+    function jobS3Targets(jobId, items, user) {
+        const ownerKey = reportOwnerKey(user);
+        const prefixes = new Set();
+        const safeJob = jobId.replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 80);
+        const orchestrator = items.find(item => item.subtask_id === ORCHESTRATOR_SUBTASK);
+        const reportIds = new Set([safeJob, orchestrator?.report_id].filter(validReportId));
+        for (const reportId of reportIds) prefixes.add(`reports/${ownerKey}/${reportId}/`);
+        if (safeJob) prefixes.add(`documents/${ownerKey}/${safeJob}/`);
+
+        const objects = new Set();
+        const own = `s3://${OUTPUT_BUCKET}/`;
+        for (const item of items) {
+            const uri = typeof item.result_s3_key === 'string' ? item.result_s3_key : '';
+            if (!uri.startsWith(own)) continue;
+            const key = uri.slice(own.length);
+            // Reports and packages are removed by owner-scoped prefix above; a row can
+            // never widen the deletion into another owner's area or climb out of a path.
+            if (!key || key.includes('..') || key.endsWith('/')) continue;
+            if (key.startsWith('reports/') || key.startsWith('documents/')) continue;
+            objects.add(key);
+            // The converter records only its first page image; the rest of the pages sit
+            // beside it, so remove that page directory too.
+            const pages = key.match(/^((?:temp\/[^/]+|operations\/.+\/pages))\/page_\d{3}\.b64$/);
+            if (pages) prefixes.add(`${pages[1]}/`);
+        }
+        return { prefixes: [...prefixes], objects: [...objects] };
+    }
+
+    async function listKeys(prefix) {
+        const keys = [];
+        let token;
+        do {
+            const page = await s3Client.send(new ListObjectsV2Command({ Bucket: OUTPUT_BUCKET, Prefix: prefix, ContinuationToken: token }));
+            keys.push(...(page.Contents || []).map(object => object.Key));
+            token = page.IsTruncated ? page.NextContinuationToken : undefined;
+        } while (token);
+        return keys;
+    }
+
+    async function deleteKeys(keys) {
+        let deleted = 0;
+        for (let start = 0; start < keys.length; start += 1000) {
+            const batch = keys.slice(start, start + 1000);
+            const result = await s3Client.send(new DeleteObjectsCommand({
+                Bucket: OUTPUT_BUCKET,
+                Delete: { Objects: batch.map(Key => ({ Key })), Quiet: true },
+            }));
+            if (result?.Errors?.length) {
+                throw new Error(`Could not delete ${result.Errors.length} S3 object(s): ${result.Errors[0].Code || 'error'}`);
+            }
+            deleted += batch.length;
+        }
+        return deleted;
+    }
+
+    // S3 goes first and the orchestrator row last, so a failure part-way leaves the
+    // job visible and the same request can simply be repeated.
+    app.delete('/api/jobs/:jobId', async (req, res) => {
+        const table = jobsTable();
+        if (!table) return res.status(503).json({ error: 'JOBS_TABLE_NAME not configured' });
+        if (!OUTPUT_BUCKET) return res.status(503).json({ error: 'S3_OUTPUT_BUCKET not configured' });
+        const { jobId } = req.params;
+        if (!/^[a-zA-Z0-9-]{1,64}$/.test(jobId)) return res.status(400).json({ error: 'Invalid job id' });
+        try {
+            const items = await loadJobRecords(table, jobId);
+            if (items.length === 0 || !callerOwnsJob(items, req.user)) {
+                return res.status(404).json({ error: 'Job not found' });
+            }
+            const summary = summarizeJob(items);
+            if (summary.status === 'RUNNING' && req.query?.force !== '1') {
+                return res.status(409).json({ error: 'This job is still running', status: summary.status });
+            }
+
+            const { prefixes, objects } = jobS3Targets(jobId, items, req.user);
+            const keys = new Set(objects);
+            for (const prefix of prefixes) for (const key of await listKeys(prefix)) keys.add(key);
+            const deletedObjects = await deleteKeys([...keys]);
+
+            const ordered = [
+                ...items.filter(item => item.subtask_id !== ORCHESTRATOR_SUBTASK),
+                ...items.filter(item => item.subtask_id === ORCHESTRATOR_SUBTASK),
+            ];
+            let deletedRows = 0;
+            for (const item of ordered) {
+                await ddbClient.send(new DeleteCommand({ TableName: table, Key: { job_id: item.job_id, subtask_id: item.subtask_id } }));
+                deletedRows++;
+            }
+            console.log(`[job] deleted job_id=${jobId} rows=${deletedRows} objects=${deletedObjects}`);
+            res.json({ job_id: jobId, deleted_rows: deletedRows, deleted_objects: deletedObjects });
         } catch (e) {
             res.status(500).json({ error: e.message });
         }

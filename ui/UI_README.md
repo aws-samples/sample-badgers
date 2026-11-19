@@ -190,6 +190,7 @@ authenticated and scoped to the caller.
 | Endpoint                                             | Returns                                    |
 | ---------------------------------------------------- | ------------------------------------------ |
 | `GET /api/reports`                                   | Every report the caller owns, newest first |
+| `DELETE /api/jobs/:id`                               | Delete a job the caller owns: rows, report, package, result files (`?force=1` if still running) |
 | `GET /api/reports/:id/manifest`                      | One report's manifest                      |
 | `GET /api/reports/:id/pages/:n/image`                | The durable analysis image for one page    |
 | `GET /api/reports/:id/pages/:n/enhanced-image`       | The enhanced copy, when the run made one   |

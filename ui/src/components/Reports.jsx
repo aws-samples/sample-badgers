@@ -214,6 +214,26 @@ export default function Reports() {
     } catch (e) { setError(e.message) }
   }
 
+  // Removes the job behind this report: its job rows, the report, the document package
+  // and every result file. The source upload stays, since other jobs read it.
+  const deleteJob = async () => {
+    if (!reportId || loadedReportId !== reportId) return
+    const jobId = manifest?.job_id || reportId
+    if (!window.confirm('Delete this job?\n\nThis permanently removes the job record, its report, and all of its specialist result files from S3. The uploaded document is kept. This cannot be undone.')) return
+    try {
+      let response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE' })
+      if (response.status === 409 && window.confirm('This job is still marked as running. Delete it anyway?')) {
+        response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}?force=1`, { method: 'DELETE' })
+      }
+      if (!response.ok && response.status !== 409) {
+        throw new Error((await response.json().catch(() => ({}))).error || `HTTP ${response.status}`)
+      }
+      if (response.status === 409) return
+      setReportId('')
+      await refresh()
+    } catch (e) { setError(e.message) }
+  }
+
   if (loading && !manifest && reports.length === 0) {
     return <div className="card report-empty">Loading reports...</div>
   }
@@ -227,6 +247,7 @@ export default function Reports() {
         </select>
         <button onClick={refresh}>🔄 Refresh</button>
         <button className="primary" onClick={download} disabled={!manifest || loadedReportId !== reportId}>⇩ Download HTML</button>
+        <button className="danger" onClick={deleteJob} disabled={!manifest || loadedReportId !== reportId}>🗑 Delete job</button>
       </div>
 
       {error && <div className="report-error">❌ {error}</div>}
