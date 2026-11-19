@@ -551,9 +551,14 @@ button.tab-active:hover {
     min-width: 0;
 }
 
+.report-toolbar button.danger {
+    color: #b3261e;
+    border-color: #b3261e;
+}
+
 .report-toolbar {
     display: grid;
-    grid-template-columns: minmax(280px, 1fr) auto auto;
+    grid-template-columns: minmax(280px, 1fr) auto auto auto;
     gap: 8px;
     margin-bottom: 12px;
 }

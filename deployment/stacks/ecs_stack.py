@@ -277,6 +277,15 @@ class ECSStack(Stack):
                 resources=[f"{output_bucket_arn}/*"],
             )
         )
+        # Deleting a job removes its results, report and document package. The route
+        # derives every key from the caller's own job rows or owner-scoped prefixes.
+        self.task_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="S3OutputDeleteJobArtifacts",
+                actions=["s3:DeleteObject"],
+                resources=[f"{output_bucket_arn}/*"],
+            )
+        )
         self.task_role.add_to_policy(
             iam.PolicyStatement(
                 sid="S3List",
