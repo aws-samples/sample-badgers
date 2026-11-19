@@ -137,11 +137,12 @@ def test_reads_the_manifest_primary_model_id() -> None:
                 "primary": {"model_id": "us.anthropic.claude-sonnet-4-6"},
                 "fallback_list": [],
             },
-            "expected_output_tokens": 1200,
+            "max_output_tokens": 1200,
         }
     ) == {
         "model_id": "us.anthropic.claude-sonnet-4-6",
         "max_tokens": 1200,
+        "additional_fields": None,
     }
 
 

@@ -17,6 +17,7 @@ from visual_analysis import (
     analyze_workbook_visuals,
     load_deployed_visual_configuration,
     prepare_visual_analysis,
+    summarize_visual_analysis,
 )
 from workbook_inspector import XlsxProcessingError, inspect_xlsx
 from xlsx_content_tree import build_xlsx_content_tree_xml
@@ -122,13 +123,14 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
                     model_config=model_config,
                 )
             except VisualAnalysisError as error:
-                logger.warning("XLSX Vision enrichment was unavailable: %s", error)
+                logger.warning("XLSX Vision enrichment was unavailable: %s", error, exc_info=True)
                 visual_analysis = {
                     "schema_version": "badgers-xlsx-visual-analysis/v1",
                     "status": "failed",
                     "analyses": [],
                     "skipped_objects": skipped_visuals,
                     "failure_reason": str(error),
+                    "failure_details": error.as_dict(),
                     "processing_guarantees": {
                         "workbook_execution": "not_performed",
                         "formula_calculation": "not_performed",
@@ -151,6 +153,9 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
                 },
             }
         inspection["visual_analysis"] = visual_analysis
+        if summarize_visual_analysis(visual_analysis).get("limit_reached"):
+            # Never silent: a cap that drops pictures must show up where the agent looks.
+            inspection["warnings"].append("vision_object_limit_reached")
         document_digest = hashlib.sha256(payload).hexdigest()[:16]
         prefix = _artifact_prefix(
             session_id, document_digest, job_id, str(body.get("owner_sub") or "")
@@ -194,6 +199,8 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
             "sheet_count": inspection["workbook"]["sheet_count"],
             "warnings": inspection["warnings"],
             "vision_analysis_status": visual_analysis["status"],
+            # Why Vision did or did not run, so a failure is not visible only in S3.
+            "vision_analysis": summarize_visual_analysis(visual_analysis),
             "session_id": session_id,
         }
         return {
