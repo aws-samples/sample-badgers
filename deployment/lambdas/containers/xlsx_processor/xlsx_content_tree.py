@@ -30,6 +30,7 @@ def build_xlsx_content_tree_xml(
     )
     metadata = ET.SubElement(root, "metadata")
     ET.SubElement(metadata, "source_document").text = source_document
+    ET.SubElement(metadata, "source_image").text = "native:xlsx"
     ET.SubElement(metadata, "correlation_timestamp").text = datetime.now(UTC).isoformat()
     guarantees = ET.SubElement(metadata, "processing_guarantees")
     for name, value in sorted((inspection.get("processing_guarantees") or {}).items()):

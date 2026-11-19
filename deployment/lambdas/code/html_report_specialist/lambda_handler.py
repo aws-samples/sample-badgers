@@ -180,7 +180,8 @@ def lambda_handler(
             processing_mode = page["processing_mode"]
             native_docx = processing_mode == "native_docx"
             native_pdf = processing_mode == "native_pdf"
-            native_only = native_docx or native_pdf
+            native_xlsx = processing_mode == "native_xlsx"
+            native_only = native_docx or native_pdf or native_xlsx
             if native_pdf:
                 native_record = next(
                     (
@@ -196,8 +197,20 @@ def lambda_handler(
                     raise ValueError(
                         f"Page {page_number} native PDF spine does not belong to this job"
                     )
+            if native_xlsx:
+                # The workbook content tree is the spine; only the xlsx_processor
+                # record of this job may vouch for it.
+                if not any(
+                    record.get("specialist") == "xlsx_processor"
+                    and record.get("status") == "COMPLETE"
+                    and record.get("result_s3_key") == correlation_uri
+                    for record in job_records
+                ):
+                    raise ValueError(
+                        f"Page {page_number} native XLSX content tree does not belong to this job"
+                    )
             correlation_record = correlation_records.get(correlation_uri)
-            if native_pdf:
+            if native_pdf or native_xlsx:
                 pass
             elif native_docx:
                 if not _is_owned_native_docx_page(
@@ -338,7 +351,7 @@ def lambda_handler(
             )
             audit = _page_audit(
                 job_records,
-                parsed["source_image"] if native_pdf else image_uri,
+                parsed["source_image"] if (native_pdf or native_xlsx) else image_uri,
                 correlation_uri,
                 parsed["specialists"],
             )
@@ -369,7 +382,7 @@ def lambda_handler(
                     "inspections": inspections,
                     "spine_key": spine_key,
                     "correlation_specialist_uri": correlation_uri,
-                    "source_image_path": parsed["source_image"] if native_pdf else image_uri,
+                    "source_image_path": parsed["source_image"] if (native_pdf or native_xlsx) else image_uri,
                     "image_data": image_base64,
                     "enhanced_image_data": enhanced_image_data,
                     "xml": correlation_xml,
@@ -490,13 +503,15 @@ def _validate_pages(pages: list[dict[str, Any]]) -> list[dict[str, str]]:
         if processing_mode not in {
             "native_pdf",
             "native_docx",
+            "native_xlsx",
             "textract_ocr",
             "hybrid",
             "vision_ai",
         }:
             raise ValueError(f"Page entry {index} has an invalid processing_mode")
         if not correlation_uri or (
-            processing_mode not in {"native_pdf", "native_docx"} and not image_uri
+            processing_mode not in {"native_pdf", "native_docx", "native_xlsx"}
+            and not image_uri
         ):
             raise ValueError(f"Page entry {index} is missing required artifact URIs")
         if page_number in seen:
@@ -769,6 +784,8 @@ def _parse_spine(xml_text: str) -> dict[str, Any]:
     summary = child_text(root, "summary") or (
         "Native DOCX extraction completed."
         if source_image == "native:docx"
+        else "Native XLSX workbook analysis completed."
+        if source_image == "native:xlsx"
         else "Correlation completed."
     )
     executed = child(metadata, "specialists_executed") if metadata is not None else None
