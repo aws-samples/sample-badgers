@@ -7,7 +7,7 @@
       "properties": {
         "source_document_path": {
           "type": "string",
-          "description": "S3 URI of the source PDF, image, or DOCX document"
+          "description": "S3 URI of the source PDF, image, DOCX, or XLSX document"
         },
         "document_title": {
           "type": "string",
@@ -17,7 +17,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 250,
-          "description": "Page count returned by the document converter or DOCX page plan"
+          "description": "Page count returned by the document converter, the DOCX page plan, or 1 for an XLSX workbook"
         },
         "pages": {
           "type": "array",
@@ -45,11 +45,12 @@
                 "enum": [
                   "native_pdf",
                   "native_docx",
+                  "native_xlsx",
                   "textract_ocr",
                   "hybrid",
                   "vision_ai"
                 ],
-                "description": "Native PDF and DOCX pages have no source image. Textract OCR pages use an accepted canonical spine and retain their page image. Hybrid and vision_ai pages require a correlation spine and image."
+                "description": "Native PDF, DOCX, and XLSX pages have no source image. Textract OCR pages use an accepted canonical spine and retain their page image. Hybrid and vision_ai pages require a correlation spine and image."
               }
             },
             "required": [
