@@ -9,3 +9,4 @@ Start with `badgers-orientation`. Others: `badgers-add-specialist`, `badgers-edi
 Standing rules: never deploy, push images, or run destroy/cleanup scripts without an
 explicit request; ask what is already deployed before listing deploy steps; report
 validation honestly, including anything not run.
+When asked to commit, ask whether the skills (`coding-agent/`) and docs should be updated first (see `.claude/rules/commits.md`).
