@@ -41,6 +41,7 @@
                                 "enum": [
                                     "native_pdf",
                                     "native_docx",
+                                    "native_xlsx",
                                     "textract_ocr",
                                     "hybrid",
                                     "vision_ai"

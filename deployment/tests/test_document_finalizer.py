@@ -178,3 +178,19 @@ def test_the_agent_calls_it_once_after_tagging_and_before_the_report() -> None:
     prompt = (DEPLOYMENT / "s3_files/agent_system_prompt/agent_system_prompt.xml").read_text(encoding="utf-8")
     assert "finalize_document_tool" in prompt
     assert prompt.index("finalize_document_tool") < prompt.index("generate_html_report_tool exactly once")
+
+
+def _processing_modes(schema_path: str) -> set[str]:
+    value = json.loads((DEPLOYMENT / schema_path).read_text(encoding="utf-8"))
+    tool = value[0] if isinstance(value, list) else value["tool"]
+    return set(tool["inputSchema"]["properties"]["pages"]["items"]["properties"]["processing_mode"]["enum"])
+
+
+def test_a_native_workbook_page_is_accepted_and_the_enums_agree() -> None:
+    # The report specialist accepts native_xlsx pages; the finalizer, which packages the same pages,
+    # must too, or the gateway refuses the call. The schema, the manifest and the report must agree.
+    finalizer_schema = _processing_modes("s3_files/schemas/document_finalizer.json")
+    finalizer_manifest = _processing_modes("s3_files/manifests/document_finalizer.json")
+    report_schema = _processing_modes("s3_files/schemas/html_report_specialist.json")
+    assert "native_xlsx" in finalizer_schema
+    assert finalizer_schema == finalizer_manifest == report_schema

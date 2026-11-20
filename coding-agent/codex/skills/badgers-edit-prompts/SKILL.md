@@ -16,6 +16,10 @@ not code. Manifest, schema, prompts and tests must change together.
 3. Keep the output contract aligned. The `*_format.xml` prompt, the specialist
    schema in `s3_files/schemas/`, and `schemas/*.xsd` must agree.
    `tests/test_specialist_output_schema.py` checks each format prompt's example.
+   A source type that several tools accept (the `processing_mode` enum) is declared
+   in each tool's schema AND manifest: `html_report_specialist` and
+   `document_finalizer`. Add a new type to all four;
+   `tests/test_document_finalizer.py` fails if they disagree.
 4. Run the focused tests (below).
 5. Tell the developer a new configuration release (deploy step 3) and
    redeploy of consumers is needed for it to take effect. Do not run it.
