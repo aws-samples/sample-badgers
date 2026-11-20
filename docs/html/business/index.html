@@ -1523,8 +1523,8 @@
       <div>
         <p class="eyebrow">Product overview</p>
         <h1>Make complex documents usable, reviewable, and ready for action.</h1>
-        <p class="lede">From historical manuscripts, maps, and annotated scans to invoices, Word documents, and
-          PowerPoint decks, BADGERS preserves the parts of a document that plain text extraction loses: hierarchy,
+        <p class="lede">From historical manuscripts, maps, and annotated scans to invoices, Word documents,
+          PowerPoint decks, and Excel workbooks, BADGERS preserves the parts of a document that plain text extraction loses: hierarchy,
           layout, tables, figures, handwriting, reading order, and the evidence behind a result.</p>
       </div>
       <aside class="hero-card">
@@ -1600,6 +1600,19 @@
       </div>
       <div class="journey" id="journey-steps" role="tablist" aria-label="Document journey"></div>
       <article class="journey-detail" id="journey-detail" aria-live="polite"></article>
+    </section>
+
+    <section class="section" id="office-routing">
+      <div class="section-heading">
+        <p class="section-kicker">Word, PowerPoint, and Excel</p>
+        <h2>Office documents are routed by what they are, not by guesswork.</h2>
+        <p>A PDF or scan is looked at page by page, and each page is sent to the specialists it needs. A Word file, a
+          PowerPoint deck, or an Excel workbook is different: the file type alone tells BADGERS which reviewed
+          workflow to use, and that workflow runs one dedicated processor. There is no classification step to get
+          wrong, and the same file type always takes the same path.</p>
+        <p>The routing rules are fixed in a versioned release of the configuration, so a request cannot change them.
+          Excel analysis is available when the Workbook Analysis capability is selected for the product.</p>
+      </div>
     </section>
 
     <section class="section" id="deep-dives">
@@ -1943,7 +1956,7 @@
             <div class="capability"><b class="yes">✓ Browser UI and reports</b><span>Test documents, review page-level
                 output, inspect retained artifacts, and use the operations console.</span></div>
             <div class="capability"><b class="yes">✓ Agent and Gateway</b><span>Agent-led specialist orchestration with
-                native PDF, DOCX, PPTX, and supported-image intake.</span></div>
+                native PDF, DOCX, PPTX, XLSX, and supported-image intake.</span></div>
             <div class="capability"><b class="yes">✓ Collaboration tools</b><span>Session memory, progress events,
                 tracing, and the specialist-creation workflow are included.</span></div>
           </div>
@@ -1953,8 +1966,8 @@
           <h3>For teams that supply their own user experience or workflow.</h3>
           <p>Headless retains authenticated agent orchestration, curated specialist packs, a durable private runner,
             machine identity, and a minimal operation ledger—without the browser application infrastructure. Its
-            VPC-bound runtime uses private subnets. Its default workflow is PDF/image oriented; native DOCX and PPTX
-            templates are selected explicitly.</p>
+            VPC-bound runtime uses private subnets. Its default workflow is PDF/image oriented; native DOCX, PPTX, and XLSX
+            templates are selected explicitly (workbooks through the Workbook Analysis pack).</p>
           <div class="capability-grid">
             <div class="capability"><b class="yes">✓ Versioned request boundary</b><span>Authenticated
                 <code>badgers-agent-request/v1</code> requests use a private S3 document URI and an instruction.</span>
@@ -2146,7 +2159,7 @@
       {
         title: "Bring in the source",
         short: "Start with a document and a clear instruction.",
-        copy: "A document enters through the experience appropriate to the chosen product: the Full UI, the Headless request boundary, or an application calling a direct specialist. Full supports native DOCX and PPTX intake alongside PDF and supported images. The default Headless workflow accepts PDF, PNG, and JPEG; native DOCX and PPTX templates are opt-in. Email is an integration scenario, not a named native source type: an integrating system should extract the message content and submit supported attachments or a rendered, approved document form.",
+        copy: "A document enters through the experience appropriate to the chosen product: the Full UI, the Headless request boundary, or an application calling a direct specialist. Full supports native DOCX, PPTX, and XLSX intake alongside PDF and supported images. The default Headless workflow accepts PDF, PNG, and JPEG; native DOCX, PPTX, and XLSX templates are opt-in. Email is an integration scenario, not a named native source type: an integrating system should extract the message content and submit supported attachments or a rendered, approved document form.",
         points: [["Product question", "Which source types and intake experience matter: invoices, email attachments, DOCX policy files, or PPTX decks?"], ["Evidence retained", "Source and operation context are linked to the work."], ["Why it matters", "A clear source boundary keeps the workflow scoped and reviewable."]]
       },
       {
@@ -2278,6 +2291,16 @@
         question: "Which slide-level facts matter: speaker-ready summaries, decision points, tables, diagrams, cross-slide themes, or visual relationships?",
         output: "<code>deck: Q4 operating review</code><br><code>slides: 26 · charts: 9 · tables: 4</code><br><code>decision: approve regional hiring plan</code><br><code>slide_17: diagram relationship retained</code>",
         advantage: "Text extraction can list every label on a slide but not show which metric belongs to which region or which arrow connects two decisions. BADGERS retains native slide objects and can add relationship evidence where visual interpretation is needed."
+      },
+      {
+        icon: "▦",
+        label: "Excel workbooks and models",
+        title: "Read the whole workbook, not just the cells: charts, tables, shapes, and pasted pictures included.",
+        value: "The native XLSX processor reads a workbook read-only from its OOXML parts: sheets, cell values and formulas, native charts, shapes, tables, comments, hyperlinks, conditional formats, validations, and pivots. Pictures that float over cells or live inside a cell are located, tied to nearby labels, and, when Vision is enabled, described by an evidence-bound visual step whose failures and limits are reported rather than hidden. The result is one content tree with cross-references, written to the job&#39;s documents folder so it lives and is deleted with the job.",
+        product: "Full for analysts reviewing models and data packs; Headless when workbook analysis is part of an existing market-intelligence or diligence workflow (Workbook Analysis pack).",
+        question: "Which workbook facts matter: totals and formulas, chart trends, assumptions, annotated figures, or what a pasted picture shows?",
+        output: "<code>workbook: market model</code><br><code>sheets: 6 · charts: 4 · pictures: 3</code><br><code>chart: revenue by region, 2025-2030</code><br><code>picture: in-cell logo, cell C7</code>",
+        advantage: "Reading cell text alone misses what a chart plots, what a callout annotates, and what a pasted picture shows. BADGERS keeps native objects as the canonical spine, links each picture to the cells it sits on or in, and states clearly when a picture could not be analyzed or a limit was reached."
       },
       {
         icon: "📄",

@@ -881,6 +881,32 @@
       </div>
     </section>
 
+    <section class="section" id="office-routing">
+      <div class="section-heading">
+        <p class="kicker">Office documents</p>
+        <h2>Word, PowerPoint, and Excel route by file type, not by classifier.</h2>
+        <p>PDF and image pages are classified and sent to the specialists their facts call for. Native Office
+          documents skip that step: the source type selects one reviewed workflow, and that workflow runs exactly one
+          processor.</p>
+      </div>
+      <ul>
+        <li><strong>Intake router.</strong> In an agent product, <code>document_intake_router</code> is called first for
+          every upload and chooses the next tool from the file extension: <code>.docx</code> to
+          <code>process_docx_tool</code>, <code>.pptx</code> to <code>process_pptx_tool</code>, <code>.xlsx</code> to
+          <code>process_xlsx_tool</code> (only when the Workbook Analysis pack is selected), <code>.pdf</code> to
+          <code>process_native_pdf_tool</code>, and images to <code>pdf_to_images_converter</code>.</li>
+        <li><strong>Workflow templates.</strong> <code>native-docx-analysis</code>, <code>native-pptx-analysis</code>,
+          and <code>native-xlsx-analysis</code> each invoke their single processor and write a private result artifact.
+          If a request omits the workflow ID, it is chosen from the source content type; an explicit workflow ID always
+          wins. A template exists only after its processor is selected, and the Specialists product has no workflow
+          runner and so no routing template.</li>
+        <li><strong>Routing policy.</strong> Office templates use a zero-route policy. Policies are pinned inside the
+          configuration release and cannot be supplied or overridden by a request caller.</li>
+        <li><strong>Where it lives.</strong> <code>deployment/s3_files/manifests/document_intake_router.json</code>,
+          <code>deployment/s3_files/workflows/</code>, and <code>deployment/s3_files/routing_policies/</code>.</li>
+      </ul>
+    </section>
+
     <section class="section guardrails" id="guardrails">
       <h2>Developer guardrails</h2>
       <p>Build and deploy only after the product boundary is clear. Keep source documents and detailed artifacts
