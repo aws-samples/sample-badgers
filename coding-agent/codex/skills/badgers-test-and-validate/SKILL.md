@@ -1,0 +1,55 @@
+---
+name: badgers-test-and-validate
+description: Which BADGERS tests, synth and build commands to run for a given kind of change, and how to report results. Use before committing or opening a PR, or when asked "how do I verify this change".
+---
+
+# Test and validate
+
+Run Python checks from `deployment/`, UI checks from `ui/`. Environment first:
+`uv sync` at the repo root (missing `boto3` means it was not run).
+
+## Full local gate
+
+```bash
+cd deployment
+PYTHONPATH="$PWD/.." uv run pytest -q tests
+uv run cdk synth
+# profile-aware synth when deployment logic changed
+DEPLOYMENT_ID=dev STACK_SUFFIX=a1b BADGERS_PROFILE=headless uv run cdk synth
+cd ../ui && npm test && npm run build
+```
+
+`cdk synth` fails on a stale `layer.zip` if `badgers-foundation/` changed; rebuild
+with `deployment/lambdas/build_foundation_layer.sh` or, if only comments changed,
+`BADGERS_ALLOW_STALE_LAYER=1`. A passing synth is **not** authorization to deploy.
+
+## Pick tests by change
+
+| You changed | Run |
+| --- | --- |
+| Profiles, packs, `deployment_config.json` | `tests/test_profile_resolver.py`, `tests/test_specialist_selection.py` |
+| Prompts, manifests, examples | see `badgers-edit-prompts` |
+| Routing policy, workflows, capabilities | `tests/test_routing_configuration.py`, `tests/test_workflow_planner.py`, `tests/test_workflow_runner.py`, `tests/test_operation_contract.py` |
+| `badgers-foundation/` | `tests/test_bedrock_client.py`, `tests/test_model_*.py`, `tests/test_inference_params.py`, `tests/test_specialist_outputs.py` |
+| Native intake (PDF/DOCX/PPTX/XLSX) | the matching `tests/<processor>/` folder, `tests/document_intake_router/` |
+| Report/viewer output | `tests/test_report_*.py`, `tests/test_specialist_output_viewer.py` |
+| Deploy scripts, wizard, state | `tests/test_deployment_script_regressions.py`, `tests/test_configuration_ui.py`, `tests/test_terminal_input.py` |
+| CDK stacks | full pytest plus `cdk synth` (cdk-nag runs at synth) |
+| UI | `npm test`, `npm run build` |
+
+Single test: `PYTHONPATH="$PWD/.." uv run pytest -q tests/test_x.py -k name`.
+
+## Conventions when writing tests
+
+- Name `test_*.py`; keep Lambda handlers thin and test the extracted helpers.
+- Cover error paths, not only the success path (missing prompt, bad manifest, unknown pack).
+- Mock AWS (boto3) at the client boundary; tests must not need credentials or network.
+
+## Before commit
+
+- Conventional Commit messages scoped narrowly, e.g. `feat(deploy): ...`, `fix(security): ...`.
+- Never commit `.archive`, `cdk.out`, `layer.zip`, scan reports, credentials, or staged container
+  `foundation/` and `config/` folders. `gitleaks` runs through pre-commit.
+- A PR description should state: affected product profiles, deployment/migration implications,
+  validation commands actually run, and screenshots for UI changes.
+- Report test results honestly. If something was not run, say so.

@@ -107,3 +107,15 @@ deployment/custom_specialists/*
 # Local scanner configs (bandit / checkov exclusions) - not shared
 .checkov.yaml
 bandit.yaml
+
+# Coding-agent files installed from coding-agent/ by coding-agent/install.py.
+# The committed source of truth is coding-agent/; the root AGENTS.md is committed directly.
+/CLAUDE.md
+/deployment/badgers-foundation/AGENTS.md
+/deployment/lambdas/AGENTS.md
+/deployment/profiles/AGENTS.md
+/deployment/runtime/AGENTS.md
+/deployment/s3_files/AGENTS.md
+/deployment/stacks/AGENTS.md
+/schemas/AGENTS.md
+/ui/AGENTS.md
