@@ -1,0 +1,54 @@
+---
+name: badgers-deploy-guide
+description: Maps a BADGERS change to the deploy.sh steps it needs, and sets safety rules for deploys. Use when someone asks what to deploy, which step to rerun, or how config/layer/UI changes reach AWS.
+---
+
+# Deploy guide
+
+**Never run `./deploy.sh`, `cdk deploy`, or push images unless the developer
+explicitly asks.** A local `cdk synth` is not authorization.
+
+**Ask first what is already deployed** (which commit or change was last
+deployed), then list only the steps for what is pending. Redeploying
+the foundation layer and every specialist for a small UI change is the classic mistake.
+If you cannot ask, state your assumption.
+
+## Steps (`./deploy.sh`, menu numbers)
+
+| # | Step | Needed when |
+| --- | --- | --- |
+| 1 | Build Lambda layers | `badgers-foundation/` or layer requirements changed |
+| 2 | Foundational infrastructure (CDK) | stacks, IAM, buckets, VPC, tables changed |
+| 3 | Upload prompts, manifests, schemas (creates configuration release) | anything under `s3_files/` changed |
+| 4 | Specialist Lambdas | handler code, containers, or the pinned release/layer changed |
+| 5 | Gateway | tool schemas / gateway targets changed |
+| 6 | Runtime (build, push, deploy) | `deployment/runtime/` agent code or agent config changed; usually not needed otherwise |
+| 7 | UI: build and push image | `ui/` changed |
+| 8 | UI: deploy ECS | after step 7 |
+| 9 | Full deploy (all applicable) | first deployment of an ID |
+
+Because every step pins the release prefix, a config release (step 3) means
+dependent steps (4, 5, 6) must be re-run so they advance together.
+
+## Change-to-steps examples
+
+- Prompt-only edit: 3, then 4 (and 5/6 if schemas or agent config changed).
+- Foundation code edit: 1, then 4.
+- UI-only edit: 7, then 8.
+- New specialist: 3, 4, 5 (and 2 if infra/IAM changed).
+
+## State and profiles
+
+- Progress is persisted per deployment in `.deploy-state/<DEPLOYMENT_ID>.json`;
+  resume re-runs only incomplete steps. Do not hand-edit it.
+- Each deployment ID is bound to one product (Full, Headless, Specialists).
+  To change product, use a new ID.
+- Profile entry points: `./deploy.sh [full|headless|specialists]`, or
+  `badgers-full/deploy.sh`, `badgers-headless/deploy.sh`, `badger-specialists/deploy.sh`.
+- Non-interactive: `./deploy.sh headless 9`. `destroy.sh` and `cleanup-stack.sh`
+  are destructive; always confirm the deployment ID and account with the developer first.
+
+## Safe things to run without asking
+
+`uv run cdk synth`, `uv run cdk diff` (read-only, needs credentials),
+`python deployment/profile_resolver.py <profile>`, and the test suite.
