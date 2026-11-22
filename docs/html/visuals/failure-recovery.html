@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Failure and recovery flow — a BADGERS visual guide with a business view and a developer view.">
+<title>Failure and recovery flow · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="failure-recovery">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="index.html">← Visual guides</a></div>
+  <p class="eyebrow">Visual guide</p>
+  <h1>Failure &amp; recovery <span>flow</span></h1>
+  <p class="sub">Failures should preserve enough state to explain what happened without exposing another caller’s artifacts. Recovery uses retained records, validation, safe re-runs, and owner-scoped cleanup.</p>
+  <div class="role-chips"><span class="chip business">Business path</span><span class="chip developer">Developer path</span></div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>A failed step is kept as <b>evidence</b>, not hidden. The owner corrects the input or configuration, re-runs, and gets a fresh report. Deleting a job is owner-only, and a job that is still running is not removed unless the owner explicitly forces it.</p></aside>  <p class="diagram-hint">Click any step for an example.</p>
+  <section class="diagram"><div class="flow"><div class="node"><b>Submit / invoke</b><small>validated input and identity</small></div><div class="arrow">→</div><div class="node control"><b>Processing stage</b><small>intake, specialist, workflow, report</small></div><div class="arrow">→</div><div class="node warn"><b>Failure recorded</b><small>status, error, attempt metadata</small></div><div class="arrow">→</div><div class="node control"><b>Inspect / correct / re-run</b><small>owner-safe operations view</small></div><div class="arrow">→</div><div class="node good"><b>New canonical result</b><small>latest successful artifact retained</small></div></div></section>
+  <section class="grid"><article class="card"><h2>Normal response pattern</h2><ul><li>Reject invalid or unauthorized requests before processing.</li><li>Record job or operation status where the product has durable state.</li><li>Preserve specialist attempt metadata for report/audit interpretation.</li><li>Re-run with corrected input, routing, or configuration; do not silently substitute a different workflow.</li><li>Regenerate the report after a successful document re-run so it reflects latest attempts.</li></ul></article><article class="card"><h2>Safe deletion pattern</h2><p>The owner requests deletion. The API rechecks the stored orchestrator owner, declines a running job unless explicitly forced, deletes owner/job report, document, canonical result prefixes and recorded result keys, then deletes subtask records before the orchestrator record.</p><div class="pills"><span class="pill no">input or auth rejection</span><span class="pill warn">recorded failure</span><span class="pill ok">safe re-run</span><span class="pill ok">owner-scoped deletion</span></div></article></section>
+  <aside class="devnote dev-only"><b class="lbl">For developers</b><p>Deleting a running job returns <code>409</code> unless called with <code>force=1</code> (<code>DELETE /api/jobs/:jobId</code>). Click a step above to see an example request and response.</p></aside><div class="callout">A failed attempt is operational evidence. It should inform retries and reports, but it should never broaden artifact access or be mistaken for a completed canonical result.</div>
+  <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Product workflow profiles — a BADGERS visual guide with a business view and a developer view.">
+<title>Product workflow profiles · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="product-workflows">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="index.html">← Visual guides</a></div>
+  <p class="eyebrow">Visual guide</p>
+  <h1>Choose the <span>product boundary</span></h1>
+  <p class="sub">The same specialist foundation is packaged three ways. Select a profile to see what initiates work, which components orchestrate it, where durable state lives, and which responsibilities remain with the integrator.</p>
+  <div class="role-chips"><span class="chip business">Business path</span><span class="chip developer">Developer path</span></div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>Pick a product below, press <b>Play flow</b>, and watch who starts the work, what coordinates it, where results are kept, and which pieces are <b>not part of that product</b> — and therefore are your team’s to provide.</p></aside><aside class="devnote dev-only"><b class="lbl">For developers</b><p>Click any component for repository-specific detail, including the CDK stack or service that implements it (for example <code>deployment/stacks/cognito_stack.py</code>). The comparison table at the bottom summarizes the authorization boundary for each profile.</p></aside>
+  <div class="profiles" id="profileButtons"></div>
+  <div class="controls"><button class="btn" id="play">▶ Play flow</button><button class="btn" id="step">Step ›</button><button class="btn" id="reset">↻ Reset</button></div>
+  <section class="stage"><svg id="svg" viewBox="0 0 1140 420" aria-label="BADGERS product workflow"></svg></section>
+  <div class="legend"><span><i style="background:#38bdf8"></i>active request or work</span><span><i style="background:#22c55e"></i>completed workflow stage</span><span><i style="background:#c084fc"></i>orchestration/control component</span><span>Click a component for repository-specific detail</span></div>
+  <section class="grid">
+    <div class="card"><h2>Workflow description</h2><div class="narr" id="narr"></div><div class="steps" id="steps"></div><div class="pills" id="pills"></div></div>
+    <div class="card"><h2>Component detail</h2><div class="detail" id="detail">Select a profile, then click a component. The active diagram deliberately shows only components included in that product’s profile.</div></div>
+  </section>
+  <section class="card" style="margin-top:14px"><h2>Product capability comparison</h2>
+    <table><thead><tr><th>Capability</th><th>Full</th><th>Headless</th><th>Specialists</th></tr></thead><tbody>
+      <tr><td>Starting point</td><td>Browser UI / normal authenticated agent path</td><td>Your application invokes the runtime</td><td>Your AWS principal invokes a Lambda</td></tr>
+      <tr><td>Agent runtime + Gateway</td><td class="check">Included</td><td class="check">Included</td><td class="dash">Not deployed</td></tr>
+      <tr><td>Durable workflow runner</td><td class="dash">Not this product’s normal path</td><td class="check">Included for versioned requests</td><td class="dash">Not deployed</td></tr>
+      <tr><td>Browser UI / ECS / WebSocket</td><td class="check">Included</td><td class="dash">Omitted</td><td class="dash">Omitted</td></tr>
+      <tr><td>Session memory + specialist wizard</td><td class="check">Included</td><td class="dash">Omitted</td><td class="dash">Omitted</td></tr>
+      <tr><td>Selected specialist execution</td><td>All default-enabled specialists</td><td>Curated packs; opt-in native templates</td><td>Caller-selected packs/functions</td></tr>
+      <tr><td>Authorization boundary</td><td>Cognito UI identity + application routes</td><td>Cognito client credentials and invoke scope</td><td>Customer IAM and any customer API boundary</td></tr>
+    </tbody></table>
+  </section>
+  <p class="foot">Repository reference for the current profile JSON and product READMEs. “Included” describes deployment capabilities, not a production-security certification. The content-addressed configuration release is private to each deployment and separate from a Git source release.</p>
+
+  <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+<script>
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg',svg=$('svg');
+const el=(tag,attrs,parent=svg)=>{const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);parent.append(e);return e};
+const N={
+ caller:{x:25,y:82,w:145,h:55,t:'Caller',s:'varies by profile',i:'◉',k:'identity'},
+ cognito:{x:215,y:82,w:150,h:55,t:'Cognito identity',s:'OIDC or client credentials',i:'✓',k:'identity'},
+ ui:{x:405,y:82,w:150,h:55,t:'Browser UI / ECS',s:'Full only',i:'▣',k:'control'},
+ runtime:{x:595,y:82,w:160,h:55,t:'AgentCore Runtime',s:'private VPC runtime',i:'⚙',k:'control'},
+ gateway:{x:795,y:82,w:150,h:55,t:'MCP Gateway',s:'runtime-to-tool calls',i:'⌁',k:'control'},
+ direct:{x:215,y:268,w:150,h:55,t:'AWS IAM invoke',s:'Specialists only',i:'⌁',k:'identity'},
+ ledger:{x:405,y:268,w:150,h:55,t:'Operation ledger',s:'DynamoDB state',i:'▤',k:'store'},
+ runner:{x:595,y:268,w:160,h:55,t:'Workflow runner',s:'Headless durable path',i:'⇢',k:'control'},
+ specialists:{x:795,y:268,w:150,h:55,t:'Specialist pack',s:'selected Lambda tools',i:'✦',k:'control'},
+ artifacts:{x:985,y:268,w:130,h:55,t:'Private S3',s:'results + pointers',i:'▣',k:'store'},
+ memory:{x:970,y:82,w:160,h:55,t:'Memory / reports',s:'Full experience',i:'◌',k:'store'}
+};
+const D={
+ caller:['Product entry point','Full begins in the browser workbench. Headless begins in the customer application using the Runtime invocation interface. Specialists begins in customer AWS code calling a Lambda directly.','The initiating API and identity model change with the profile.'],
+ cognito:['Cognito','Full uses the UI identity flow. Headless provisions a machine client and validates an access token with the <code>badgers-headless/invoke</code> scope. Specialists deliberately does not deploy Cognito.','See <code>deployment/stacks/cognito_stack.py</code> and product READMEs.'],
+ ui:['Full UI','Full deploys the ECS service and browser UI with report viewing, operations views, session memory, and the specialist wizard. The UI is internal by default.','This component is omitted from Headless and Specialists.'],
+ runtime:['AgentCore Runtime','Full and Headless deploy the runtime in private VPC subnets. The runtime reads the pinned configuration release and orchestrates tools through the gateway.','For Headless versioned requests, it derives the operation owner from the validated JWT client ID rather than request-body identity.'],
+ gateway:['MCP Gateway','The AgentCore Gateway is the runtime-to-specialist tool path for agent products. It is not a customer-distributed specialist integration endpoint.','Specialists calls selected functions directly, without a gateway.'],
+ direct:['Customer IAM boundary','The Specialists product provides no HTTP API, Gateway, user identity, or UI. The customer grants <code>lambda:InvokeFunction</code> to the appropriate AWS calling principal and owns any higher-level authorization boundary.','The caller also owns sequencing multiple specialist calls.'],
+ ledger:['Operation ledger','Full and Headless deploy the minimal DynamoDB operation ledger. In Headless it persists durable operation state and result/status pointers.','Specialists leaves <code>JOBS_TABLE_NAME</code> unset by design.'],
+ runner:['Private workflow runner','Headless versioned requests create a durable operation, select a validated workflow/routing plan, then submit it to the private runner. The caller receives accepted/status pointers rather than native artifacts inline.','The Full interactive product uses the normal agent path; its profile does not enable this runner.'],
+ specialists:['Specialist functions','Full resolves all default-enabled specialists. Headless resolves curated packs by default, with optional native DOCX/PPTX/XLSX templates. Specialists deploys only the explicitly selected packs/functions.','All three use the shared foundation and pinned configuration release.'],
+ artifacts:['Private artifacts','Specialists retain result artifacts in the configured output bucket. Headless terminal results are bounded pointer manifests to private artifacts. Full presents retained results through its authenticated UI/report path.','The configuration release is content-addressed and staged separately from Git source releases.'],
+ memory:['Full experience','Full adds session memory, UI report viewing, WebSocket transport, advanced tracing when available, and the specialist wizard.','These user-experience and operations features are intentionally excluded from Headless and Specialists.']
+};
+const profiles=[
+ {name:'BADGERS Full',tag:'Complete interactive application',desc:'A user signs in to the browser UI and works through the normal authenticated agent path. The private runtime uses the Gateway to call the full default specialist catalog; results are retained in private S3 and presented in the UI/report experience. Full also adds session memory, WebSocket transport, operations tooling, and the specialist wizard.',active:['caller','cognito','ui','runtime','gateway','specialists','artifacts','memory','ledger'],flow:['caller','cognito','ui','runtime','gateway','specialists','artifacts','memory'],edges:['caller>cognito','cognito>ui','ui>runtime','runtime>gateway','gateway>specialists','specialists>artifacts','artifacts>memory'],pills:['all default-enabled specialists','browser UI','reports','session memory','no Headless runner required']},
+ {name:'BADGERS Headless',tag:'Durable API-oriented integration',desc:'Your application submits an authenticated <code>badgers-agent-request/v1</code> to the private AgentCore Runtime. The runtime validates the machine identity, derives the owner, writes durable operation state, resolves the selected workflow, and hands work to the private runner. The immediate response is an accepted operation plus private status/result pointers.',active:['caller','cognito','runtime','gateway','ledger','runner','specialists','artifacts'],flow:['caller','cognito','runtime','ledger','runner','specialists','artifacts'],edges:['caller>cognito','cognito>runtime','runtime>ledger','ledger>runner','runner>specialists','specialists>artifacts'],pills:['client credentials','invoke scope','durable operation','private workflow runner','bounded pointer manifest']},
+ {name:'BADGERS Specialists',tag:'Direct Lambda analyzer packs',desc:'Your AWS workload selects and invokes a deployed specialist Lambda directly using IAM. It provides valid specialist input, handles any multi-step orchestration itself, and reads the retained result pointer. BADGERS supplies selected functions, the shared foundation, storage, IAM, model profiles, and the pinned configuration release—but no agent, Gateway, UI, Cognito, ledger, or workflow runner.',active:['caller','direct','specialists','artifacts'],flow:['caller','direct','specialists','artifacts'],edges:['caller>direct','direct>specialists','specialists>artifacts'],pills:['customer IAM','direct Lambda invoke','caller-owned orchestration','selected packs only','no HTTP endpoint']}
+];
+const edges=[['caller','cognito'],['cognito','ui'],['ui','runtime'],['cognito','runtime'],['runtime','gateway'],['gateway','specialists'],['runtime','ledger'],['ledger','runner'],['runner','specialists'],['caller','direct'],['direct','specialists'],['specialists','artifacts'],['artifacts','memory']];
+const nodeEls={},edgeEls={};const center=k=>[N[k].x+N[k].w/2,N[k].y+N[k].h/2];
+function path(a,b){const A=N[a],B=N[b],[ax,ay]=center(a),[bx,by]=center(b);if(Math.abs(bx-ax)>Math.abs(by-ay)){const sx=bx>ax?A.x+A.w:A.x,ex=bx>ax?B.x:B.x+B.w;return `M${sx} ${ay} C ${(sx+ex)/2} ${ay}, ${(sx+ex)/2} ${by}, ${ex} ${by}`}const sy=by>ay?A.y+A.h:A.y,ey=by>ay?B.y:B.y+B.h;return `M${ax} ${sy} C ${ax} ${(sy+ey)/2}, ${bx} ${(sy+ey)/2}, ${bx} ${ey}`}
+el('rect',{x:10,y:27,width:1120,height:145,rx:14,class:'zone'});el('text',{x:23,y:48,class:'zlabel'}).textContent='Access and agent orchestration';
+el('rect',{x:190,y:215,width:940,height:145,rx:14,class:'zone'});el('text',{x:203,y:236,class:'zlabel'}).textContent='Direct invocation, durable workflow, and private artifacts';
+edges.forEach(([a,b])=>edgeEls[`${a}>${b}`]=el('path',{d:path(a,b),class:'edge'}));
+Object.entries(N).forEach(([key,n])=>{const g=el('g',{class:`node ${n.k}`,role:'button',tabindex:'0','aria-label':n.t});el('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:9},g);const i=el('text',{x:n.x+12,y:n.y+23,class:'ico'},g);i.textContent=n.i;const t=el('text',{x:n.x+33,y:n.y+22,class:'t1'},g);t.textContent=n.t;const s=el('text',{x:n.x+12,y:n.y+42,class:'t2'},g);s.textContent=n.s;g.onclick=()=>detail(key);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();detail(key)}};nodeEls[key]=g});
+let profile=0,pos=0,timer;const pb=$('profileButtons');
+profiles.forEach((p,i)=>{const b=document.createElement('button');b.className='profile';b.innerHTML=`<b>${p.name}</b><small>${p.tag}</small>`;b.onclick=()=>{profile=i;reset();render()};pb.append(b)});
+function detail(key){const [title,text,boundary]=D[key];$('detail').innerHTML=`<span style="font-size:11px;color:var(--muted);letter-spacing:.8px;text-transform:uppercase">${title}</span><br>${text}<br><br><span style="font-size:11px;color:var(--muted);letter-spacing:.8px;text-transform:uppercase">Workflow boundary</span><br>${boundary}`}
+function reset(){clearInterval(timer);pos=0;Object.values(nodeEls).forEach(n=>n.setAttribute('class',n.getAttribute('class').replace(/\s(pass|off)/g,'')));Object.keys(edgeEls).forEach(k=>edgeEls[k].setAttribute('class','edge'));document.querySelectorAll('.profile').forEach((b,i)=>b.classList.toggle('on',i===profile))}
+function render(){const p=profiles[profile];Object.entries(nodeEls).forEach(([k,n])=>n.classList.toggle('off',!p.active.includes(k)));p.flow.slice(0,pos+1).forEach(k=>nodeEls[k].classList.add('pass'));if(pos>0){const current=p.flow[pos],edge=p.edges.find(e=>e.endsWith(`>${current}`));if(edge)edgeEls[edge].setAttribute('class','edge live')}if(pos>=p.flow.length-1){p.edges.forEach(e=>edgeEls[e].setAttribute('class','edge done'));$('narr').innerHTML=p.desc;$('pills').innerHTML=p.pills.map(x=>`<span class="pill good">${x}</span>`).join('')}else{$('narr').innerHTML=`Tracing <b>${p.name}</b>…`;$('pills').innerHTML=''}$('steps').innerHTML=p.flow.map((_,i)=>`<span class="${i<pos?'done':i===pos?'now':''}"></span>`).join('')}
+function next(){if(pos>=profiles[profile].flow.length-1){clearInterval(timer);return}pos++;render()}$('play').onclick=()=>{clearInterval(timer);timer=setInterval(next,720);next()};$('step').onclick=next;$('reset').onclick=()=>{reset();render()};reset();render();
+</script>
+</body>
+</html>

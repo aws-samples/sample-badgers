@@ -700,6 +700,32 @@
         bottom: 14px;
       }
     }
+
+    .visual-card {
+      display: block;
+      color: inherit;
+      text-decoration: none;
+      transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+    }
+
+    .visual-card:hover,
+    .visual-card:focus-visible {
+      border-color: #a7c5f1;
+      box-shadow: var(--shadow);
+      outline: none;
+      transform: translateY(-3px);
+    }
+
+    .visual-card h3 {
+      margin: 0 0 6px;
+      font-size: 1.05rem;
+      letter-spacing: -.02em;
+    }
+
+    .visual-all {
+      margin: 18px 0 0;
+      font-weight: 760;
+    }
   </style>
 </head>
 
@@ -709,7 +735,7 @@
       <a class="brand" href="../index.html"><span class="mark">🦡</span> BADGERS <span>· Developer</span></a>
       <nav class="nav-links" aria-label="Developer navigation">
         <a href="../index.html">Audience</a><a href="#integrate">Integrate</a><a href="#flow">Build flow</a><a
-          href="#contracts">Contracts</a><a href="#guardrails">Guardrails</a><a href="../business/index.html">Business
+          href="#contracts">Contracts</a><a href="#visual-guides">Visual guides</a><a href="#guardrails">Guardrails</a><a href="../business/index.html">Business
           view</a>
       </nav>
     </div>
@@ -905,6 +931,48 @@
         <li><strong>Where it lives.</strong> <code>deployment/s3_files/manifests/document_intake_router.json</code>,
           <code>deployment/s3_files/workflows/</code>, and <code>deployment/s3_files/routing_policies/</code>.</li>
       </ul>
+    </section>
+
+    <section class="section" id="visual-guides">
+      <div class="section-heading">
+        <p class="kicker">Go deeper, visually</p>
+        <h2>Interactive guides with payloads, repository paths, and contracts.</h2>
+        <p>Ten guides in build order. Each opens in its developer view, with example request and response payloads
+          behind every diagram step and the repository evidence for each control.</p>
+      </div>
+      <div class="cards">
+        <a class="card visual-card" href="../visuals/product-workflows.html?role=developer">
+          <span class="tag teal">Interactive</span>
+          <h3>Product workflow profiles</h3>
+          <p>Play Full, Headless, and Specialists and inspect each component and the file that implements it.</p>
+        </a>
+        <a class="card visual-card" href="../visuals/headless-timeline.html?role=developer">
+          <span class="tag blue">Contract</span>
+          <h3>Headless request timeline</h3>
+          <p>Client credentials, accepted response, private operation, and the terminal pointer manifest.</p>
+        </a>
+        <a class="card visual-card" href="../visuals/specialist-composition.html?role=developer">
+          <span class="tag violet">Composition</span>
+          <h3>Specialist composition map</h3>
+          <p>How packs, direct selection, and container/ECR requirements resolve before deployment.</p>
+        </a>
+        <a class="card visual-card" href="../visuals/artifact-lineage.html?role=developer">
+          <span class="tag teal">Storage</span>
+          <h3>Artifact lineage explorer</h3>
+          <p>Source, job record, canonical result, and report prefixes, and who may read each.</p>
+        </a>
+        <a class="card visual-card" href="../visuals/config-release.html?role=developer">
+          <span class="tag blue">Release</span>
+          <h3>Configuration release flow</h3>
+          <p>Content-addressed runtime releases versus Git source releases, and how consumers pin them.</p>
+        </a>
+        <a class="card visual-card" href="../visuals/tenant-isolation.html?role=developer">
+          <span class="tag orange">Security</span>
+          <h3>Tenant isolation flow</h3>
+          <p>Trace allowed and refused requests through identity, ownership, source, and result checks.</p>
+        </a>
+      </div>
+      <p class="visual-all"><a href="../visuals/index.html?role=developer">Open all ten developer guides →</a></p>
     </section>
 
     <section class="section guardrails" id="guardrails">

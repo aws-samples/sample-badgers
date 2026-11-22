@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Product choice guide — a BADGERS visual guide with a business view and a developer view.">
+<title>Product choice guide · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="product-choice">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="index.html">← Visual guides</a></div>
+  <p class="eyebrow">Visual guide</p>
+  <h1>Which BADGERS product <span>fits the work?</span></h1>
+  <p class="sub">Start from the experience you are trying to provide. The product choice determines who owns the interface, orchestration, identity boundary, and durable workflow behavior.</p>
+  <div class="role-chips"><span class="chip business">Business path</span><span class="chip developer">Developer path</span></div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>Choose by asking <b>who runs the experience</b>: your people working in a BADGERS workbench (<b>Full</b>), your own application calling BADGERS in the background (<b>Headless</b>), or your engineers wiring analyzers into AWS code (<b>Specialists</b>). The type of document does not decide this.</p></aside><aside class="devnote dev-only"><b class="lbl">For developers</b><p>The product is a deployment profile (<code>full</code>, <code>headless</code>, <code>specialists</code>), chosen when you synthesize or deploy, for example <code>BADGERS_PROFILE=headless</code>. A deployment ID is bound to its profile, so changing products means a new deployment ID. See the capability matrix for what each profile deploys.</p></aside>  <p class="diagram-hint">Click any box for an example.</p>
+  <section class="diagram"><div class="flow vertical"><div class="node wide control"><b>What do you need to deliver?</b><small>A complete user experience, a durable integration API, or analyzer functions for AWS code?</small></div><div class="arrow down">→</div><div class="node wide"><b>Browser workbench, reports, memory, operations?</b><small>Choose the full interactive product.</small></div><div class="arrow down">→</div><div class="node wide good"><b>BADGERS Full</b><small>UI + agent runtime + Gateway + all default specialists</small></div></div><div class="branch"><div class="node good"><b>Full</b><small>Users work in BADGERS</small></div><div class="arrow">←</div><div class="node warn"><b>Headless</b><small>Your application owns UX</small></div><div class="arrow">→</div><div class="node control"><b>Specialists</b><small>Your AWS code owns orchestration</small></div></div></section>
+  <section class="grid"><article class="card"><h2>Choose Full when</h2><p>You need the browser UI, report viewer, normal agent path, session memory, WebSocket transport, operations tooling, or the specialist wizard. Full selects all default-enabled specialists.</p></article><article class="card"><h2>Choose Headless when</h2><p>You have your own service or experience but need an authenticated agent API and a durable operation workflow. Your application receives accepted/status pointers and integrates the result lifecycle.</p></article><article class="card"><h2>Choose Specialists when</h2><p>You want direct Lambda analyzer calls from AWS code. You provide IAM authorization, input sequencing, and any API or user experience in front of the functions.</p></article><article class="card"><h2>Do not choose by document type alone</h2><p>File support comes from the selected specialist set and enabled workflows. Product selection instead answers who operates the experience and orchestration.</p></article></section>
+  <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Interactive visual guides to BADGERS for business and developer audiences.">
+<title>Visual guides · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="hub">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html" aria-current="page">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <p class="eyebrow">Visual guides</p>
+  <h1>See how BADGERS works, <span>at the depth your role needs.</span></h1>
+  <p class="sub">Interactive diagrams for choosing a product, following a document through the system, and understanding where state, artifacts, and responsibilities live. Take the short business path or the in-depth developer path.</p>
+  <div class="tracks">
+    <section class="track business" aria-labelledby="t-business"><h2 id="t-business">Business path</h2><p>Six short visual explainers: which product fits, how a document becomes a reviewable result, and how ownership and failures are handled. Plain-language summaries first; technical detail stays out of the way.</p><ol class="index"><li><a href="product-choice.html?role=business"><b>Product choice guide</b><small>Choose Full, Headless, or Specialists from the integration and operational needs.</small></a></li><li><a href="product-workflows.html?role=business"><b>Product workflow profiles</b><small>Interactive: watch how work flows through each product and what you own.</small></a></li><li><a href="lifecycle.html?role=business"><b>Document lifecycle map</b><small>Follow DOCX, PPTX, and XLSX files from intake to canonical result and report.</small></a></li><li><a href="capability-matrix.html?role=business"><b>Profile capability matrix</b><small>Compare what each product deploys — and what it intentionally leaves out.</small></a></li><li><a href="tenant-isolation.html?role=business"><b>Tenant isolation flow</b><small>Interactive: see how ownership and identity are checked, and what gets refused.</small></a></li><li><a href="failure-recovery.html?role=business"><b>Failure and recovery flow</b><small>How failures are retained as evidence, safely re-run, and cleaned up.</small></a></li></ol></section>
+    <section class="track developer" aria-labelledby="t-developer"><h2 id="t-developer">Developer path</h2><p>Ten guides in build order: choose a boundary, understand what each profile deploys, then follow routing, contracts, artifacts, configuration pinning, isolation, and recovery. Includes example payloads, repository paths, and commands.</p><ol class="index"><li><a href="product-choice.html?role=developer"><b>Product choice guide</b><small>Choose Full, Headless, or Specialists from the integration and operational needs.</small></a></li><li><a href="capability-matrix.html?role=developer"><b>Profile capability matrix</b><small>Compare what each product deploys — and what it intentionally leaves out.</small></a></li><li><a href="product-workflows.html?role=developer"><b>Product workflow profiles</b><small>Interactive: watch how work flows through each product and what you own.</small></a></li><li><a href="specialist-composition.html?role=developer"><b>Specialist composition map</b><small>How packs, direct selection, and container requirements fit together.</small></a></li><li><a href="lifecycle.html?role=developer"><b>Document lifecycle map</b><small>Follow DOCX, PPTX, and XLSX files from intake to canonical result and report.</small></a></li><li><a href="headless-timeline.html?role=developer"><b>Headless request timeline</b><small>The accepted response, private durable operation, and terminal pointer manifest.</small></a></li><li><a href="artifact-lineage.html?role=developer"><b>Artifact lineage explorer</b><small>How source, job records, results, reports, and packages relate.</small></a></li><li><a href="config-release.html?role=developer"><b>Configuration release flow</b><small>A private content-addressed runtime release versus a Git source release.</small></a></li><li><a href="tenant-isolation.html?role=developer"><b>Tenant isolation flow</b><small>Interactive: see how ownership and identity are checked, and what gets refused.</small></a></li><li><a href="failure-recovery.html?role=developer"><b>Failure and recovery flow</b><small>How failures are retained as evidence, safely re-run, and cleaned up.</small></a></li></ol></section>
+  </div>
+  <div class="callout">Every page has both views. Use the <b>Business / Developer</b> switch in the top bar to move between them without leaving the page. Click diagram boxes to open an example.</div>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+</body>
+</html>

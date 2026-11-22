@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Headless request timeline — a BADGERS visual guide with a business view and a developer view.">
+<title>Headless request timeline · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="headless-timeline">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="index.html">← Visual guides</a></div>
+  <p class="eyebrow">Visual guide</p>
+  <h1>Headless request <span>timeline</span></h1>
+  <p class="sub">Headless is intentionally asynchronous for versioned requests: acceptance proves durable submission, not completed analysis. The caller tracks private status and terminal result pointers by operation ID.</p>
+  <div class="role-chips"><span class="chip developer">Developer path</span><span class="chip business">Business path</span></div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>Your application hands BADGERS a document and immediately gets a <b>receipt</b> (an operation ID). The analysis then runs privately. Your application checks progress and, at the end, receives <b>pointers</b> to the results rather than the full output in one response.</p><p>That means your own product decides how progress and results are shown to people.</p></aside>  <p class="diagram-hint">Click any step for an example.</p>
+  <section class="diagram"><div class="flow"><div class="node identity"><b>1. Client credentials</b><small>get scoped access token</small></div><div class="arrow">→</div><div class="node control"><b>2. Runtime validates</b><small>request + JWT client identity</small></div><div class="arrow">→</div><div class="node store"><b>3. Operation persists</b><small>ID, owner, status pointer, plan</small></div><div class="arrow">→</div><div class="node control"><b>4. Private runner</b><small>routes and invokes selected work</small></div><div class="arrow">→</div><div class="node good"><b>5. Terminal pointer</b><small>bounded result manifest</small></div></div></section>
+  <section class="grid"><article class="card dev-only"><h2>Caller sequence</h2><ol><li>Store the source under the assigned private tenant prefix.</li><li>Obtain a Cognito client-credentials token with the configured invoke scope.</li><li>Submit a <code>badgers-agent-request/v1</code> payload to the AgentCore Runtime.</li><li>Save <code>operation_id</code>, status-manifest URI, and plan URI from acceptance.</li><li>Use the private pointer/manifest lifecycle to obtain eventual results.</li></ol></article><article class="card"><h2>What Headless deliberately avoids</h2><p>No browser UI, ECS UI service, session memory, specialist wizard, X-Ray Transaction Search, or WebSocket registration. The caller provides the experience and handles its own user-facing progress model.</p></article></section>
+  <div class="callout">The runtime derives durable-operation ownership from the validated JWT client identity; request-body identity fields are not the authority.</div>
+  <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+
+</body>
+</html>
