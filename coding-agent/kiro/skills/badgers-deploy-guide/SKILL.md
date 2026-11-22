@@ -36,6 +36,9 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
 - Foundation code edit: 1, then 4.
 - UI-only edit: 7, then 8.
 - New specialist: 3, 4, 5 (and 2 if infra/IAM changed).
+- Container Lambda `Inactive` / `ImageDeleted` (gateway says "not ready or has a resource conflict"): the
+  pinned image left ECR. Run 2 first (ECR lifecycle policy), then 4 (rebuild, push, re-pin). Pushing first
+  re-exposes the images to the old policy. Same deployment ID; no new one is needed.
 
 ## State and profiles
 
