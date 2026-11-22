@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -16,12 +17,13 @@ from foundation import job_state, operation_state
 from visual_analysis import (
     VisualAnalysisError,
     analyze_workbook_visuals,
+    extract_analyzed_pictures,
     load_deployed_visual_configuration,
     prepare_visual_analysis,
     summarize_visual_analysis,
 )
 from workbook_inspector import XlsxProcessingError, inspect_xlsx
-from xlsx_content_tree import build_xlsx_content_tree_xml
+from xlsx_content_tree import _visual_id, build_xlsx_content_tree_xml
 
 
 logger = logging.getLogger()
@@ -67,6 +69,60 @@ def _put_xml(s3: Any, bucket: str, key: str, value: bytes) -> str:
         ServerSideEncryption="AES256",
     )
     return f"s3://{bucket}/{key}"
+
+
+_PICTURE_EXTENSIONS = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/gif": "gif",
+    "image/webp": "webp",
+}
+
+
+def _store_analyzed_pictures(
+    s3: Any,
+    workbook_bytes: bytes,
+    inspection: dict[str, Any],
+    visual_analysis: dict[str, Any],
+    prefix: str,
+) -> None:
+    """Keep the pictures Vision described beside the other artifacts, and record where.
+
+    The report shows each analyzed picture next to its description, so a reader can see
+    which block of the workbook a description is about. Best effort: the analysis is
+    already complete, so a failure here only means the report has no picture to show.
+    """
+    analyses = visual_analysis.get("analyses") or []
+    if not analyses:
+        return
+    sheet_order = {
+        str(sheet.get("name", "")): order
+        for order, sheet in enumerate(inspection.get("sheets", []), start=1)
+        if isinstance(sheet, dict)
+    }
+    try:
+        for index, (analysis, image_bytes, content_type) in enumerate(
+            extract_analyzed_pictures(workbook_bytes, inspection, analyses), start=1
+        ):
+            safe = re.sub(r"[^A-Za-z0-9._-]", "_", str(analysis.get("object_id", "")))[:80] or "picture"
+            key = f"{prefix}/pictures/{index:02d}-{safe}.{_PICTURE_EXTENSIONS.get(content_type, 'bin')}"
+            s3.put_object(
+                Bucket=OUTPUT_BUCKET,
+                Key=key,
+                Body=image_bytes,
+                ContentType=content_type,
+                ServerSideEncryption="AES256",
+            )
+            order = sheet_order.get(str(analysis.get("sheet_name", "")))
+            if order:
+                # The id of this picture's block in the content tree, so the report can tie them.
+                analysis["element_id"] = _visual_id(f"xlsx-sheet-{order}", str(analysis.get("object_id", "")))
+            analysis["picture_uri"] = f"s3://{OUTPUT_BUCKET}/{key}"
+            analysis["picture_content_type"] = content_type
+    except Exception as error:  # noqa: BLE001 - the pictures are supplementary
+        logger.warning("Analyzed pictures could not be stored for the report: %s", error, exc_info=True)
+        inspection["warnings"].append("analyzed_pictures_not_stored")
 
 
 def _job_owner(job_id: str) -> str:
@@ -197,6 +253,7 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
                 },
             }
         )
+        _store_analyzed_pictures(boto3.client("s3"), payload, inspection, visual_analysis, prefix)
         workbook_analysis_uri = _put_json(
             boto3.client("s3"), OUTPUT_BUCKET, f"{prefix}/workbook-analysis.json", inspection
         )
@@ -217,6 +274,11 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
             "workbook_analysis_uri": workbook_analysis_uri,
             "source_format": "xlsx",
             "sheet_count": inspection["workbook"]["sheet_count"],
+            # The report and the finalizer count pages. A workbook is one page; its sheets are
+            # inside the content tree. Without this the agent used the sheet count as the page
+            # count and passed the same content tree once per sheet.
+            "page_count": 1,
+            "page_note": "A workbook is ONE report page: its sheets are inside the content tree. Use page_count (1), not sheet_count, as expected_page_count for html_report_specialist and finalize_document_tool.",
             "warnings": inspection["warnings"],
             "artifact_location": artifact_location,
             "vision_analysis_status": visual_analysis["status"],

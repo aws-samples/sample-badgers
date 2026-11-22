@@ -50,6 +50,11 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   requires rebuilding `layer.zip` (deploy step 1); synth refuses a stale layer.
 - **Native-first intake.** `document_intake_router` inspects the source and picks
   native processors (PDF/DOCX/PPTX/XLSX) or OCR/vision fallback.
+- **A workbook is one page.** The xlsx processor returns `page_count: 1`; the sheets live inside
+  its content tree, so never use the sheet count as a page count. Vision runs inside the xlsx
+  container (cap 5 raster pictures; native charts are read as data, not pictures), and the
+  analyzed pictures are stored under `pictures/` beside `workbook-analysis.json` so the report's
+  Pictures tab can show them. The report's "Vision not invoked" text applies to PDF/DOCX only.
 - **Branch status.** `release/6.0.0-beta` work is a private candidate; the
   customer release is a Git tag (see `RELEASE_GUIDE.md`).
 

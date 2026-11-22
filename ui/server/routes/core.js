@@ -180,11 +180,18 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         }
         const declaredKeys = [manifest.manifest_key, manifest.html_key];
         for (const page of manifest.pages || []) {
-            declaredKeys.push(page.image_key, page.spine_key);
+            declaredKeys.push(page.spine_key);
+            // A page built from a native document (PDF, DOCX, XLSX) has no page image,
+            // and the report builder records that as an empty image_key. Only an image
+            // that is named has to stay inside the report's prefix.
+            if (page.image_key) declaredKeys.push(page.image_key);
             // Optional and absent from reports generated before it existed, so it is
             // only confined when present — pushing undefined would fail the manifest
             // outright on every older report.
             if (page.enhanced_image_key) declaredKeys.push(page.enhanced_image_key);
+            for (const picture of page.workbook_pictures || []) {
+                if (picture.image_key) declaredKeys.push(picture.image_key);
+            }
             for (const inspection of page.inspections || []) {
                 if (inspection.crop_image_key) declaredKeys.push(inspection.crop_image_key);
             }
@@ -600,6 +607,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             const { manifest } = await loadReportManifest(req, req.params.reportId);
             const page = (manifest.pages || []).find(item => String(item.page_number) === req.params.pageNumber);
             if (!page) return res.status(404).json({ error: 'Page not found' });
+            if (!page.image_key) return res.status(404).json({ error: 'Page has no image' });
             await sendReportObject(res, page.image_key, 'image/jpeg');
         } catch (e) {
             if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });

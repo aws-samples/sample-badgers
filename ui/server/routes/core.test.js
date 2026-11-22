@@ -252,3 +252,62 @@ test('a specialist output is served only from the callers own report, by positio
         S3Client.prototype.send = original;
     }
 });
+
+test('a report made of native pages, which have no page image, still loads', async () => {
+    const prefix = `reports/${ownerDir('alice-sub')}/rep2/`;
+    const outputKey = `${prefix}pages/page-1-specialist-01-xlsx.xml`;
+    const objects = new Map();
+    const manifest = (page = {}) => ({
+        owner_sub: 'alice-sub',
+        report_id: 'rep2',
+        manifest_key: `${prefix}manifest.json`,
+        html_key: `${prefix}report.html`,
+        pages: [{
+            page_number: '1',
+            processing_mode: 'native_xlsx',
+            image_key: '',
+            enhanced_image_key: '',
+            spine_key: `${prefix}pages/page-1.xml`,
+            specialists: [{ name: 'xlsx_processor', output_key: outputKey }],
+            ...page,
+        }],
+    });
+    objects.set(`${prefix}manifest.json`, JSON.stringify(manifest()));
+    objects.set(outputKey, '<response specialist="xlsx_processor"/>');
+
+    const original = S3Client.prototype.send;
+    S3Client.prototype.send = async function send(command) {
+        const body = objects.get(command.input.Key);
+        if (body === undefined) throw new Error('NoSuchKey');
+        return { Body: { transformToString: async () => body, transformToByteArray: async () => Buffer.from(body) } };
+    };
+    const response = () => ({
+        statusCode: 200, headers: {}, body: undefined, headersSent: false,
+        status(code) { this.statusCode = code; return this; },
+        json(body) { this.body = body; return this; },
+        setHeader(key, value) { this.headers[key] = value; },
+        send(body) { this.body = body; return this; },
+    });
+    const get = async (path, params) => {
+        const res = response();
+        await routes.get(path)({ user: { sub: 'alice-sub' }, params: { reportId: 'rep2', pageNumber: '1', ...params } }, res);
+        return res;
+    };
+    const output = 'GET /api/reports/:reportId/pages/:pageNumber/specialists/:specialistIndex/output';
+    const image = 'GET /api/reports/:reportId/pages/:pageNumber/image';
+    try {
+        const ok = await get(output, { specialistIndex: '0' });
+        assert.equal(ok.statusCode, 200, 'an empty image_key is not an invalid manifest');
+        assert.equal((await get(image, {})).statusCode, 404, 'a native page has no image to serve');
+
+        objects.set(`${prefix}manifest.json`, JSON.stringify(manifest({ image_key: 'reports/someone-else/rep2/x.jpg' })));
+        assert.equal((await get(output, { specialistIndex: '0' })).statusCode, 500, 'a named image outside the report is still refused');
+
+        objects.set(`${prefix}manifest.json`, JSON.stringify(manifest({ workbook_pictures: [{ image_key: `${prefix}pages/page-1-picture-1.png` }] })));
+        assert.equal((await get(output, { specialistIndex: '0' })).statusCode, 200, 'a picture kept inside the report is accepted');
+        objects.set(`${prefix}manifest.json`, JSON.stringify(manifest({ workbook_pictures: [{ image_key: 'reports/someone-else/rep2/p.png' }] })));
+        assert.equal((await get(output, { specialistIndex: '0' })).statusCode, 500, 'a picture outside the report is refused');
+    } finally {
+        S3Client.prototype.send = original;
+    }
+});
