@@ -1,6 +1,7 @@
 """ECR Stack for AgentCore Runtime container images."""
 
 from aws_cdk import (
+    Duration,
     Stack,
     CfnOutput,
     RemovalPolicy,
@@ -8,6 +9,9 @@ from aws_cdk import (
     aws_ecr as ecr,
 )
 from constructs import Construct
+
+
+UNTAGGED_IMAGE_RETENTION_DAYS = 90
 
 
 class AgentCoreECRStack(Stack):
@@ -42,9 +46,19 @@ class AgentCoreECRStack(Stack):
                     rule_priority=1,
                     tag_prefix_list=["websocket-"],
                 ),
+                # Container Lambdas pin an image digest when they are deployed, and a
+                # push that moves a tag (docx_processor, ...) leaves the old digest
+                # untagged while a Lambda may still run it. A count limit over all
+                # images deleted pinned images (Lambda state Inactive / ImageDeleted),
+                # so only untagged images are expired, and only after a long while.
+                # Tagged images never expire; the runtime's websocket-* tags are
+                # handled by rule 1.
                 ecr.LifecycleRule(
-                    description="Keep last 10 other images",
-                    max_image_count=10,
+                    description=(
+                        f"Expire untagged images after {UNTAGGED_IMAGE_RETENTION_DAYS} days"
+                    ),
+                    tag_status=ecr.TagStatus.UNTAGGED,
+                    max_image_age=Duration.days(UNTAGGED_IMAGE_RETENTION_DAYS),
                     rule_priority=2,
                 ),
             ],
