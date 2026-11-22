@@ -36,6 +36,16 @@ _MAX_IMAGE_OBJECT_BYTES = 8 * 1024 * 1024
 _MAX_INSPECTION_JSON_BYTES = 5 * 1024 * 1024
 _MAX_INSPECTIONS_PER_PAGE = 12
 _MAX_AGGREGATE_BYTES = 150 * 1024 * 1024
+_MAX_WORKBOOK_ANALYSIS_BYTES = 25 * 1024 * 1024
+_MAX_WORKBOOK_PICTURE_BYTES = 5 * 1024 * 1024
+_MAX_WORKBOOK_PICTURES = 12
+_PICTURE_TYPES = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "gif": "image/gif",
+    "webp": "image/webp",
+}
 _MAX_SPECIALIST_OUTPUT_BYTES = 2 * 1024 * 1024
 _MAX_INLINE_OUTPUT_BYTES = 24 * 1024 * 1024
 _INSPECTION_FIELDS = (
@@ -366,10 +376,23 @@ def lambda_handler(
                 aggregate_bytes=aggregate_bytes,
                 inline_bytes=inline_bytes,
             )
+            workbook_pictures: list[dict[str, Any]] = []
+            workbook_picture_summary: dict[str, Any] = {}
+            if native_xlsx:
+                workbook_pictures, workbook_picture_summary, aggregate_bytes = _workbook_pictures(
+                    s3,
+                    correlation_uri=correlation_uri,
+                    output_bucket=output_bucket,
+                    report_prefix=report_prefix,
+                    page_token=page_token,
+                    aggregate_bytes=aggregate_bytes,
+                )
             report_pages.append(
                 {
                     "page_number": page_number,
                     "processing_mode": processing_mode,
+                    "workbook_pictures": workbook_pictures,
+                    "workbook_picture_summary": workbook_picture_summary,
                     "summary": parsed["summary"],
                     "specialists": page_specialists,
                     "elements": parsed["elements"],
@@ -485,6 +508,7 @@ def lambda_handler(
 def _validate_pages(pages: list[dict[str, Any]]) -> list[dict[str, str]]:
     normalized: list[dict[str, str]] = []
     seen: set[str] = set()
+    workbook_pages: dict[str, str] = {}
     for index, page in enumerate(pages, start=1):
         if not isinstance(page, dict):
             raise ValueError(f"Page entry {index} must be an object")
@@ -517,6 +541,15 @@ def _validate_pages(pages: list[dict[str, Any]]) -> list[dict[str, str]]:
         if page_number in seen:
             raise ValueError(f"Duplicate page number: {page_number}")
         seen.add(page_number)
+        if processing_mode == "native_xlsx":
+            # A workbook is one page; its sheets are inside its content tree. The same tree
+            # under several page numbers would repeat every sheet once per page.
+            first_page = workbook_pages.setdefault(correlation_uri, page_number)
+            if first_page != page_number:
+                raise ValueError(
+                    f"Pages {first_page} and {page_number} name the same workbook content tree. "
+                    "A workbook is one page: pass expected_page_count 1 and a single page."
+                )
         normalized.append(
             {
                 "page_number": page_number,
@@ -568,6 +601,109 @@ def _get_text(s3: Any, uri: str, expected_bucket: str, *, max_bytes: int) -> str
     if len(body) > max_bytes:
         raise ValueError(f"Report input is larger than {max_bytes} bytes: {uri}")
     return body.decode("utf-8")
+
+
+def _workbook_pictures(
+    s3: Any,
+    *,
+    correlation_uri: str,
+    output_bucket: str,
+    report_prefix: str,
+    page_token: str,
+    aggregate_bytes: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any], int]:
+    """The pictures the workbook step analyzed, with their descriptions, for the report.
+
+    The workbook's analysis record sits beside its content tree. Each analyzed picture was
+    kept under the same prefix, so the report copies it in and shows it next to what Vision
+    said about it. Supplementary: any failure leaves the page without pictures and says why,
+    it never loses the report.
+    """
+    pictures: list[dict[str, Any]] = []
+    summary: dict[str, Any] = {"analyzed": 0, "not_analyzed": [], "native_charts": 0}
+    try:
+        bucket, key = _parse_s3_uri(correlation_uri)
+        prefix = key.rsplit("/", 1)[0]
+        analysis = json.loads(
+            _get_text(
+                s3,
+                f"s3://{bucket}/{prefix}/workbook-analysis.json",
+                output_bucket,
+                max_bytes=_MAX_WORKBOOK_ANALYSIS_BYTES,
+            )
+        )
+        visual = analysis.get("visual_analysis") if isinstance(analysis, dict) else None
+        if not isinstance(visual, dict):
+            return pictures, summary, aggregate_bytes
+        for item in visual.get("skipped_objects") or []:
+            if not isinstance(item, dict):
+                continue
+            status = str(item.get("status", ""))
+            if status == "native_chart_evidence_extracted":
+                summary["native_charts"] += 1
+            elif status in {"not_analyzed", "analysis_failed", "duplicate_media"}:
+                summary["not_analyzed"].append(
+                    {
+                        "object_id": str(item.get("object_id", ""))[:120],
+                        "kind": str(item.get("kind", ""))[:40],
+                        "status": status,
+                        "reason": str(item.get("reason", ""))[:300],
+                    }
+                )
+        for number, item in enumerate((visual.get("analyses") or [])[:_MAX_WORKBOOK_PICTURES], start=1):
+            if not isinstance(item, dict):
+                continue
+            picture_bucket, picture_key = _parse_s3_uri(str(item.get("picture_uri") or ""))
+            if picture_bucket != output_bucket or not picture_key.startswith(f"{prefix}/pictures/"):
+                continue  # not one of this workbook's own pictures
+            extension = picture_key.rsplit(".", 1)[-1].lower()
+            content_type = _PICTURE_TYPES.get(extension)
+            if not content_type:
+                continue
+            response = s3.get_object(Bucket=picture_bucket, Key=picture_key)
+            image_bytes = bytes(response["Body"].read(_MAX_WORKBOOK_PICTURE_BYTES + 1))
+            if not image_bytes or len(image_bytes) > _MAX_WORKBOOK_PICTURE_BYTES:
+                continue
+            encoded = base64.b64encode(image_bytes).decode("ascii")
+            if aggregate_bytes + len(encoded) > _MAX_AGGREGATE_BYTES:
+                break
+            aggregate_bytes += len(encoded)
+            report_key = f"{report_prefix}/pages/page-{page_token}-picture-{number}.{extension}"
+            s3.put_object(
+                Bucket=output_bucket,
+                Key=report_key,
+                Body=image_bytes,
+                ContentType=content_type,
+                CacheControl="private, max-age=3600",
+            )
+            coverage = item.get("spatial_coverage") if isinstance(item.get("spatial_coverage"), dict) else {}
+            effect = item.get("visual_effect") if isinstance(item.get("visual_effect"), dict) else {}
+            pictures.append(
+                {
+                    "object_id": str(item.get("object_id", ""))[:120],
+                    "object_kind": str(item.get("object_kind", ""))[:40],
+                    "sheet_name": str(item.get("sheet_name", ""))[:120],
+                    "element_id": str(item.get("element_id", ""))[:200],
+                    "grid_span": str(coverage.get("grid_span", ""))[:40],
+                    "relation": str(coverage.get("relation", ""))[:60],
+                    "classification": str(item.get("classification", ""))[:40],
+                    "visual_summary": str(item.get("visual_summary", ""))[:2000],
+                    "relationship_to_covered_cells": str(item.get("relationship_to_covered_cells", ""))[:2000],
+                    "visible_text": [str(text)[:500] for text in (item.get("visible_text") or [])[:30]],
+                    "cell_visibility": str(effect.get("cell_visibility", ""))[:40],
+                    "confidence_percent": item.get("confidence_percent"),
+                    "confidence_grade": str(item.get("confidence_grade", ""))[:2],
+                    "requires_human_review": bool(item.get("requires_human_review")),
+                    "content_type": content_type,
+                    "image_key": report_key,
+                    "image_data": encoded,
+                }
+            )
+        summary["analyzed"] = len(pictures)
+    except Exception as error:  # noqa: BLE001 - supplementary; the report must still be produced
+        logger.warning("Workbook pictures omitted from the report: %s", error)
+        summary["error"] = str(error)[:300]
+    return pictures, summary, aggregate_bytes
 
 
 def _get_png(s3: Any, uri: str, expected_bucket: str) -> tuple[str, bytes]:
@@ -1096,6 +1232,10 @@ def _manifest(
         page["inspections"] = [
             {key: value for key, value in inspection.items() if key != "crop_data"}
             for inspection in report_page.get("inspections", [])
+        ]
+        page["workbook_pictures"] = [
+            {key: value for key, value in picture.items() if key != "image_data"}
+            for picture in report_page.get("workbook_pictures", [])
         ]
         manifest["pages"].append(page)
     return manifest

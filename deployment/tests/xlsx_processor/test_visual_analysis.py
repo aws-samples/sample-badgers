@@ -17,6 +17,7 @@ sys.path.insert(0, str(PROCESSOR_DIRECTORY))
 from visual_analysis import (  # noqa: E402
     VisualAnalysisError,
     _model_selection,
+    extract_analyzed_pictures,
     grade_for_confidence,
     parse_visual_response,
     prepare_visual_analysis,
@@ -208,3 +209,24 @@ def test_merges_native_and_vision_evidence_into_badgers_xml() -> None:
         "xlsx-sheet-1-cell-A3",
         "xlsx-sheet-1-cell-B3",
     }
+
+
+def test_the_pixels_of_an_analyzed_picture_can_be_recovered_for_the_report() -> None:
+    # The report shows each analyzed picture beside its description, so the bytes Vision saw
+    # must be recoverable from the workbook by the same sheet and object id.
+    inspection = inspect_xlsx(_workbook())
+    prepared, _ = prepare_visual_analysis(_workbook(), inspection, max_objects=1)
+    analysis = {"sheet_name": prepared[0]["sheet_name"], "object_id": "drawing-7"}
+
+    found = extract_analyzed_pictures(_workbook(), inspection, [analysis])
+
+    assert len(found) == 1
+    assert found[0][0] is analysis
+    assert found[0][1] == prepared[0]["image_bytes"]
+    assert found[0][2] == "image/png"
+
+
+def test_an_analysis_with_no_matching_picture_is_left_out_not_fatal() -> None:
+    inspection = inspect_xlsx(_workbook())
+
+    assert extract_analyzed_pictures(_workbook(), inspection, [{"sheet_name": "x", "object_id": "nope"}]) == []

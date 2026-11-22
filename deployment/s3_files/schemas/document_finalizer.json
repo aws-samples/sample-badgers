@@ -17,7 +17,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 250,
-          "description": "Page count returned by the document converter, the DOCX page plan, or 1 for an XLSX workbook"
+          "description": "Page count returned by the document converter, the DOCX page plan, or 1 for an XLSX workbook (its sheets are inside the one page, so never use the sheet count)"
         },
         "pages": {
           "type": "array",

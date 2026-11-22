@@ -487,6 +487,7 @@ def _append_vision_enrichment(
                 bool(analysis.get("requires_human_review", False))
             ).lower(),
             "analysis_scope": str(analysis.get("analysis_scope", "")),
+            **({"picture_uri": str(analysis["picture_uri"])} if analysis.get("picture_uri") else {}),
         },
     )
     ET.SubElement(analysis_element, "visual_summary").text = str(

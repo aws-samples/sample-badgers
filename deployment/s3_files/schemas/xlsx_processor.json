@@ -1,7 +1,7 @@
 [
   {
     "name": "process_xlsx_tool",
-    "description": "Inspect a macro-free Microsoft Excel .xlsx workbook natively and read-only. It preserves sheets, cells, formulas, formula references, tables, charts (type, series, plotted ranges, cached values), shapes, grouped objects, SmartArt, slicers, pictures floating over cells or placed inside cells, comments and threaded comments, hyperlinks, conditional formatting, data validation, sparklines, pivot tables, form controls, header/footer pictures, hidden rows and columns, and number formats without calculating formulas, executing scripts/macros, refreshing connections, or resolving external links.",
+    "description": "Inspect a macro-free Microsoft Excel .xlsx workbook natively and read-only. It preserves sheets, cells, formulas, formula references, tables, charts (type, series, plotted ranges, cached values), shapes, grouped objects, SmartArt, slicers, pictures floating over cells or placed inside cells, comments and threaded comments, hyperlinks, conditional formatting, data validation, sparklines, pivot tables, form controls, header/footer pictures, hidden rows and columns, and number formats without calculating formulas, executing scripts/macros, refreshing connections, or resolving external links. A workbook is ONE report page: its sheets are inside the content tree. Use page_count (1), not sheet_count, as expected_page_count for html_report_specialist and finalize_document_tool.",
     "inputSchema": {
       "type": "object",
       "properties": {

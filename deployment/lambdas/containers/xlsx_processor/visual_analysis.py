@@ -295,6 +295,35 @@ def prepare_visual_analysis(
     return prepared, skipped
 
 
+def extract_analyzed_pictures(
+    workbook_bytes: bytes, inspection: dict[str, Any], analyses: list[dict[str, Any]]
+) -> list[tuple[dict[str, Any], bytes, str]]:
+    """The pixels of every picture Vision analyzed, so the report can show what was described.
+
+    Returns ``(analysis, image_bytes, content_type)`` in analysis order. A picture whose bytes
+    cannot be read again is left out rather than failing the workbook.
+    """
+    objects: dict[tuple[str, str], dict[str, Any]] = {}
+    for sheet in inspection.get("sheets", []):
+        if not isinstance(sheet, dict):
+            continue
+        for visual_object in sheet.get("visual_objects", []):
+            if isinstance(visual_object, dict):
+                objects[(str(sheet.get("name", "")), str(visual_object.get("object_id", "")))] = visual_object
+    found: list[tuple[dict[str, Any], bytes, str]] = []
+    with zipfile.ZipFile(BytesIO(workbook_bytes)) as archive:
+        for analysis in analyses:
+            visual_object = objects.get((str(analysis.get("sheet_name", "")), str(analysis.get("object_id", ""))))
+            if visual_object is None:
+                continue
+            try:
+                image_bytes, content_type = _embedded_image(archive, visual_object)
+            except VisualAnalysisError:
+                continue
+            found.append((analysis, image_bytes, content_type))
+    return found
+
+
 def _analysis_priority(visual_object: dict[str, Any]) -> int:
     """0 = floating picture over populated cells, 1 = picture inside a cell, 2 = everything else."""
     anchor = visual_object.get("anchor")
