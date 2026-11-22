@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Tenant isolation flow — a BADGERS visual guide with a business view and a developer view.">
+<title>Tenant isolation flow · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="tenant-isolation">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="index.html">← Visual guides</a></div>
+  <p class="eyebrow">Visual guide</p>
+  <h1>Tenant isolation: <span>request to durable result</span></h1>
+  <p class="sub">An implementation-oriented map of BADGERS’s identity and artifact boundaries. Choose a scenario to trace the request and see where access is checked. This reflects repository controls — not a claim that S3 prefixes alone provide authorization.</p>
+  <div class="role-chips"><span class="chip business">Business path</span><span class="chip developer">Developer path</span></div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>One person’s documents and reports cannot be reached by another. Access is checked against <b>verified identity and recorded ownership</b> at several layers — it does not rely on file names being hard to guess. Try the “foreign job” and “wrong tenant” scenarios to see requests being refused.</p></aside><aside class="devnote dev-only"><b class="lbl">For developers</b><p>The layer table lists the repository evidence for each control (<code>ui/server/auth.js</code>, <code>foundation/job_state.py</code>, <code>workflow_runner/lambda_handler.py</code>, …). Switch scenarios and click components to see where each check lives.</p></aside>
+  <div class="bar" id="scenarioBar"></div>
+  <div class="bar">
+    <button class="btn" id="play">▶ Play</button><button class="btn" id="step">Step ›</button><button class="btn" id="reset">↻ Reset</button>
+  </div>
+  <section class="stage"><svg id="svg" viewBox="0 0 1140 490" aria-label="BADGERS tenant isolation flow"></svg></section>
+  <div class="legend"><span><i style="background:#38bdf8"></i>request in flight</span><span><i style="background:#22c55e"></i>verification passed</span><span><i style="background:#ef4444"></i>request denied</span><span><i style="background:#c084fc"></i>control-plane boundary</span><span>Click a component for details</span></div>
+  <section class="grid">
+    <div class="card"><h2>What is happening</h2><div class="narr" id="narr"></div><div id="verdict"></div><div class="steps" id="steps"></div><h2 style="margin-top:15px">Layer results</h2><div class="pills" id="pills"></div></div>
+    <div class="card"><h2>Component detail</h2><div class="detail" id="detail"><span class="k">Tip</span><br>Click a box. The diagram distinguishes caller identity, owner-record checks, and S3 key layout; each is useful, but they are not interchangeable controls.</div></div>
+  </section>
+  <section class="card" style="margin-top:14px"><h2>Isolation layers, outermost to innermost</h2>
+    <table><thead><tr><th>Layer</th><th>Control</th><th class="dev-only">Repository evidence</th></tr></thead><tbody>
+      <tr><td>Identity</td><td>UI routes require a verified Cognito bearer token; the user’s <code>sub</code> is the caller identity.</td><td class="dev-only"><code>ui/server/auth.js</code>, <code>ui/server/index.js</code></td></tr>
+      <tr><td>Job ownership</td><td>The orchestrator row owns <code>owner_sub</code>. Report and job routes compare it to the authenticated caller before exposing artifacts.</td><td class="dev-only"><code>foundation/job_state.py</code>, <code>ui/server/routes/core.js</code></td></tr>
+      <tr><td>Source objects</td><td>Durable operations accept source paths only under the verified caller’s <code>tenants/&lt;owner&gt;/</code> source prefix.</td><td class="dev-only"><code>workflow_runner/lambda_handler.py</code></td></tr>
+      <tr><td>Operation results</td><td>The workflow runner accepts artifacts only under its server-derived <code>operations/&lt;owner&gt;/&lt;operation&gt;/</code> prefix.</td><td class="dev-only"><code>operation_state.py</code>, <code>workflow_runner/lambda_handler.py</code></td></tr>
+      <tr><td>Workbook results</td><td>Tracked XLSX artifacts use durable, server-derived <code>results/&lt;owner&gt;/&lt;job&gt;/xlsx/…</code>, not transient <code>temp/</code>.</td><td class="dev-only"><code>xlsx_processor/lambda_handler.py</code></td></tr>
+      <tr><td>Reports &amp; packages</td><td>Reports and document packages use an owner-derived key; the route revalidates the manifest owner before serving them.</td><td class="dev-only"><code>html_report_specialist</code>, <code>document_finalizer</code>, <code>core.js</code></td></tr>
+      <tr><td>Deletion</td><td>Deletion rechecks ownership, then removes only the caller/job’s report, package, and result prefixes plus explicitly recorded objects.</td><td class="dev-only"><code>DELETE /api/jobs/:jobId</code></td></tr>
+    </tbody></table>
+  </section>
+  <p class="foot">A design and implementation aid, not a deployment diagram or security attestation. Authorization comes from verified identity and stored ownership — not from S3 key layout alone.</p>
+
+  <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+<script>
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg',svg=$('svg');
+const el=(tag,attrs,parent=svg)=>{const e=document.createElementNS(NS,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));parent.append(e);return e};
+const N={
+ client:{x:20,y:85,w:145,h:54,t:'BADGERS user',s:'browser / headless caller',i:'◉',k:'identity'},
+ cognito:{x:205,y:85,w:150,h:54,t:'Cognito',s:'verified bearer token',i:'✓',k:'identity'},
+ api:{x:395,y:85,w:150,h:54,t:'UI API / Gateway',s:'authenticated route',i:'⌁',k:'control'},
+ owner:{x:585,y:85,w:160,h:54,t:'Owner check',s:'caller sub = owner_sub',i:'≡',k:'control'},
+ jobs:{x:785,y:85,w:150,h:54,t:'Job ledger',s:'DynamoDB job records',i:'▤',k:'store'},
+ source:{x:205,y:275,w:150,h:54,t:'Source bucket',s:'tenants/<owner>/…',i:'↑',k:'store'},
+ runner:{x:395,y:275,w:150,h:54,t:'Workflow runner',s:'owner-scoped operation',i:'⚙',k:'control'},
+ xlsx:{x:585,y:275,w:160,h:54,t:'XLSX processor',s:'read-only native analysis',i:'▦',k:'control'},
+ result:{x:785,y:275,w:150,h:54,t:'Results bucket',s:'server-derived key',i:'▣',k:'store'},
+ report:{x:975,y:275,w:145,h:54,t:'Report/package',s:'owner-scoped artifacts',i:'▧',k:'store'},
+ deny:{x:975,y:85,w:145,h:54,t:'403 / 404',s:'no artifact disclosure',i:'×',k:'control'}
+};
+const D={
+ client:['Caller','A UI caller obtains a Cognito token. A headless caller uses the configured authenticated path. Neither client-supplied <code>owner_sub</code> nor an S3 key is treated as the authority for report/job access.','Identity begins with the verified token.'],
+ cognito:['Cognito verification','The UI server verifies bearer tokens before protected <code>/api/*</code> routes. The token subject becomes <code>req.user.sub</code>.','The authenticated subject is compared with stored ownership.'],
+ api:['Protected route','Reports, jobs, and their object-serving routes execute behind the application authentication middleware. The health endpoint is the deliberate exception.','The route code receives the verified caller identity.'],
+ owner:['Owner-record check','The job orchestrator record carries <code>owner_sub</code>. Job listing, report loading, specialist-output access, and deletion use that stored ownership to determine whether the caller may proceed.','A matching client request parameter alone does not grant access.'],
+ jobs:['DynamoDB job ledger','The job table holds the authoritative job/subtask records. The API finds candidate jobs using the owner index, then checks the orchestrator record as the final authority.','The owner value is server-recorded job state.'],
+ source:['Tenant-scoped source','The durable workflow runner rejects a source URI unless it is in the source bucket and below <code>tenants/&lt;tenant_segment(owner_sub)&gt;/</code>.','This limits durable-operation source input to the caller’s tenant layout.'],
+ runner:['Private workflow runner','The runner looks up the operation using the supplied operation ID and verified owner, then validates each operation artifact against its expected server-derived prefix.','It does not accept arbitrary output-bucket locations as workflow artifacts.'],
+ xlsx:['Native workbook processing','The XLSX processor reads OOXML without executing macros or recalculating formulas. For a tracked job, it retrieves the owner from the job ledger before choosing the output prefix.','Workbook evidence is durable analysis output, not transient page imagery.'],
+ result:['Canonical results','Tracked XLSX artifacts are written under <code>results/&lt;owner segment&gt;/&lt;job segment&gt;/xlsx/&lt;digest&gt;/</code>. Operation work preserves its private <code>operations/…</code> prefix.','The prefix is derived server-side from job/operation ownership.'],
+ report:['Reports & packages','Report manifests carry <code>owner_sub</code>. The UI route loads a report only after its manifest owner and report ID match the authenticated caller and requested ID.','Document packages use a separate owner-derived <code>documents/…</code> namespace.'],
+ deny:['Denied response','For a foreign job or report, routes return a non-disclosing response. For a running job, deletion requires explicit force confirmation.','Authorization is retained until artifact deletion is complete.']
+};
+const edges=[['client','cognito'],['cognito','api'],['api','owner'],['owner','jobs'],['owner','deny'],['source','runner'],['runner','xlsx'],['xlsx','result'],['result','report'],['jobs','xlsx']];
+const edgeEls={},nodeEls={};
+function center(k){const n=N[k];return [n.x+n.w/2,n.y+n.h/2]}
+function path(a,b){const A=N[a],B=N[b],[ax,ay]=center(a),[bx,by]=center(b);if(Math.abs(bx-ax)>Math.abs(by-ay)){const sx=bx>ax?A.x+A.w:A.x,ex=bx>ax?B.x:B.x+B.w;return `M${sx} ${ay} C ${(sx+ex)/2} ${ay}, ${(sx+ex)/2} ${by}, ${ex} ${by}`}const sy=by>ay?A.y+A.h:A.y,ey=by>ay?B.y:B.y+B.h;return `M${ax} ${sy} C ${ax} ${(sy+ey)/2}, ${bx} ${(sy+ey)/2}, ${bx} ${ey}`}
+el('rect',{x:10,y:28,width:1120,height:145,rx:14,class:'zone'});el('text',{x:23,y:49,class:'zlabel'}).textContent='Identity and authorization plane';
+el('rect',{x:180,y:222,width:950,height:145,rx:14,class:'zone'});el('text',{x:193,y:243,class:'zlabel'}).textContent='Owned document processing and durable artifacts';
+edges.forEach(([a,b])=>edgeEls[`${a}>${b}`]=el('path',{d:path(a,b),class:'edge'}));
+Object.entries(N).forEach(([key,n])=>{const g=el('g',{class:`node ${n.k}`,tabindex:'0',role:'button','aria-label':n.t});el('rect',{x:n.x,y:n.y,width:n.w,height:n.h,rx:9},g);const ico=el('text',{x:n.x+13,y:n.y+23,class:'ico'},g);ico.textContent=n.i;const t=el('text',{x:n.x+34,y:n.y+22,class:'t1'},g);t.textContent=n.t;const s=el('text',{x:n.x+12,y:n.y+41,class:'t2'},g);s.textContent=n.s;g.onclick=()=>detail(key);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();detail(key)}};nodeEls[key]=g});
+const scenarios=[
+ {name:'Happy-path XLSX',steps:['client','cognito','api','owner','jobs','source','runner','xlsx','result','report'],edges:['client>cognito','cognito>api','api>owner','owner>jobs','jobs>xlsx','source>runner','runner>xlsx','xlsx>result','result>report'],text:'A signed-in owner starts a tracked XLSX analysis. The processor derives the durable result location from the stored job owner, then the report/package layer stays owner-scoped.',out:'Allowed · result is durable and owner-scoped',kind:'ok',pills:['Cognito token','owner_sub verified','tenant source prefix','results/<owner>/<job>/xlsx','report manifest owner']},
+ {name:'Foreign job lookup',steps:['client','cognito','api','owner','deny'],edges:['client>cognito','cognito>api','api>owner','owner>deny'],bad:'owner',text:'A different signed-in user knows a job ID. The route loads the records but finds no orchestrator row whose <code>owner_sub</code> matches the caller; it must not expose the job or its artifacts.',out:'Denied · no cross-owner job disclosure',kind:'bad',pills:['Cognito token','owner mismatch','404 response'],why:'The lookup key is not authorization. The stored owner record is.'},
+ {name:'Foreign report fetch',steps:['client','cognito','api','owner','deny'],edges:['client>cognito','cognito>api','api>owner','owner>deny'],bad:'owner',text:'A caller guesses a report ID. The route checks the report manifest’s <code>owner_sub</code> and report ID against the authenticated caller before serving any HTML, XML, image, or copied specialist output.',out:'Denied · manifest owner mismatch',kind:'bad',pills:['report manifest','caller sub check','no object served'],why:'An output-bucket key is not a public URL; the application route enforces report ownership.'},
+ {name:'Wrong tenant source',steps:['client','cognito','api','owner','jobs','source','runner','deny'],edges:['client>cognito','cognito>api','api>owner','owner>jobs','source>runner','runner>deny'],bad:'runner',text:'A durable-operation request points at another tenant’s source object. The workflow runner requires the configured source bucket and a key under <code>tenants/&lt;verified owner&gt;/</code>, so a foreign prefix is rejected before processing.',out:'Denied · source path outside caller tenant prefix',kind:'bad',pills:['operation owner','source bucket check','tenant prefix check'],why:'The runner validates the source URI against the verified operation owner.'},
+ {name:'Owner deletes job',steps:['client','cognito','api','owner','jobs','result','report'],edges:['client>cognito','cognito>api','api>owner','owner>jobs','jobs>xlsx','xlsx>result','result>report'],text:'The authenticated owner deletes a completed job. Ownership is checked first; then the report, document package, canonical results prefix, and recorded result keys are deleted before the orchestrator record.',out:'Allowed · owner-scoped cleanup',kind:'ok',pills:['owner verified','results prefix','reports prefix','documents prefix','orchestrator deleted last']}
+];
+let scenario=0,position=0,timer;
+function edgeState(edge,state){edgeEls[edge].setAttribute('class',`edge ${state||''}`)}
+function reset(){clearInterval(timer);position=0;Object.values(nodeEls).forEach(n=>n.setAttribute('class',n.getAttribute('class').replace(/\s(pass|stop|dim)/g,'')));Object.keys(edgeEls).forEach(k=>edgeState(k,''));$('pills').innerHTML='';$('verdict').textContent='';$('verdict').className='verdict';$('narr').innerHTML='Choose a scenario, then press Play or Step to trace it.';$('steps').innerHTML='';document.querySelectorAll('.scn').forEach((b,i)=>b.classList.toggle('on',i===scenario))}
+function render(){const s=scenarios[scenario],steps=s.steps;Object.values(nodeEls).forEach(n=>n.classList.add('dim'));steps.slice(0,position+1).forEach(k=>nodeEls[k].classList.remove('dim'));if(position>0){const previous=steps[position-1],current=steps[position];nodeEls[previous]?.classList.add('pass');nodeEls[current]?.classList.remove('pass');const hit=Object.keys(edgeEls).find(k=>k.endsWith(`>${current}`)&&s.edges.includes(k));if(hit)edgeState(hit,'live')}if(position>=steps.length-1){s.edges.forEach(e=>edgeState(e,'done'));if(s.bad)nodeEls[s.bad].classList.add('stop');nodeEls[steps.at(-1)].classList.add(s.kind==='bad'?'stop':'pass');$('narr').innerHTML=s.text;$('verdict').textContent=s.out;$('verdict').className=`verdict ${s.kind}`;$('pills').innerHTML=s.pills.map(p=>`<span class="pill ${s.kind==='bad'&&/mismatch|404|outside|check/.test(p)?'no':'good'}">${p}</span>`).join('');}else{$('narr').innerHTML=`Tracing <b>${s.name}</b>…`;$('verdict').textContent='In progress';$('verdict').className='verdict run'}$('steps').innerHTML=steps.map((_,i)=>`<span class="${i<position?'yes':i===position?'on':''}"></span>`).join('')}
+function next(){const s=scenarios[scenario];if(position>=s.steps.length-1){clearInterval(timer);return}position++;render()}
+function detail(key){const [title,body,evidence]=D[key];$('detail').innerHTML=`<span class="k">${title}</span><br>${body}<br><br><span class="k">Boundary</span><br>${evidence}`}
+scenarios.forEach((s,i)=>{const b=document.createElement('button');b.className='scn';b.textContent=s.name;b.onclick=()=>{scenario=i;reset();render()};$('scenarioBar').append(b)});
+$('play').onclick=()=>{clearInterval(timer);timer=setInterval(next,700);next()};$('step').onclick=next;$('reset').onclick=()=>{reset();render()};reset();render();
+</script>
+</body>
+</html>

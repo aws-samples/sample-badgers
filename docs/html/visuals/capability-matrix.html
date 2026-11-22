@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Profile capability matrix — a BADGERS visual guide with a business view and a developer view.">
+<title>Profile capability matrix · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="capability-matrix">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="index.html">← Visual guides</a></div>
+  <p class="eyebrow">Visual guide</p>
+  <h1>Profile <span>capability matrix</span></h1>
+  <p class="sub">The deployment profile is a declarative product boundary. It resolves capabilities and selected specialists before CDK creates resources.</p>
+  <div class="role-chips"><span class="chip business">Business path</span><span class="chip developer">Developer path</span></div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>Each product deliberately includes only some components. What is left out is not hidden — it is <b>not deployed</b>, so your team takes on that responsibility. For example, Specialists has no HTTP endpoint and no workflow runner to coordinate functions.</p></aside><aside class="devnote dev-only"><b class="lbl">For developers</b><p>Profiles live under <code>deployment/profiles/</code> as Full, Headless, and Specialists products plus reusable specialist packs. Validate a profile change with a profile-aware synth, e.g. <code>DEPLOYMENT_ID=dev STACK_SUFFIX=a1b BADGERS_PROFILE=headless uv run cdk synth</code> from <code>deployment/</code>. A synth is not authorization to deploy.</p></aside>  <p class="diagram-hint">Click any box for an example.</p>
+  <section class="diagram"><div class="branch"><div class="node good"><b>Full</b><small>complete interactive application</small></div><div class="arrow">+</div><div class="node warn"><b>Headless</b><small>durable API integration</small></div><div class="arrow">+</div><div class="node control"><b>Specialists</b><small>direct analyzer functions</small></div></div></section>
+  <div class="tablewrap"><table><thead><tr><th>Capability</th><th>Full</th><th>Headless</th><th>Specialists</th></tr></thead><tbody><tr><td>Agent runtime / Gateway</td><td class="check">Included</td><td class="check">Included</td><td class="dash">—</td></tr><tr><td>UI / ECS / UI identity</td><td class="check">Included</td><td class="dash">—</td><td class="dash">—</td></tr><tr><td>Session memory / wizard / advanced tracing</td><td class="check">Included</td><td class="dash">—</td><td class="dash">—</td></tr><tr><td>Minimal operation ledger</td><td class="check">Included</td><td class="check">Included</td><td class="dash">—</td></tr><tr><td>Private workflow runner</td><td class="dash">—</td><td class="check">Included</td><td class="dash">—</td></tr><tr><td>Specialist selection</td><td>all default-enabled</td><td>curated packs + opt-in native</td><td>selected packs/functions</td></tr><tr><td>Caller identity boundary</td><td>Cognito UI identity</td><td>Cognito machine identity</td><td>customer AWS IAM</td></tr></tbody></table></div>
+  <section class="grid"><article class="card"><h2>Why omissions matter</h2><p>Omitted components are not merely hidden UI features—they remove deployment resources and shift responsibility to the integrator. For example, Specialists has no HTTP endpoint or workflow runner to coordinate functions.</p></article><article class="card"><h2>Profile changes</h2><p>A deployment ID is profile-bound. Create a new deployment ID instead of converting an existing Full deployment into Headless in place.</p></article></section>
+  <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+
+</body>
+</html>

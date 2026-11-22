@@ -248,6 +248,47 @@
       color: var(--teal);
     }
 
+    .visual-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-top: 18px;
+      padding: 16px 22px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      color: var(--ink);
+      background: var(--surface);
+      text-align: left;
+      text-decoration: none;
+      transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+    }
+
+    .visual-strip:hover,
+    .visual-strip:focus-visible {
+      border-color: #a7c5f1;
+      box-shadow: var(--shadow);
+      outline: none;
+      transform: translateY(-2px);
+    }
+
+    .visual-strip b {
+      display: block;
+      font-size: 1.02rem;
+    }
+
+    .visual-strip span {
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .visual-strip .go {
+      flex: none;
+      color: var(--blue);
+      font-weight: 780;
+      font-size: 14px;
+    }
+
     .note {
       margin: 24px auto 0;
       max-width: 690px;
@@ -339,6 +380,11 @@
           <span class="cta">Explore the developer experience <span>→</span></span>
         </a>
       </div>
+      <a class="visual-strip" href="visuals/index.html">
+        <div><b>Prefer to learn visually?</b><span>Interactive diagrams of product choice, the document journey, and
+            ownership checks — with a business path and an in-depth developer path.</span></div>
+        <span class="go">Open the visual guides →</span>
+      </a>
       <p class="note">This public site uses illustrative, sanitized examples. It does not contain credentials,
         deployment state, customer data, or live service endpoints. BADGERS agent runtimes are VPC-bound; the optional
         Full UI is private by default. <a href="developer/index.html#production-readiness">Review production-readiness

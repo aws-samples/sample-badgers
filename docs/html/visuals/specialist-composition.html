@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Specialist composition map — a BADGERS visual guide with a business view and a developer view.">
+<title>Specialist composition map · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="specialist-composition">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="index.html">← Visual guides</a></div>
+  <p class="eyebrow">Visual guide</p>
+  <h1>Specialist <span>composition map</span></h1>
+  <p class="sub">Packs are named, ordered selections of existing enabled specialists. A profile resolves a selection before deployment; container and ECR needs follow from that selection.</p>
+  <div class="role-chips"><span class="chip business">Business path</span><span class="chip developer">Developer path</span></div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>Capabilities come bundled into <b>packs</b> — document essentials, tables &amp; forms, workbook analysis. Pick packs for what your documents need; BADGERS works out the supporting pieces, such as a container image for native Excel processing.</p></aside><aside class="devnote dev-only"><b class="lbl">For developers</b><p>Packs are defined in <code>deployment/profiles/</code>. The resolver validates explicit specialist selections against enabled specialists and infers container-image and ECR needs. Adding a specialist by hand also touches its config, schema, pack, capability and test wiring — see the <code>badgers-add-specialist</code> checklist.</p></aside>  <p class="diagram-hint">Click any box for an example.</p>
+  <section class="diagram"><div class="flow"><div class="node control"><b>Profile resolver</b><small>validates product + selection</small></div><div class="arrow">→</div><div class="node"><b>Specialist packs</b><small>document essentials · tables/forms · workbook</small></div><div class="arrow">→</div><div class="node control"><b>Selected functions</b><small>Lambda + foundation + config</small></div><div class="arrow">→</div><div class="node store"><b>Derived dependencies</b><small>container image / ECR when needed</small></div></div></section>
+  <div class="tablewrap"><table><thead><tr><th>Selection</th><th>Purpose</th><th>Availability note</th></tr></thead><tbody><tr><td>Document Essentials</td><td>PDF/image ingestion, classification, text, layout, element analysis</td><td>Default Headless and Specialists foundation pack.</td></tr><tr><td>Tables &amp; Forms</td><td>Table-oriented analysis</td><td>Composable with Document Essentials.</td></tr><tr><td>Workbook Analysis</td><td>Native XLSX inspection and eligible visual enrichment</td><td>Headless template uses its private durable workflow; direct <code>xlsx_processor</code> selection remains possible for Specialists.</td></tr><tr><td>Explicit specialist</td><td>Add an enabled function not covered by a selected pack</td><td>Resolver validates the choice; container needs are inferred.</td></tr></tbody></table></div>
+  <section class="grid"><article class="card"><h2>Full</h2><p>Uses every default-enabled specialist. Some supported, default-disabled capabilities require explicit eligible selection rather than being forced into every deployment.</p></article><article class="card"><h2>Headless and Specialists</h2><p>Start with packs and can add specialists. Headless stages only selected configuration; Specialists leaves workflow routing/orchestration to the customer.</p></article></section>
+  <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Artifact lineage explorer — a BADGERS visual guide with a business view and a developer view.">
+<title>Artifact lineage explorer · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="artifact-lineage">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="index.html">← Visual guides</a></div>
+  <p class="eyebrow">Visual guide</p>
+  <h1>Artifact <span>lineage explorer</span></h1>
+  <p class="sub">BADGERS uses different stores and prefixes for different artifact lifecycles. This map separates source input, operation state, canonical results, and user-facing document/report outputs.</p>
+  <div class="role-chips"><span class="chip developer">Developer path</span><span class="chip business">Business path</span></div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>A result is not one file. The <b>source</b>, the <b>job record</b>, the <b>canonical result</b>, and the <b>report</b> each live in their own place with an owner attached. That is what lets every conclusion be traced back to its evidence — and what limits viewing or deleting to the owner.</p></aside>  <p class="diagram-hint">Click any box for an example.</p>
+  <section class="diagram"><div class="flow"><div class="node store"><b>Source object</b><small><span class="biz-only">What the owner submitted</span><span class="dev-only"><code>tenants/&lt;owner&gt;/…</code></span></small></div><div class="arrow">→</div><div class="node control"><b>Operation / job record</b><small>owner + state + attempts</small></div><div class="arrow">→</div><div class="node store"><b>Canonical result</b><small><span class="biz-only">The authoritative analysis</span><span class="dev-only"><code>operations/…</code> or <code>results/…</code></span></small></div><div class="arrow">→</div><div class="node store"><b>Report + package</b><small><span class="biz-only">What people read and share</span><span class="dev-only"><code>reports/…</code> + <code>documents/…</code></span></small></div></div></section>
+  <section class="grid"><article class="card"><h2>What each item answers</h2><ul><li><b>Source:</b> what the owner submitted.</li><li><b>Operation/job record:</b> who owns it, its current state, and retained attempt metadata.</li><li><b>Canonical result:</b> the authoritative structured analysis artifact.</li><li><b>Report/package:</b> durable document-level presentation and rollup outputs.</li></ul></article><article class="card dev-only"><h2>Prefix rule of thumb</h2><p><code>temp/</code> is for short-lived transient material such as rendered images. Canonical XLSX results use <code>results/&lt;owner&gt;/&lt;job&gt;/xlsx/&lt;digest&gt;/</code>. Durable workflow artifacts preserve the private <code>operations/&lt;owner&gt;/&lt;operation&gt;/</code> boundary.</p></article></section>
+  <div class="tablewrap"><table><thead><tr><th>Artifact class</th><th>Typical consumer</th><th>Caution</th></tr></thead><tbody><tr><td>Private S3 object</td><td>Worker, report builder, authenticated UI route</td><td>An S3 key is not a substitute for caller authorization.</td></tr><tr><td>Job/operation record</td><td>Runtime, UI API, workflow runner</td><td>The stored owner is the authorization anchor for job/report access.</td></tr><tr><td>Pointer manifest</td><td>Headless caller</td><td>It points to private artifacts; it does not inline every analysis payload.</td></tr></tbody></table></div>
+  <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+
+</body>
+</html>

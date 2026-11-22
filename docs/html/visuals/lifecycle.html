@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Document lifecycle map — a BADGERS visual guide with a business view and a developer view.">
+<title>Document lifecycle map · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="lifecycle">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="index.html">← Visual guides</a></div>
+  <p class="eyebrow">Visual guide</p>
+  <h1>Document <span>lifecycle map</span></h1>
+  <p class="sub">A document is not flattened into an image by default. BADGERS first preserves the strongest available structure, then adds only the evidence needed to answer the task. Follow one realistic DOCX, PPTX, or XLSX file from upload through the canonical result and report.</p>
+  <div class="role-chips"><span class="chip business">Business path</span><span class="chip developer">Developer path</span></div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>BADGERS reads a document’s <b>own structure first</b> — headings and tables in Word, shapes on a slide, formulas in a workbook — and adds OCR or vision only for facts that can be seen but not read. The report points back to the evidence behind every claim.</p></aside><aside class="devnote dev-only"><b class="lbl">For developers</b><p>Routing is deterministic by file type and selected workflow. The concrete handoff records (route, canonical spine, evidence URIs) are shown near the bottom of this page. Tracked XLSX artifacts belong under <code>results/&lt;owner&gt;/&lt;job&gt;/xlsx/…</code>, never <code>temp/</code>.</p></aside><div>
+
+    <div class="legend pills-legend">
+      <span class="native">● Native / authoritative structure</span>
+      <span class="conditional">● Conditional enrichment</span>
+      <span class="canonical">● Canonical result and report artifact</span>
+      <span>Click any outlined lifecycle box for a request/response example.</span>
+    </div>
+
+    <section class="diagram" aria-label="Common document lifecycle">
+      <div class="stage-map">
+        <div class="stage node store">
+          <b>1. Receive</b>
+          <small>Document path, content type, job context, and selected workflow enter the router.</small>
+        </div>
+        <div class="stage-arrow">→</div>
+        <div class="stage node control">
+          <b>2. Route deterministically</b>
+          <small>File type, available processor, native fidelity, and visual-semantic risk choose the bounded path.</small>
+        </div>
+        <div class="stage-arrow">→</div>
+        <div class="stage node native-stage">
+          <b>3. Build canonical spine</b>
+          <small>Native page, slide, or workbook structure is parsed and schema-validated first.</small>
+        </div>
+        <div class="stage-arrow">→</div>
+        <div class="stage node report-stage">
+          <b>4. Correlate and report</b>
+          <small>Ordered records plus cited enrichment become a document package and private result artifacts.</small>
+        </div>
+      </div>
+      <div class="route-summary">
+        <div class="native-route"><strong>Native first</strong>DOCX, PPTX, and selected XLSX workflows use native OOXML facts as the authoritative spine.</div>
+        <div class="conditional-route"><strong>Enrich only when needed</strong>OCR is for pages without useful native text. Vision is for image meaning, rendered overlap, color, or another pixel-only fact.</div>
+        <div class="report-route"><strong>Preserve provenance</strong>The final report points back to ordered canonical records and the evidence artifact that supports every added relationship.</div>
+      </div>
+    </section>
+
+    <section aria-label="Document-type scenarios">
+      <article class="scenario docx">
+        <div class="doc-preview" aria-label="Illustrative DOCX page preview">
+          <div class="doc-page-head"></div><div class="doc-page-sub"></div>
+          <div class="doc-columns"><i></i><i></i></div>
+        </div>
+        <div>
+          <h2>DOCX — quarterly policy with headings, lists, and tables</h2>
+          <p><strong>Scenario:</strong> A policy document has a title, two columns of text, a numbered obligation list, a table of approvers, and an anchored diagram. The question is: “Which team owns the renewal approval?”</p>
+          <div class="scenario-grid">
+            <div class="fact"><b>Native parse sees</b><span>Stable OOXML node IDs, document order, heading scope, lists, table metadata, drawing anchors, and cross-references.</span></div>
+            <div class="fact"><b>Canonical spine</b><span>The native DOCX content tree and ordered page plan. A clean, schema-valid text page stays <code>native_docx</code>.</span></div>
+            <div class="fact"><b>Conditional enrichment</b><span><code>docx_structure_specialist</code> can add cited hierarchy or reference relationships. Vision is reserved for pixel-only ambiguity such as an image’s meaning or rendered overlap.</span></div>
+            <div class="fact"><b>Useful answer</b><span>“Renewal approval is owned by Finance Operations,” linked to the heading, table row, and source node IDs that establish it.</span></div>
+          </div>
+          <div class="mini-flow"><span>DOCX upload</span><em>→</em><span>native page plan</span><em>→</em><span>content tree</span><em>→</em><span>optional relationship evidence</span><em>→</em><span>report</span></div>
+          <div class="node good"><b>Why this stays native</b><small>Columns or alignment uncertainty alone do not trigger Vision. Moderate risk can be marked <code>deterministic_review_required</code> while the native output remains canonical.</small></div>
+        </div>
+      </article>
+
+      <article class="scenario pptx">
+        <div class="ppt-slide" aria-label="Illustrative PPTX slide preview">
+          <div class="ppt-title"></div><div class="ppt-sub"></div><div class="ppt-tag"></div>
+          <div class="ppt-chart"><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div>
+          <h2>PPTX — operating review slide with chart and callout</h2>
+          <p><strong>Scenario:</strong> A slide shows a quarterly bar chart, a “priority” callout, and an arrow connecting the callout to the largest bar. The question is: “What initiative is presented as the priority, and what measure supports it?”</p>
+          <div class="scenario-grid">
+            <div class="fact"><b>Native parse sees</b><span>A slide scene graph: stable shape IDs, shape types, text, group membership, normalized bounds, and connector endpoints.</span></div>
+            <div class="fact"><b>Canonical spine</b><span>The native PPTX content tree and ordered slide plan; shapes are not replaced by a screenshot-derived reconstruction.</span></div>
+            <div class="fact"><b>Conditional enrichment</b><span><code>pptx_gestalt_specialist</code> calculates alignment, proximity, containment, and connector evidence. A visual path is used only for pixel-only facts such as color, overlap, or image meaning.</span></div>
+            <div class="fact"><b>Useful answer</b><span>“Priority: onboarding; supporting measure: 42% growth,” with the title, callout, chart series, and connector evidence kept separately.</span></div>
+          </div>
+          <div class="mini-flow"><span>PPTX upload</span><em>→</em><span>native slide scene graph</span><em>→</em><span>geometry evidence</span><em>→</em><span>cited relationship artifact</span><em>→</em><span>report</span></div>
+          <div class="node good"><b>What “visual” means here</b><small>Spatial relations can be deterministic from native shape geometry. Rendered overlap, a photograph’s meaning, or a color-coded cue is a separate visual-semantic question.</small></div>
+        </div>
+      </article>
+
+      <article class="scenario xlsx">
+        <div class="sheet" aria-label="Illustrative XLSX worksheet preview">
+          <div class="sheet-head"></div><div class="sheet-grid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div>
+          <h2>XLSX — revenue forecast workbook with formulas and an embedded image</h2>
+          <p><strong>Scenario:</strong> A macro-free workbook has a Forecast sheet, formulas that reference an Assumptions sheet, a formal table, and a pasted regional map. The question is: “Which quarter misses plan, and does the map change the interpretation?”</p>
+          <div class="scenario-grid">
+            <div class="fact"><b>Native parse sees</b><span>Bounded workbook structure, sheets, cells, formulas, references, tables, and drawing inventory—without opening Office.</span></div>
+            <div class="fact"><b>Canonical spine</b><span>Canonical BADGERS XML based on native cells and formulas. Native structural facts remain authoritative.</span></div>
+            <div class="fact"><b>Conditional enrichment</b><span>Supported pasted raster images may receive bounded, type-aware Gestalt analysis. That evidence is additive, not a replacement for cell/formula facts.</span></div>
+            <div class="fact"><b>Useful answer</b><span>“Q3 misses plan by $180K; the embedded map identifies Northeast as the affected region,” with formula and visual evidence kept distinct.</span></div>
+          </div>
+          <div class="mini-flow"><span>XLSX upload</span><em>→</em><span>read-only OOXML inspection</span><em>→</em><span>canonical XML</span><em>→</em><span>conditional embedded-image evidence</span><em>→</em><span>report</span></div>
+          <div class="node good"><b>Safety and storage boundary</b><small>The processor does not calculate formulas, run macros or scripts, refresh connections, or follow external links. For tracked jobs, workbook artifacts belong under <code>results/&lt;owner&gt;/&lt;job&gt;/xlsx/…</code>, never <code>temp/</code>.</small></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="grid" aria-label="How routing makes its decision">
+      <article class="card">
+        <h2>How the route is chosen</h2>
+        <div class="decision-map">
+          <div class="decision node"><b>1. Is a selected native workflow available?</b><small>DOCX, PPTX, and XLSX have dedicated templates only when their processor is selected.</small></div>
+          <div class="decision-arrow">→</div>
+          <div class="decision node"><b>2. Does schema-valid native structure answer the need?</b><small>If yes, native content becomes the canonical spine; it is not discarded for a rendered copy.</small></div>
+          <div class="decision-arrow">→</div>
+          <div class="decision node"><b>3. Is a missing fact pixel-only?</b><small>Only then add OCR or Vision, preserve its raw/cited evidence, and attach it during correlation.</small></div>
+        </div>
+      </article>
+      <article class="card">
+        <h2>One document package, several evidence layers</h2>
+        <p>The finalizer works from ordered canonical records. It can attach specialist findings, keyword/correlation tags, and private evidence URIs without letting an enrichment silently overwrite the native source structure.</p>
+        <div class="pills"><span class="pill ok">native content tree</span><span class="pill">OCR quality gate</span><span class="pill">relationship evidence</span><span class="pill good">ordered report package</span></div>
+      </article>
+    </section>
+
+    <section class="dev-only" aria-label="Example lifecycle contracts">
+      <h2>Concrete handoffs: what each route contributes</h2>
+      <div class="code-grid">
+        <article class="code-card">
+          <h3>DOCX: authoritative native record</h3>
+          <pre><code>{
+  <span class="json-key">"route"</span>: <span class="json-str">"native_docx"</span>,
+  <span class="json-key">"page"</span>: <span class="json-num">3</span>,
+  <span class="json-key">"canonical"</span>: <span class="json-bool">true</span>,
+  <span class="json-key">"evidence"</span>: [
+    <span class="json-str">"heading:renewal-terms"</span>,
+    <span class="json-str">"table:approvers"</span>
+  ]
+}</code></pre>
+        </article>
+        <article class="code-card">
+          <h3>PPTX: additive geometry finding</h3>
+          <pre><code>{
+  <span class="json-key">"slide"</span>: <span class="json-num">7</span>,
+  <span class="json-key">"canonical_spine"</span>: <span class="json-str">"native_pptx"</span>,
+  <span class="json-key">"relationship"</span>: <span class="json-str">"callout_supports_bar"</span>,
+  <span class="json-key">"deterministic_evidence_uri"</span>:
+    <span class="json-str">"s3://…/geometry.json"</span>
+}</code></pre>
+        </article>
+        <article class="code-card">
+          <h3>XLSX: native facts plus optional visual evidence</h3>
+          <pre><code>{
+  <span class="json-key">"workflow"</span>: <span class="json-str">"native-xlsx-analysis"</span>,
+  <span class="json-key">"canonical"</span>: <span class="json-str">"BADGERS XML"</span>,
+  <span class="json-key">"formula_fact"</span>: <span class="json-str">"Forecast!G18"</span>,
+  <span class="json-key">"vision_enrichment"</span>: <span class="json-bool">true</span>,
+  <span class="json-key">"artifact_prefix"</span>: <span class="json-str">"results/owner/job/xlsx/"</span>
+}</code></pre>
+        </article>
+      </div>
+    </section>
+
+    <section class="guardrails" aria-label="Lifecycle guardrails">
+      <article><b>Canonical does not mean unreviewed</b>A moderate-risk native page can be marked for deterministic review without automatically creating an image or invoking a model.</article>
+      <article><b>OCR has a quality gate</b>Textract OCR becomes canonical only after deterministic checks for readable, non-empty, non-symbol-dominated text and sufficient confidence.</article>
+      <article><b>Evidence stays attributable</b>Each private artifact is tied to its job path and ordered source record, so report claims can be traced to the native facts or enrichment that support them.</article>
+    </section>
+    <div class="callout">Shorthand: <strong>parse first, enrich precisely, report with provenance.</strong> Use the three scenarios to show why the same question may inspect a DOCX heading, a PPTX connector, or an XLSX formula before considering a visual model.</div>
+  </div>
+  <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Configuration release flow — a BADGERS visual guide with a business view and a developer view.">
+<title>Configuration release flow · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+</head>
+<body data-page="config-release">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="index.html">← Visual guides</a></div>
+  <p class="eyebrow">Visual guide</p>
+  <h1>Configuration <span>release flow</span></h1>
+  <p class="sub">BADGERS stages runtime configuration as a private, content-addressed S3 release. This is intentionally different from a source-control commit or customer-facing Git release tag.</p>
+  <div class="role-chips"><span class="chip developer">Developer path</span><span class="chip business">Business path</span></div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>Every deployment records the exact <b>fingerprint</b> of the prompts, schemas, and settings it runs. That makes “which configuration produced this result?” answerable — and it is a different question from “which version of the source code was published?”</p></aside><aside class="devnote dev-only"><b class="lbl">For developers</b><p>Configuration under <code>deployment/s3_files/</code> is release-pinned: change the matching schema, manifest, prompts, and tests together, rerun the configuration-release staging step to get a new hash, then redeploy dependent consumers so they advance to it. Staging and deploying are separate, explicit steps — a local synth never authorizes a deploy.</p></aside>  <p class="diagram-hint">Click any step for an example.</p>
+  <section class="diagram"><div class="flow"><div class="node"><b>Profile + selection</b><small>packs, specialists, routing</small></div><div class="arrow">→</div><div class="node control"><b>Stage validated files</b><small>prompts, manifests, schemas, contracts</small></div><div class="arrow">→</div><div class="node control"><b>Hash manifest</b><small>deterministic content identity</small></div><div class="arrow">→</div><div class="node store"><b>Private S3 release</b><small><span class="biz-only">Stored privately, addressed by its hash</span><span class="dev-only"><code>releases/&lt;sha256&gt;/</code></span></small></div><div class="arrow">→</div><div class="node good"><b>Consumers pin it</b><small>runtime, Gateway, Lambda tools</small></div></div></section>
+  <section class="grid"><article class="card dev-only"><h2>Change discipline</h2><ul><li>Update matching schemas, manifests, prompts, and tests together.</li><li>Run the configuration-release staging step to produce a new content hash.</li><li>Redeploy dependent consumers so they advance to the same pinned release.</li><li>Treat a configuration SHA as deployment-private runtime state.</li></ul></article><article class="card"><h2>Two different release concepts</h2><p><b>Configuration release:</b> private S3 content address used by a deployment. <b>Source release:</b> immutable Git tag describing published source. The same word “release” does not mean the same artifact.</p></article></section>
+  <div class="callout">Shortcut: Git answers “which source?”; the configuration release answers “which exact runtime configuration did this deployment use?”</div>
+  <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
+    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
+    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
+    Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+
+</body>
+</html>

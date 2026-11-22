@@ -1497,6 +1497,32 @@
         bottom: 14px;
       }
     }
+
+    .visual-card {
+      display: block;
+      color: inherit;
+      text-decoration: none;
+      transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+    }
+
+    .visual-card:hover,
+    .visual-card:focus-visible {
+      border-color: #a7c5f1;
+      box-shadow: var(--shadow);
+      outline: none;
+      transform: translateY(-3px);
+    }
+
+    .visual-card h3 {
+      margin: 0 0 6px;
+      font-size: 1.05rem;
+      letter-spacing: -.02em;
+    }
+
+    .visual-all {
+      margin: 18px 0 0;
+      font-weight: 760;
+    }
   </style>
 </head>
 
@@ -1513,6 +1539,7 @@
         <a href="#capabilities">Capabilities</a>
         <a href="#use-cases">Use cases</a>
         <a href="#readiness">Readiness</a>
+        <a href="#visual-guides">Visual guides</a>
         <a href="../developer/index.html">Developer view</a>
       </nav>
     </div>
@@ -2042,6 +2069,48 @@
           <button class="reset" id="reset" type="button">Reset this browser checklist</button>
         </aside>
       </div>
+    </section>
+
+    <section class="section" id="visual-guides">
+      <div class="section-heading">
+        <p class="section-kicker">See it, don’t just read it</p>
+        <h2>Interactive visual guides, written for your role.</h2>
+        <p>Short, clickable diagrams that explain the product choice, the document journey, and how ownership and
+          failures are handled. Each opens in its business view, with a switch to go deeper.</p>
+      </div>
+      <div class="cards">
+        <a class="card visual-card" href="../visuals/product-choice.html?role=business">
+          <span class="tag blue">Start here</span>
+          <h3>Which product fits the work?</h3>
+          <p>Choose Full, Headless, or Specialists by who runs the experience.</p>
+        </a>
+        <a class="card visual-card" href="../visuals/product-workflows.html?role=business">
+          <span class="tag teal">Interactive</span>
+          <h3>How work flows in each product</h3>
+          <p>Play a profile and see what starts the work, what coordinates it, and what your team owns.</p>
+        </a>
+        <a class="card visual-card" href="../visuals/lifecycle.html?role=business">
+          <span class="tag blue">Document journey</span>
+          <h3>From Word, PowerPoint, or Excel to evidence</h3>
+          <p>Native structure first, vision only where it earns its place, and a report with provenance.</p>
+        </a>
+        <a class="card visual-card" href="../visuals/capability-matrix.html?role=business">
+          <span class="tag teal">Compare</span>
+          <h3>What each product includes</h3>
+          <p>A side-by-side view of what is deployed, and what is deliberately left to your team.</p>
+        </a>
+        <a class="card visual-card" href="../visuals/tenant-isolation.html?role=business">
+          <span class="tag blue">Trust</span>
+          <h3>Who can see a result?</h3>
+          <p>Watch ownership checks allow the owner and refuse everyone else.</p>
+        </a>
+        <a class="card visual-card" href="../visuals/failure-recovery.html?role=business">
+          <span class="tag teal">Trust</span>
+          <h3>When something fails</h3>
+          <p>Failures are kept as evidence, safely re-run, and cleaned up by the owner only.</p>
+        </a>
+      </div>
+      <p class="visual-all"><a href="../visuals/index.html?role=business">Open all visual guides →</a></p>
     </section>
 
     <section class="section boundary">
