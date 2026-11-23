@@ -201,6 +201,11 @@ run_preflight() {
     _preflight_run configuration-release "Deterministic configuration release" preflight_config_release
   fi
 
+  if _preflight_scope_has "${scope}" specialists; then
+    # Needs only the quota API, so it runs in "all" too instead of waiting for a stack.
+    _preflight_run lambda-timeout "Lambda timeout within AgentCore's synchronous limits" preflight_lambda_timeout
+  fi
+
   if [ "${scope}" = "specialists" ]; then
     _preflight_run specialist-foundation "Specialist infrastructure dependencies" preflight_stack_complete IAM
     _preflight_run foundation-layer "Foundation layer freshness" preflight_foundation_layer

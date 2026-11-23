@@ -866,6 +866,8 @@ step_specialists() {
 
   log_info "Deploying $(_sn Lambda)..."
   cdk_deploy "$(_sn Lambda)" || { log_error "Lambda deploy failed."; return 1; }
+  # Remember an explicit timeout so later steps that synthesize this stack keep it.
+  record_lambda_timeout
 
   mark_complete "specialists_complete"
   if [ "${RUNTIME_ENABLED}" != "1" ]; then
