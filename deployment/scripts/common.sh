@@ -1264,10 +1264,57 @@ record_ui_public_access() {
   esac
 }
 
+# The specialist Lambdas' timeout is read from BADGERS_LAMBDA_TIMEOUT_SECONDS when the stack is
+# synthesized. A value set for step 4 was lost in the next shell, and any later step that
+# synthesizes the Lambda stack then went back to the default and changed the timeouts. So an
+# explicit value is remembered once the Lambda stack has deployed with it
+# (record_lambda_timeout), and every later CDK run and preflight reads it back
+# (resolve_lambda_timeout). An explicit value in the environment always wins, and nothing is
+# saved unless one was given, so a deployment that never set it follows the code's default.
+resolve_lambda_timeout() {
+  [ -n "${BADGERS_LAMBDA_TIMEOUT_SECONDS:-}" ] && return 0
+  local saved
+  saved="$(get_state "lambda_timeout_seconds")"
+  case "${saved}" in
+    ""|*[!0-9]*) return 0 ;;
+  esac
+  export BADGERS_LAMBDA_TIMEOUT_SECONDS="${saved}"
+  log_info "BADGERS_LAMBDA_TIMEOUT_SECONDS=${saved} (saved from the last Lambda deploy)"
+}
+
+# Call only after the Lambda stack deployed. Saves the validated value, and only if one was set.
+record_lambda_timeout() {
+  [ -n "${BADGERS_LAMBDA_TIMEOUT_SECONDS:-}" ] || return 0
+  local value
+  value="$(python3 "${DEPLOYMENT_DIR}/lambda_timeout.py" 2>/dev/null)" || return 0
+  set_state "lambda_timeout_seconds" "${value}"
+}
+
+# Container Lambdas name their image by a tag that never changes, so a re-push leaves the
+# CloudFormation template identical and the function on the old (or an expired) image.
+# Export the digest each tag points to now; lambda_stack.py references the digest, so the
+# template changes exactly when an image is pushed. A tag that is not in ECR yet (first
+# deployment) is left out and the stack falls back to the tag.
+export_container_image_digests() {
+  local name digest json="" sep=""
+  if [ "${ECR_ENABLED:-0}" != "1" ] || [ -z "${ECR_REPO_NAME:-}" ]; then
+    return 0
+  fi
+  for name in image_enhancer remediation_specialist native_pdf_processor docx_processor pptx_processor xlsx_processor; do
+    digest="$(aws ecr describe-images --repository-name "${ECR_REPO_NAME}" --region "${AWS_REGION}"       --image-ids "imageTag=${name}" --no-cli-pager --query 'imageDetails[0].imageDigest' --output text 2>/dev/null || true)"
+    case "${digest}" in
+      sha256:*) json="${json}${sep}\"${name}\":\"${digest}\""; sep="," ;;
+    esac
+  done
+  export BADGERS_CONTAINER_IMAGE_DIGESTS="{${json}}"
+}
+
 export_cdk_env() {
   ensure_account
+  export_container_image_digests
   use_pushed_runtime_image_tag
   resolve_ui_public_access
+  resolve_lambda_timeout
   export DEPLOYMENT_ID
   export STACK_SUFFIX
   export STACK_PREFIX
@@ -1669,6 +1716,66 @@ _check_quota() {
   fi
 
   echo "    ✓ ${label}: ${count}/${quota} (need ${needed}, ${remaining} available)"
+  return 0
+}
+
+# The value of one Service Quotas entry, empty when it cannot be read.
+_quota_value() {
+  local service="$1" quota_code="$2" value
+  value="$(aws service-quotas get-service-quota \
+    --service-code "${service}" --quota-code "${quota_code}" \
+    --region "${AWS_REGION}" --query 'Quota.Value' --output text 2>/dev/null || echo "")"
+  if [ -z "${value}" ] || [ "${value}" = "None" ]; then
+    value="$(aws service-quotas get-aws-default-service-quota \
+      --service-code "${service}" --quota-code "${quota_code}" \
+      --region "${AWS_REGION}" --query 'Quota.Value' --output text 2>/dev/null || echo "")"
+  fi
+  [ "${value}" = "None" ] && value=""
+  printf '%s\n' "${value}"
+}
+
+# The specialist Lambdas' timeout (BADGERS_LAMBDA_TIMEOUT_SECONDS, default 14 minutes) must not
+# exceed how long AgentCore waits for a synchronous tool call: a Lambda that runs past that
+# only spends money on an answer nobody receives. The account lists two relevant quotas, and
+# neither is named "Timeout for a gateway invocation" as the documentation calls it, so both
+# are read and the smaller one decides:
+#   L-B936B229  Connection timeout for a gateway in minutes (adjustable)
+#   L-3ED45A13  Request timeout (in Minutes): maximum time for synchronous requests (fixed)
+# Exit 0 = within both, 1 = over a limit or an invalid setting, 2 = the quotas could not be read.
+preflight_lambda_timeout() {
+  local timeout_seconds gateway_minutes request_minutes limit_minutes limit_name
+  resolve_lambda_timeout
+  timeout_seconds="$(python3 "${DEPLOYMENT_DIR}/lambda_timeout.py" 2>&1)" || {
+    log_error "${timeout_seconds}"
+    return 1
+  }
+  gateway_minutes="$(_quota_value bedrock-agentcore L-B936B229)"
+  request_minutes="$(_quota_value bedrock-agentcore L-3ED45A13)"
+  if [ -z "${gateway_minutes}" ] && [ -z "${request_minutes}" ]; then
+    log_warn "Lambda timeout ${timeout_seconds}s: could not read the AgentCore timeout quotas, so it was not compared."
+    return 2
+  fi
+
+  limit_minutes=""
+  limit_name=""
+  if [ -n "${gateway_minutes}" ]; then
+    limit_minutes="${gateway_minutes}"
+    limit_name="gateway connection timeout (L-B936B229, adjustable)"
+  fi
+  if [ -n "${request_minutes}" ] && { [ -z "${limit_minutes}" ] || awk "BEGIN{exit !(${request_minutes} < ${limit_minutes})}"; }; then
+    limit_minutes="${request_minutes}"
+    limit_name="synchronous request timeout (L-3ED45A13, not adjustable)"
+  fi
+
+  local limit_seconds
+  limit_seconds="$(awk "BEGIN{printf \"%d\", ${limit_minutes} * 60}")"
+  if [ "${timeout_seconds}" -gt "${limit_seconds}" ]; then
+    log_error "Lambda timeout ${timeout_seconds}s is above AgentCore's ${limit_name}: ${limit_minutes} min (${limit_seconds}s)."
+    log_error "      The Gateway stops waiting at ${limit_seconds}s, so the Lambda would keep running for nobody."
+    log_error "      Lower BADGERS_LAMBDA_TIMEOUT_SECONDS to ${limit_seconds} or less, or raise the adjustable quota at https://console.aws.amazon.com/servicequotas/"
+    return 1
+  fi
+  echo "    ✓ Lambda timeout ${timeout_seconds}s is within AgentCore's ${limit_name}: ${limit_minutes} min (${limit_seconds}s)"
   return 0
 }
 

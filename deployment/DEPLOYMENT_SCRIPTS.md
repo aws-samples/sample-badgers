@@ -147,6 +147,18 @@ Behaviour worth knowing:
   the template unchanged.
 - **The X-Ray decision is resolved before every `cdk deploy`**, not just in step 2 —
   `RuntimeWebSocket` depends on the XRay stack and `cdk deploy` includes dependencies.
+- **Step 4 re-pins container Lambdas to the image it pushed.** The container functions used to
+  name their image by a tag that never changes, so a re-push left the CloudFormation template
+  identical and the functions on the old (or an expired) image. Every CDK run now asks ECR for
+  the digest each container tag points to (`export_container_image_digests`, exported as
+  `BADGERS_CONTAINER_IMAGE_DIGESTS`) and `stacks/lambda_stack.py` references the digest, so the
+  template changes exactly when an image is pushed. A tag not yet in ECR falls back to the tag.
+- **Step 4's preflight compares the Lambda timeout with AgentCore's synchronous limit**
+  (`preflight_lambda_timeout`, check `lambda-timeout`). The AgentCore Gateway stops waiting at 15
+  minutes by default; a Lambda that runs longer only spends money on an answer nobody receives.
+  The check reads quotas `L-B936B229` (gateway connection timeout, adjustable) and `L-3ED45A13`
+  (synchronous request timeout, fixed), lets the smaller one decide, fails when the timeout is
+  above it, and warns when neither quota can be read.
 - **Step 4 checks the foundation layer before building.** `lambdas/layer.zip` is a build
   artifact that nothing rebuilds automatically, so before the container build and the Lambda
   deploy, step 4 compares it against its sources (`badgers-foundation/foundation`,
@@ -166,6 +178,7 @@ Environment variables:
 | `UI_PUBLIC_ACCESS`                               | `true`/`false` answers the step 8 network-exposure prompt without asking.                                                                                                                                                                                                                                          |
 | `BADGERS_SKIP_XRAY`                              | `1` omits the XRay stack regardless of the live state.                                                                                                                                                                                                                                                             |
 | `BADGERS_SKIP_MODEL_PREFLIGHT`                   | `1` skips Step 2's account-wide Bedrock profile/catalog and Converse invocation checks for that run. Use only for a known infrastructure-only update; Mantle models are reported but not invocation-tested because they do not use inference profiles or Converse. |
+| `BADGERS_LAMBDA_TIMEOUT_SECONDS`                 | Timeout of every specialist Lambda, 1 to 1800 seconds, default 840 (14 minutes, one minute inside the Gateway's 15). Read when the Lambda stack is synthesized, so set it for step 4. An explicit value is saved in the deploy state (`lambda_timeout_seconds`) after the Lambda stack deploys and read by every later step; to go back to the default, set it to 840. A value above the AgentCore synchronous limit fails preflight. `BEDROCK_READ_TIMEOUT` on the Lambdas follows it. |
 | `BADGERS_ALLOW_STALE_LAYER`                      | `1` lets the Lambda stack synthesize while `lambdas/layer.zip` is older than its sources, and skips step 4's pre-deploy freshness prompt. Without it, step 4 offers to rebuild and synth refuses outright, so a deploy cannot ship the previous layer. `destroy.sh` sets it itself, since a destroy ships nothing. |
 | `BADGERS_SKIP_LOG_DELIVERY_PREFLIGHT`            | `1` skips the log-delivery preflight in steps 6 and 7 with a warning. The deploy will then fail with `AlreadyExists` if any conflicting delivery sources exist. See `scripts/common.sh`.                                                                                                                           |
 | `UI_CONTAINER_PORT`                              | Container port sent with the forced rollout. Default `7860`; must match `CONTAINER_PORT` in `stacks/ecs_stack.py`.                                                                                                                                                                                                 |
