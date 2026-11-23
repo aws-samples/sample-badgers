@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import posixpath
 import re
 import zipfile
+from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -144,7 +147,17 @@ class VisualAnalysisError(ValueError):
         return {key: value for key, value in record.items() if value not in ("", None, {})}
 
 
-MAX_VISUAL_ANALYSIS_OBJECTS = 5
+# Fallbacks for a manifest that does not set them. The deployed values live in
+# s3_files/manifests/xlsx_processor.json under "specialist": max_visual_objects,
+# vision_concurrency, vision_call_timeout_seconds, vision_max_attempts and
+# vision_time_reserve_seconds. There is deliberately no fixed ceiling: the models can be
+# swapped for faster or slower ones, so the run measures its own calls and the Lambda's
+# remaining time instead of assuming a speed.
+DEFAULT_VISUAL_ANALYSIS_OBJECTS = 5
+DEFAULT_VISION_CONCURRENCY = 1
+DEFAULT_VISION_CALL_TIMEOUT_SECONDS = 120
+DEFAULT_VISION_MAX_ATTEMPTS = 2
+DEFAULT_VISION_TIME_RESERVE_SECONDS = 120
 DEFAULT_MAX_OUTPUT_TOKENS = 8000
 MAX_OUTPUT_TOKENS_LIMIT = 16000
 MAX_VISUAL_ANALYSIS_IMAGE_BYTES = 5 * 1024 * 1024
@@ -176,11 +189,53 @@ def grade_for_confidence(confidence_percent: int) -> str:
     return "F"
 
 
+def _manifest_number(
+    model_config: dict[str, Any], key: str, default: float, *, minimum: float, whole: bool
+) -> Any:
+    """One numeric setting from the manifest: absent means the default, a bad value is an error.
+
+    A typo must be seen, not quietly clamped into a different cost or a dropped picture.
+    """
+    value = model_config.get(key, default)
+    number_ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if not number_ok or (whole and not isinstance(value, int)) or value < minimum:
+        kind = "a whole number" if whole else "a number"
+        raise VisualAnalysisError(f"{key} must be {kind} of at least {minimum:g}, got {value!r}.")
+    return value
+
+
+def configured_max_objects(model_config: dict[str, Any]) -> int:
+    """The per-workbook picture limit: ``specialist.max_visual_objects`` in the manifest."""
+    return _manifest_number(
+        model_config, "max_visual_objects", DEFAULT_VISUAL_ANALYSIS_OBJECTS, minimum=1, whole=True
+    )
+
+
+def configured_vision_settings(model_config: dict[str, Any]) -> dict[str, Any]:
+    """How the Vision calls are run, from the manifest (a config release, deploy step 3)."""
+    return {
+        "concurrency": _manifest_number(
+            model_config, "vision_concurrency", DEFAULT_VISION_CONCURRENCY, minimum=1, whole=True
+        ),
+        "call_timeout_seconds": _manifest_number(
+            model_config, "vision_call_timeout_seconds", DEFAULT_VISION_CALL_TIMEOUT_SECONDS,
+            minimum=1, whole=False,
+        ),
+        "max_attempts": _manifest_number(
+            model_config, "vision_max_attempts", DEFAULT_VISION_MAX_ATTEMPTS, minimum=1, whole=True
+        ),
+        "time_reserve_seconds": _manifest_number(
+            model_config, "vision_time_reserve_seconds", DEFAULT_VISION_TIME_RESERVE_SECONDS,
+            minimum=0, whole=False,
+        ),
+    }
+
+
 def prepare_visual_analysis(
     workbook_bytes: bytes,
     inspection: dict[str, Any],
     *,
-    max_objects: int = MAX_VISUAL_ANALYSIS_OBJECTS,
+    max_objects: int = DEFAULT_VISUAL_ANALYSIS_OBJECTS,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Prepare bounded model inputs from native visual-object inventory.
 
@@ -189,10 +244,8 @@ def prepare_visual_analysis(
     deterministic, faithful chart renderer is added; it would be misleading to
     ask a vision model to infer chart pixels from OOXML metadata alone.
     """
-    if not 1 <= max_objects <= MAX_VISUAL_ANALYSIS_OBJECTS:
-        raise VisualAnalysisError(
-            f"max_objects must be between 1 and {MAX_VISUAL_ANALYSIS_OBJECTS}."
-        )
+    if max_objects < 1:
+        raise VisualAnalysisError("max_objects must be at least 1.")
 
     prepared: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
@@ -324,6 +377,36 @@ def extract_analyzed_pictures(
     return found
 
 
+def reconcile_vision_status(inspection: dict[str, Any], visual_analysis: dict[str, Any]) -> None:
+    """Make each picture's inventory record say what Vision did with it.
+
+    The inspector marks every raster picture ``pending_contextual_analysis`` before
+    Vision runs and nothing changed it afterwards, so a picture that was analyzed
+    still read "pending" in workbook-analysis.json. Pictures are matched by sheet
+    name plus object id (object ids restart on each sheet). Charts keep the status
+    the inspector gave them.
+    """
+    analyzed = {
+        (str(item.get("sheet_name", "")), str(item.get("object_id", "")))
+        for item in visual_analysis.get("analyses") or []
+        if isinstance(item, dict)
+    }
+    failed = visual_analysis.get("status") == "failed"
+    for sheet in inspection.get("sheets", []):
+        if not isinstance(sheet, dict):
+            continue
+        name = str(sheet.get("name", ""))
+        for item in sheet.get("visual_objects", []):
+            if not isinstance(item, dict) or item.get("kind") == "chart":
+                continue
+            if item.get("kind") not in SUPPORTED_ANALYSIS_KINDS:
+                continue
+            if (name, str(item.get("object_id", ""))) in analyzed:
+                item["vision_status"] = "analyzed"
+            elif item.get("vision_status") == "pending_contextual_analysis":
+                item["vision_status"] = "analysis_failed" if failed else "not_analyzed"
+
+
 def _analysis_priority(visual_object: dict[str, Any]) -> int:
     """0 = floating picture over populated cells, 1 = picture inside a cell, 2 = everything else."""
     anchor = visual_object.get("anchor")
@@ -339,48 +422,103 @@ def analyze_workbook_visuals(
     *,
     system_prompt: str,
     model_config: dict[str, Any],
-    max_objects: int = MAX_VISUAL_ANALYSIS_OBJECTS,
+    max_objects: int = DEFAULT_VISUAL_ANALYSIS_OBJECTS,
     aws_region: str | None = None,
+    concurrency: int = DEFAULT_VISION_CONCURRENCY,
+    call_timeout_seconds: float | None = None,
+    max_attempts: int | None = None,
+    time_reserve_seconds: float = 0.0,
+    seconds_remaining: Callable[[], float] | None = None,
 ) -> dict[str, Any]:
-    """Run configured Bedrock Vision enrichment for supported visual objects."""
+    """Run configured Bedrock Vision enrichment for supported visual objects.
+
+    Up to ``concurrency`` pictures are analyzed at once. When ``seconds_remaining`` is given
+    (the Lambda's remaining time), no new picture is started unless that time covers the
+    reserve for the work after Vision plus the longest call seen so far (before any call has
+    finished, the per-call timeout). The first picture always runs. Pictures left over are
+    reported as not analyzed with the reason ``visual_analysis_time_budget``; nothing is
+    dropped silently.
+    """
     selection = _model_selection(model_config)
     prepared, skipped = prepare_visual_analysis(
         workbook_bytes, inspection, max_objects=max_objects
     )
-    analyses: list[dict[str, Any]] = []
-    failures: list[dict[str, Any]] = []
+    workers = max(1, int(concurrency))
+    results: dict[int, dict[str, Any]] = {}
+    failure_by_index: dict[int, dict[str, Any]] = {}
     first_error: VisualAnalysisError | None = None
-    for item in prepared:
-        visual_object = item["object"]
+    durations: list[float] = []
+
+    def run(item: dict[str, Any]) -> tuple[dict[str, Any] | None, VisualAnalysisError | None, float]:
+        started = time.monotonic()
         try:
-            analyses.append(
-                invoke_visual_analysis(
-                    system_prompt=system_prompt,
-                    model_config=model_config,
-                    sheet_name=item["sheet_name"],
-                    visual_object=visual_object,
-                    image_bytes=item["image_bytes"],
-                    content_type=item["content_type"],
-                    runtime_context=item["runtime_context"],
-                    aws_region=aws_region,
-                )
+            result = invoke_visual_analysis(
+                system_prompt=system_prompt,
+                model_config=model_config,
+                sheet_name=item["sheet_name"],
+                visual_object=item["object"],
+                image_bytes=item["image_bytes"],
+                content_type=item["content_type"],
+                runtime_context=item["runtime_context"],
+                aws_region=aws_region,
+                call_timeout_seconds=call_timeout_seconds,
+                max_attempts=max_attempts,
             )
+            return result, None, time.monotonic() - started
         except VisualAnalysisError as error:
-            # One unreadable picture must not discard the others' analyses.
-            first_error = first_error or error
-            failures.append(
-                {
+            return None, error, time.monotonic() - started
+
+    def has_time() -> bool:
+        if seconds_remaining is None:
+            return True
+        estimate = max(durations) if durations else float(call_timeout_seconds or 0)
+        return seconds_remaining() >= float(time_reserve_seconds) + estimate
+
+    pending = list(enumerate(prepared))
+    running: dict[Any, tuple[int, dict[str, Any]]] = {}
+    started_any = False
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while pending or running:
+            while pending and len(running) < workers and (not started_any or has_time()):
+                index, item = pending.pop(0)
+                running[pool.submit(run, item)] = (index, item)
+                started_any = True
+            if not running:
+                break  # out of time with nothing in flight: the rest are reported below
+            done, _ = wait(running, return_when=FIRST_COMPLETED)
+            for future in done:
+                index, item = running.pop(future)
+                result, error, took = future.result()
+                durations.append(took)
+                if error is None:
+                    results[index] = result
+                    continue
+                # One unreadable picture must not discard the others' analyses.
+                first_error = first_error or error
+                visual_object = item["object"]
+                failure_by_index[index] = {
                     "object_id": str(visual_object.get("object_id", "")),
                     "kind": str(visual_object.get("kind", "")),
                     "status": "analysis_failed",
                     "reason": str(error),
                     "error": error.as_dict(),
                 }
-            )
+    analyses = [results[index] for index in sorted(results)]
+    failures = [failure_by_index[index] for index in sorted(failure_by_index)]
+    time_skipped = [
+        {
+            "object_id": str(item["object"].get("object_id", "")),
+            "kind": str(item["object"].get("kind", "")),
+            "sheet_name": item["sheet_name"],
+            "status": "not_analyzed",
+            "reason": "visual_analysis_time_budget",
+        }
+        for _, item in pending
+    ]
     if failures and not analyses and first_error is not None:
         # Every picture failed: re-raise the first failure with its structured fields intact.
         raise first_error
-    skipped = [*skipped, *failures]
+    skipped = [*skipped, *failures, *time_skipped]
 
     return {
         "schema_version": "badgers-xlsx-visual-analysis/v1",
@@ -389,6 +527,9 @@ def analyze_workbook_visuals(
         "analyses": analyses,
         "skipped_objects": skipped,
         "max_objects": max_objects,
+        "concurrency": workers,
+        "longest_call_seconds": round(max(durations), 2) if durations else None,
+        "time_budget_reached": bool(time_skipped),
         "processing_guarantees": {
             "workbook_execution": "not_performed",
             "formula_calculation": "not_performed",
@@ -417,7 +558,7 @@ def summarize_visual_analysis(visual_analysis: dict[str, Any]) -> dict[str, Any]
         summary["skipped_by_status"][status] = summary["skipped_by_status"].get(status, 0) + 1
     over_limit = [item for item in skipped if item.get("reason") == "visual_analysis_object_limit"]
     if over_limit:
-        limit = visual_analysis.get("max_objects", MAX_VISUAL_ANALYSIS_OBJECTS)
+        limit = visual_analysis.get("max_objects", DEFAULT_VISUAL_ANALYSIS_OBJECTS)
         summary["limit_reached"] = True
         summary["max_objects"] = limit
         summary["over_limit_count"] = len(over_limit)
@@ -427,6 +568,17 @@ def summarize_visual_analysis(visual_analysis: dict[str, Any]) -> dict[str, Any]
             f"so {len(over_limit)} more were not analyzed: {', '.join(summary['over_limit_objects'])}. "
             "Their native cell evidence is unaffected; only the Vision description is missing."
         )
+    out_of_time = [item for item in skipped if item.get("reason") == "visual_analysis_time_budget"]
+    if out_of_time:
+        summary["time_budget_reached"] = True
+        summary["time_budget_skipped_count"] = len(out_of_time)
+        summary["time_budget_skipped_objects"] = [str(item.get("object_id", "")) for item in out_of_time[:10]]
+        note = (
+            f"{len(out_of_time)} more picture(s) were not analyzed because the Lambda's time budget "
+            f"ran out: {', '.join(summary['time_budget_skipped_objects'])}. "
+            "Their native cell evidence is unaffected; only the Vision description is missing."
+        )
+        summary["message"] = f"{summary['message']} {note}" if summary.get("message") else note
     if visual_analysis.get("failure_reason"):
         summary["failure_reason"] = str(visual_analysis["failure_reason"])[:500]
     failure = visual_analysis.get("failure_details")
@@ -516,8 +668,15 @@ def invoke_visual_analysis(
     content_type: str,
     runtime_context: str,
     aws_region: str | None = None,
+    call_timeout_seconds: float | None = None,
+    max_attempts: int | None = None,
 ) -> dict[str, Any]:
-    """Invoke the configured Bedrock model and validate its joined evidence."""
+    """Invoke the configured Bedrock model and validate its joined evidence.
+
+    ``call_timeout_seconds`` bounds one Converse call (otherwise a hung call can use up the
+    Lambda's remaining time) and ``max_attempts`` bounds the SDK's own retries, which would
+    otherwise multiply that timeout.
+    """
     kind = visual_object.get("kind")
     if kind not in SUPPORTED_ANALYSIS_KINDS or kind == "chart":
         raise VisualAnalysisError(f"Vision input for kind {kind!r} is not implemented.")
@@ -528,10 +687,20 @@ def invoke_visual_analysis(
     try:
         import boto3
 
-        response = boto3.Session().client(
-            "bedrock-runtime",
-            region_name=aws_region or os.environ.get("AWS_REGION") or "us-west-2",
-        ).converse(
+        client_options: dict[str, Any] = {
+            "region_name": aws_region or os.environ.get("AWS_REGION") or "us-west-2"
+        }
+        if call_timeout_seconds or max_attempts:
+            from botocore.config import Config
+
+            config_options: dict[str, Any] = {}
+            if call_timeout_seconds:
+                config_options["read_timeout"] = call_timeout_seconds
+                config_options["connect_timeout"] = min(10, call_timeout_seconds)
+            if max_attempts:
+                config_options["retries"] = {"max_attempts": max_attempts, "mode": "standard"}
+            client_options["config"] = Config(**config_options)
+        response = boto3.Session().client("bedrock-runtime", **client_options).converse(
             modelId=os.environ.get("XLSX_VISION_MODEL") or selection["model_id"],
             system=[{"text": system_prompt}],
             messages=[

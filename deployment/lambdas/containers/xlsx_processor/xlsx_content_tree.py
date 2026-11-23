@@ -68,11 +68,12 @@ def build_xlsx_content_tree_xml(
                         "limit_reached": "true",
                         "max_objects": str(summary["max_objects"]),
                         "over_limit": str(summary["over_limit_count"]),
-                        "notice": summary["message"],
                     }
                     if summary.get("limit_reached")
                     else {}
                 ),
+                **({"time_budget_reached": "true"} if summary.get("time_budget_reached") else {}),
+                **({"notice": summary["message"]} if summary.get("message") else {}),
             },
         )
         for failure in summary.get("failed_objects", []):

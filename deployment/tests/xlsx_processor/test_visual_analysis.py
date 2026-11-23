@@ -16,11 +16,16 @@ sys.path.insert(0, str(PROCESSOR_DIRECTORY))
 
 from visual_analysis import (  # noqa: E402
     VisualAnalysisError,
+    DEFAULT_VISUAL_ANALYSIS_OBJECTS,
     _model_selection,
+    analyze_workbook_visuals,
+    configured_max_objects,
+    configured_vision_settings,
     extract_analyzed_pictures,
     grade_for_confidence,
     parse_visual_response,
     prepare_visual_analysis,
+    reconcile_vision_status,
 )
 from workbook_inspector import inspect_xlsx  # noqa: E402
 from xlsx_content_tree import build_xlsx_content_tree_xml  # noqa: E402
@@ -230,3 +235,237 @@ def test_an_analysis_with_no_matching_picture_is_left_out_not_fatal() -> None:
     inspection = inspect_xlsx(_workbook())
 
     assert extract_analyzed_pictures(_workbook(), inspection, [{"sheet_name": "x", "object_id": "nope"}]) == []
+
+
+def _inventory() -> dict:
+    def pic(object_id: str, kind: str = "image") -> dict:
+        return {"object_id": object_id, "kind": kind, "vision_status": "pending_contextual_analysis"}
+
+    return {
+        "sheets": [
+            {"name": "One", "visual_objects": [pic("drawing-9"), pic("drawing-3", "chart")]},
+            {"name": "Two", "visual_objects": [pic("drawing-9", "chart"), pic("drawing-3")]},
+        ]
+    }
+
+
+def test_reconcile_marks_analyzed_and_not_analyzed_by_sheet_and_id() -> None:
+    inspection = _inventory()
+    # Sheet Two's drawing-3 was analyzed; sheet One's drawing-9 was dropped by the cap. Both
+    # sheets reuse ids across a picture and a chart, so matching on id alone would be wrong.
+    reconcile_vision_status(
+        inspection,
+        {"status": "complete", "analyses": [{"sheet_name": "Two", "object_id": "drawing-3"}]},
+    )
+    one, two = inspection["sheets"]
+    assert one["visual_objects"][0]["vision_status"] == "not_analyzed"
+    assert one["visual_objects"][1]["vision_status"] == "pending_contextual_analysis"  # chart untouched
+    assert two["visual_objects"][0]["vision_status"] == "pending_contextual_analysis"  # chart untouched
+    assert two["visual_objects"][1]["vision_status"] == "analyzed"
+
+
+def test_reconcile_reports_failure_not_pending_when_vision_failed() -> None:
+    inspection = _inventory()
+    reconcile_vision_status(inspection, {"status": "failed", "analyses": []})
+    assert inspection["sheets"][0]["visual_objects"][0]["vision_status"] == "analysis_failed"
+
+
+def test_picture_limit_comes_from_the_manifest_and_defaults_to_five() -> None:
+    assert configured_max_objects({}) == DEFAULT_VISUAL_ANALYSIS_OBJECTS == 5
+    assert configured_max_objects({"max_visual_objects": 8}) == 8
+    # No fixed ceiling in code: the number is whatever the deployment decides.
+    assert configured_max_objects({"max_visual_objects": 200}) == 200
+
+
+@pytest.mark.parametrize("value", [0, -1, "8", 5.5, True, None])
+def test_picture_limit_rejects_bad_values_instead_of_clamping(value) -> None:
+    with pytest.raises(VisualAnalysisError, match="max_visual_objects"):
+        configured_max_objects({"max_visual_objects": value})
+
+
+def test_vision_run_settings_default_and_validate() -> None:
+    assert configured_vision_settings({}) == {
+        "concurrency": 1,
+        "call_timeout_seconds": 120,
+        "max_attempts": 2,
+        "time_reserve_seconds": 120,
+    }
+    custom = configured_vision_settings(
+        {
+            "vision_concurrency": 6,
+            "vision_call_timeout_seconds": 45.5,
+            "vision_max_attempts": 3,
+            "vision_time_reserve_seconds": 0,
+        }
+    )
+    assert custom["concurrency"] == 6
+    assert custom["call_timeout_seconds"] == 45.5
+    assert custom["time_reserve_seconds"] == 0
+    for key, bad in (
+        ("vision_concurrency", 0),
+        ("vision_concurrency", 2.5),
+        ("vision_call_timeout_seconds", 0),
+        ("vision_max_attempts", 0),
+        ("vision_time_reserve_seconds", -1),
+        ("vision_time_reserve_seconds", "60"),
+    ):
+        with pytest.raises(VisualAnalysisError, match=key):
+            configured_vision_settings({key: bad})
+
+
+def test_deployed_manifest_sets_valid_vision_settings() -> None:
+    import json
+
+    manifest = json.loads(
+        (Path(__file__).resolve().parents[2] / "s3_files" / "manifests" / "xlsx_processor.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    specialist = manifest["specialist"]
+    assert configured_max_objects(specialist) == 5
+    settings = configured_vision_settings(specialist)
+    assert settings["concurrency"] >= 1 and settings["call_timeout_seconds"] >= 1
+
+
+def _many_pictures(count: int):
+    import io
+    import zipfile
+
+    objects = [
+        {
+            "object_id": f"drawing-{n}",
+            "kind": "image",
+            "media_path": "xl/media/image1.png",
+            "media_content_type": "image/png",
+            "media_sha256": f"sha-{n}",
+            "anchor": {"type": "cell_anchor"},
+            "covered_cells": [],
+        }
+        for n in range(1, count + 1)
+    ]
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("xl/media/image1.png", b"PNG-bytes")
+    return archive.getvalue(), {"sheets": [{"name": "S", "visual_objects": objects}]}
+
+
+_CONFIG = {"model_selections": {"primary": {"model_id": "us.anthropic.claude-sonnet-5-5"}}}
+
+
+def _fake_invoke(delay: float = 0.0, fail: set[str] | None = None, seen: list | None = None):
+    import time
+
+    def invoke(**kw):
+        object_id = kw["visual_object"]["object_id"]
+        if seen is not None:
+            seen.append(kw)
+        time.sleep(delay)
+        if fail and object_id in fail:
+            raise VisualAnalysisError(f"boom {object_id}")
+        return {"object_id": object_id, "object_kind": "image", "sheet_name": kw["sheet_name"]}
+
+    return invoke
+
+
+def test_pictures_are_analyzed_in_parallel_and_keep_their_order(monkeypatch) -> None:
+    import time
+
+    import visual_analysis as va
+
+    workbook, inspection = _many_pictures(6)
+    monkeypatch.setattr(va, "invoke_visual_analysis", _fake_invoke(delay=0.3))
+    started = time.monotonic()
+    result = analyze_workbook_visuals(
+        workbook, inspection, system_prompt="p", model_config=_CONFIG, max_objects=6, concurrency=6
+    )
+    elapsed = time.monotonic() - started
+    assert [a["object_id"] for a in result["analyses"]] == [f"drawing-{n}" for n in range(1, 7)]
+    assert elapsed < 1.2  # six 0.3 s calls one after another would take 1.8 s
+    assert result["concurrency"] == 6 and result["time_budget_reached"] is False
+
+
+def test_a_failed_picture_does_not_lose_the_others_when_run_in_parallel(monkeypatch) -> None:
+    import visual_analysis as va
+
+    workbook, inspection = _many_pictures(4)
+    monkeypatch.setattr(va, "invoke_visual_analysis", _fake_invoke(fail={"drawing-2"}))
+    result = analyze_workbook_visuals(
+        workbook, inspection, system_prompt="p", model_config=_CONFIG, max_objects=4, concurrency=4
+    )
+    assert [a["object_id"] for a in result["analyses"]] == ["drawing-1", "drawing-3", "drawing-4"]
+    failed = [s for s in result["skipped_objects"] if s["status"] == "analysis_failed"]
+    assert [s["object_id"] for s in failed] == ["drawing-2"]
+
+
+def test_every_picture_failing_still_raises(monkeypatch) -> None:
+    import visual_analysis as va
+
+    workbook, inspection = _many_pictures(2)
+    monkeypatch.setattr(va, "invoke_visual_analysis", _fake_invoke(fail={"drawing-1", "drawing-2"}))
+    with pytest.raises(VisualAnalysisError, match="boom"):
+        analyze_workbook_visuals(
+            workbook, inspection, system_prompt="p", model_config=_CONFIG, max_objects=2, concurrency=2
+        )
+
+
+def test_the_time_budget_stops_new_pictures_but_always_runs_the_first(monkeypatch) -> None:
+    import visual_analysis as va
+
+    workbook, inspection = _many_pictures(5)
+    monkeypatch.setattr(va, "invoke_visual_analysis", _fake_invoke())
+    result = analyze_workbook_visuals(
+        workbook,
+        inspection,
+        system_prompt="p",
+        model_config=_CONFIG,
+        max_objects=5,
+        concurrency=1,
+        time_reserve_seconds=100,
+        seconds_remaining=lambda: 50.0,
+    )
+    assert [a["object_id"] for a in result["analyses"]] == ["drawing-1"]
+    out_of_time = [s for s in result["skipped_objects"] if s.get("reason") == "visual_analysis_time_budget"]
+    assert [s["object_id"] for s in out_of_time] == ["drawing-2", "drawing-3", "drawing-4", "drawing-5"]
+    assert all(s["status"] == "not_analyzed" and s["sheet_name"] == "S" for s in out_of_time)
+    assert result["time_budget_reached"] is True
+    summary = va.summarize_visual_analysis(result)
+    assert summary["time_budget_reached"] is True and summary["time_budget_skipped_count"] == 4
+    assert "time budget" in summary["message"]
+
+
+def test_plenty_of_time_runs_everything_and_reports_no_time_budget(monkeypatch) -> None:
+    import visual_analysis as va
+
+    workbook, inspection = _many_pictures(3)
+    monkeypatch.setattr(va, "invoke_visual_analysis", _fake_invoke())
+    result = analyze_workbook_visuals(
+        workbook,
+        inspection,
+        system_prompt="p",
+        model_config=_CONFIG,
+        max_objects=3,
+        concurrency=2,
+        time_reserve_seconds=10,
+        seconds_remaining=lambda: 900.0,
+    )
+    assert len(result["analyses"]) == 3 and result["time_budget_reached"] is False
+    assert "time_budget_reached" not in va.summarize_visual_analysis(result)
+
+
+def test_the_call_timeout_and_attempts_are_passed_to_each_call(monkeypatch) -> None:
+    import visual_analysis as va
+
+    seen: list = []
+    workbook, inspection = _many_pictures(2)
+    monkeypatch.setattr(va, "invoke_visual_analysis", _fake_invoke(seen=seen))
+    analyze_workbook_visuals(
+        workbook,
+        inspection,
+        system_prompt="p",
+        model_config=_CONFIG,
+        max_objects=2,
+        concurrency=2,
+        call_timeout_seconds=33,
+        max_attempts=2,
+    )
+    assert {(kw["call_timeout_seconds"], kw["max_attempts"]) for kw in seen} == {(33, 2)}
