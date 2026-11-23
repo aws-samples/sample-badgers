@@ -10,7 +10,10 @@ not code. Manifest, schema, prompts and tests must change together.
 
 ## Procedure
 
-1. Find the owner: `s3_files/manifests/<specialist>.json` lists ordered `prompt_files`.
+1. Find the owner: `s3_files/manifests/<specialist>.json` lists ordered `prompt_files`. The same
+   `specialist` block also carries run settings (for `xlsx_processor`: `max_visual_objects`,
+   `vision_concurrency`, `vision_call_timeout_seconds`, `vision_max_attempts`,
+   `vision_time_reserve_seconds`); a bad value is an error, not a clamp, and there is no fixed ceiling.
 2. Edit the smallest component. Shared rules belong in `prompts/shared/`; do not
    copy them into one specialist. Specialist-specific file: `prompts/<specialist>/`.
 3. Keep the output contract aligned. The `*_format.xml` prompt, the specialist

@@ -39,6 +39,13 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
 - Container Lambda `Inactive` / `ImageDeleted` (gateway says "not ready or has a resource conflict"): the
   pinned image left ECR. Run 2 first (ECR lifecycle policy), then 4 (rebuild, push, re-pin). Pushing first
   re-exposes the images to the old policy. Same deployment ID; no new one is needed.
+- Step 4 now references each container image by digest, so a re-push updates the function. A deployment
+  deployed before that change needs one step 4 to switch its template to digests.
+- Lambda timeout: `BADGERS_LAMBDA_TIMEOUT_SECONDS` (default 840) is read when the Lambda stack is
+  synthesized and saved in the deploy state after step 4; preflight fails it above AgentCore's
+  synchronous limit (15 minutes by default).
+- Xlsx Vision limits (`max_visual_objects`, `vision_concurrency`, `vision_call_timeout_seconds`,
+  `vision_max_attempts`, `vision_time_reserve_seconds` in `manifests/xlsx_processor.json`): 3, then 4, 5, 6.
 
 ## State and profiles
 
