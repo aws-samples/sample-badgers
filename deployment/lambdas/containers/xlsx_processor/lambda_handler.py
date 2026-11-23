@@ -17,9 +17,12 @@ from foundation import job_state, operation_state
 from visual_analysis import (
     VisualAnalysisError,
     analyze_workbook_visuals,
+    configured_max_objects,
+    configured_vision_settings,
     extract_analyzed_pictures,
     load_deployed_visual_configuration,
     prepare_visual_analysis,
+    reconcile_vision_status,
     summarize_visual_analysis,
 )
 from workbook_inspector import XlsxProcessingError, inspect_xlsx
@@ -150,7 +153,7 @@ def _artifact_prefix(
     )
 
 
-def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
+def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
     """Inspect an XLSX package without calculating or executing its contents."""
 
     job_id = ""
@@ -189,11 +192,19 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
                 system_prompt, model_config = load_deployed_visual_configuration(
                     CONFIG_BUCKET, specialist
                 )
+                vision = configured_vision_settings(model_config)
+                remaining = getattr(context, "get_remaining_time_in_millis", None)
                 visual_analysis = analyze_workbook_visuals(
                     payload,
                     inspection,
                     system_prompt=system_prompt,
                     model_config=model_config,
+                    max_objects=configured_max_objects(model_config),
+                    concurrency=vision["concurrency"],
+                    call_timeout_seconds=vision["call_timeout_seconds"],
+                    max_attempts=vision["max_attempts"],
+                    time_reserve_seconds=vision["time_reserve_seconds"],
+                    seconds_remaining=(lambda: remaining() / 1000.0) if callable(remaining) else None,
                 )
             except VisualAnalysisError as error:
                 logger.warning("XLSX Vision enrichment was unavailable: %s", error, exc_info=True)
@@ -226,9 +237,12 @@ def lambda_handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
                 },
             }
         inspection["visual_analysis"] = visual_analysis
+        reconcile_vision_status(inspection, visual_analysis)
         if summarize_visual_analysis(visual_analysis).get("limit_reached"):
             # Never silent: a cap that drops pictures must show up where the agent looks.
             inspection["warnings"].append("vision_object_limit_reached")
+        if visual_analysis.get("time_budget_reached"):
+            inspection["warnings"].append("vision_time_budget_reached")
         document_digest = hashlib.sha256(payload).hexdigest()[:16]
         prefix, artifact_location = _artifact_prefix(
             session_id, document_digest, job_id, str(body.get("owner_sub") or "")

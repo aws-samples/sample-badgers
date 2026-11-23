@@ -36,9 +36,19 @@ _MAX_IMAGE_OBJECT_BYTES = 8 * 1024 * 1024
 _MAX_INSPECTION_JSON_BYTES = 5 * 1024 * 1024
 _MAX_INSPECTIONS_PER_PAGE = 12
 _MAX_AGGREGATE_BYTES = 150 * 1024 * 1024
-_MAX_WORKBOOK_ANALYSIS_BYTES = 25 * 1024 * 1024
-_MAX_WORKBOOK_PICTURE_BYTES = 5 * 1024 * 1024
-_MAX_WORKBOOK_PICTURES = 12
+def _env_bytes(name: str, default: int) -> int:
+    """A byte limit that can be set on the Lambda (environment) instead of edited in code."""
+    try:
+        value = int(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# The number of pictures is set by the xlsx processor's manifest, so the report does not
+# cap the count; what it bounds is bytes, and both limits can be set on the Lambda.
+_MAX_WORKBOOK_ANALYSIS_BYTES = _env_bytes("BADGERS_REPORT_MAX_ANALYSIS_BYTES", 25 * 1024 * 1024)
+_MAX_WORKBOOK_PICTURE_BYTES = _env_bytes("BADGERS_REPORT_MAX_PICTURE_BYTES", 5 * 1024 * 1024)
 _PICTURE_TYPES = {
     "png": "image/png",
     "jpg": "image/jpeg",
@@ -650,7 +660,7 @@ def _workbook_pictures(
                         "reason": str(item.get("reason", ""))[:300],
                     }
                 )
-        for number, item in enumerate((visual.get("analyses") or [])[:_MAX_WORKBOOK_PICTURES], start=1):
+        for number, item in enumerate(visual.get("analyses") or [], start=1):
             if not isinstance(item, dict):
                 continue
             picture_bucket, picture_key = _parse_s3_uri(str(item.get("picture_uri") or ""))
