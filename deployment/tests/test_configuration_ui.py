@@ -7,6 +7,7 @@ import io
 import json
 import shutil
 import stat
+import sys
 import threading
 import time
 from pathlib import Path
@@ -44,7 +45,8 @@ def test_configuration_creates_local_desired_state_with_private_permissions(
     assert result["observability"]["mode"] == "links"
     assert result["observability"]["candidate_plan"]["resources"]["standard_alarms"] == 0
     assert result["tags"]["tags"] == {}
-    assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
+    if sys.platform != "win32":  # Windows does not honour POSIX file modes
+        assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
 
 
 def test_plan_describes_the_local_wizard_and_cli_fallback(tmp_path: Path) -> None:

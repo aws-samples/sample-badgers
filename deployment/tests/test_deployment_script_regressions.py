@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -13,7 +14,7 @@ COMMON_SH = DEPLOYMENT_DIR / "scripts" / "common.sh"
 
 def _bash(command: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["bash", "-c", command],
+        [shutil.which("bash") or "bash", "-c", command],
         cwd=REPO_ROOT,
         check=True,
         capture_output=True,
@@ -23,10 +24,10 @@ def _bash(command: str) -> subprocess.CompletedProcess[str]:
 
 def test_cdk_executable_uses_windows_cmd_shim_only_on_windows() -> None:
     windows = _bash(
-        f'source "{COMMON_SH}"; uname() {{ printf "%s\\n" MINGW64_NT-10.0; }}; cdk_executable'
+        f'source "{COMMON_SH.relative_to(REPO_ROOT).as_posix()}"; uname() {{ printf "%s\\n" MINGW64_NT-10.0; }}; cdk_executable'
     )
     unix = _bash(
-        f'source "{COMMON_SH}"; uname() {{ printf "%s\\n" Darwin; }}; cdk_executable'
+        f'source "{COMMON_SH.relative_to(REPO_ROOT).as_posix()}"; uname() {{ printf "%s\\n" Darwin; }}; cdk_executable'
     )
 
     assert windows.stdout.strip() == "cdk.cmd"
@@ -34,20 +35,20 @@ def test_cdk_executable_uses_windows_cmd_shim_only_on_windows() -> None:
 
 
 def test_beta_preflight_contracts_do_not_reintroduce_known_failures() -> None:
-    common = COMMON_SH.read_text()
+    common = COMMON_SH.read_text(encoding="utf-8")
     runtime_build = (
         DEPLOYMENT_DIR / "runtime" / "build_and_push_websocket.sh"
-    ).read_text()
+    ).read_text(encoding="utf-8")
     native_pdf_dockerfile = (
         DEPLOYMENT_DIR / "lambdas" / "containers" / "native_pdf_processor" / "Dockerfile"
-    ).read_text()
+    ).read_text(encoding="utf-8")
     native_pdf_requirements = (
         DEPLOYMENT_DIR
         / "lambdas"
         / "containers"
         / "native_pdf_processor"
         / "requirements.txt"
-    ).read_text()
+    ).read_text(encoding="utf-8")
 
     assert "--query 'stopReason' --output text" in common
     assert "L-0263D0A3" in common
@@ -60,8 +61,8 @@ def test_beta_preflight_contracts_do_not_reintroduce_known_failures() -> None:
 
 
 def test_ecs_endpoint_is_not_prefixed_with_a_second_scheme() -> None:
-    ecs_stack = (DEPLOYMENT_DIR / "stacks" / "ecs_stack.py").read_text()
-    deploy_script = (REPO_ROOT / "deploy.sh").read_text()
+    ecs_stack = (DEPLOYMENT_DIR / "stacks" / "ecs_stack.py").read_text(encoding="utf-8")
+    deploy_script = (REPO_ROOT / "deploy.sh").read_text(encoding="utf-8")
 
     assert 'CallbackURLs": [f"{service_url}/callback"]' in ecs_stack
     assert 'LogoutURLs": [f"{service_url}/"]' in ecs_stack
@@ -70,7 +71,7 @@ def test_ecs_endpoint_is_not_prefixed_with_a_second_scheme() -> None:
 
 
 def test_deployment_menu_offers_the_local_configuration_planner() -> None:
-    deploy_script = (REPO_ROOT / "deploy.sh").read_text()
+    deploy_script = (REPO_ROOT / "deploy.sh").read_text(encoding="utf-8")
 
     assert 'C  LOCAL DEPLOYMENT WIZARD' in deploy_script
     assert 'c|C|configure)' in deploy_script
@@ -80,7 +81,7 @@ def test_deployment_menu_offers_the_local_configuration_planner() -> None:
 
 
 def test_local_ui_executor_has_a_constrained_noninteractive_entry_point() -> None:
-    deploy_script = (REPO_ROOT / "deploy.sh").read_text()
+    deploy_script = (REPO_ROOT / "deploy.sh").read_text(encoding="utf-8")
 
     assert "--local-ui-execute" in deploy_script
     assert "Invalid local UI deployment operation." in deploy_script
