@@ -34,6 +34,7 @@ def _shell(tmp_path: Path, body: str, **env_vars: str) -> str:
         state.write_text("{}", encoding="utf-8")
     env = {**os.environ}
     env.pop("BADGERS_LAMBDA_TIMEOUT_SECONDS", None)
+    env.pop("BADGERS_LAMBDA_TIMEOUTS", None)
     env.update(env_vars)
     done = subprocess.run(
         [BASH, "-c", SCRIPT + body, "bash", str(DEPLOYMENT), str(tmp_path)],
@@ -47,8 +48,8 @@ def _shell(tmp_path: Path, body: str, **env_vars: str) -> str:
     return done.stdout
 
 
-def _saved(tmp_path: Path) -> object:
-    return json.loads((tmp_path / ".deploy-state" / "dep.json").read_text(encoding="utf-8")).get("lambda_timeout_seconds")
+def _saved(tmp_path: Path, key: str = "lambda_timeout_seconds") -> object:
+    return json.loads((tmp_path / ".deploy-state" / "dep.json").read_text(encoding="utf-8")).get(key)
 
 
 READ = 'resolve_lambda_timeout; echo "RESULT=${BADGERS_LAMBDA_TIMEOUT_SECONDS:-unset}"\n'
@@ -86,6 +87,22 @@ def test_a_corrupt_saved_value_is_ignored(tmp_path: Path) -> None:
     state.parent.mkdir()
     state.write_text(json.dumps({"lambda_timeout_seconds": "abc"}), encoding="utf-8")
     assert "RESULT=unset" in _shell(tmp_path, READ)
+
+
+READ_PER = 'resolve_lambda_timeout; echo "RESULT=${BADGERS_LAMBDA_TIMEOUTS:-unset}"\n'
+
+
+def test_per_specialist_timeouts_are_saved_and_read_back_by_a_later_shell(tmp_path: Path) -> None:
+    _shell(tmp_path, "record_lambda_timeout\necho RESULT=ok\n", BADGERS_LAMBDA_TIMEOUTS="xlsx_processor=20m,docx=600")
+    assert _saved(tmp_path, "lambda_timeouts") == "xlsx_processor=20m,docx=600"
+    assert _saved(tmp_path) is None  # the default was not set, so it is not saved
+    out = _shell(tmp_path, READ_PER)
+    assert "RESULT=xlsx_processor=20m,docx=600" in out
+
+
+def test_an_invalid_per_specialist_value_is_never_saved(tmp_path: Path) -> None:
+    _shell(tmp_path, "record_lambda_timeout\necho RESULT=ok\n", BADGERS_LAMBDA_TIMEOUTS="xlsx_processor=forever")
+    assert _saved(tmp_path, "lambda_timeouts") is None
 
 
 def test_the_deploy_scripts_save_after_the_lambda_stack_and_read_before_every_cdk_run() -> None:

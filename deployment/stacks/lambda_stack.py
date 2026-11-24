@@ -22,7 +22,7 @@ from aws_cdk import (
 from constructs import Construct
 
 from container_image_reference import container_image_reference
-from lambda_timeout import lambda_timeout_seconds
+from lambda_timeout import check_known_specialists, describe, lambda_timeout_seconds
 
 try:  # cdk-nag is an optional synth-time aspect (enabled via CDK_NAG=1 in app.py)
     from cdk_nag import NagSuppressions
@@ -249,6 +249,10 @@ class LambdaSpecialistStack(Stack):
 
         specialist_dirs = sorted([d for d in lambdas_dir.iterdir() if d.is_dir()])
 
+        # A misspelt name in BADGERS_LAMBDA_TIMEOUTS would otherwise be silently ignored.
+        check_known_specialists([d.name for d in specialist_dirs] + CONTAINER_FUNCTIONS)
+        logging.getLogger(__name__).info("Lambda timeout: %s", describe())
+
         self.functions = {}
         logger = logging.getLogger(__name__)
 
@@ -278,7 +282,7 @@ class LambdaSpecialistStack(Stack):
         # Environment variables
         environment = {
             "SPECIALIST_NAME": specialist_name,
-            "BEDROCK_READ_TIMEOUT": str(lambda_timeout_seconds()),
+            "BEDROCK_READ_TIMEOUT": str(lambda_timeout_seconds(specialist=specialist_name)),
             "CACHE_ENABLED": "True",
             "FAIL_AFTER_ERROR": "False",
             "CONFIG_BUCKET": self.config_bucket.bucket_name,
@@ -337,7 +341,7 @@ class LambdaSpecialistStack(Stack):
             code=lambda_.Code.from_asset(str(code_dir)),
             role=self.execution_role,
             layers=layers,
-            timeout=Duration.seconds(lambda_timeout_seconds()),
+            timeout=Duration.seconds(lambda_timeout_seconds(specialist=specialist_name)),
             memory_size=SPECIALIST_MEMORY_MB,
             reserved_concurrent_executions=5,
             description=description,
@@ -413,7 +417,7 @@ class LambdaSpecialistStack(Stack):
 
         environment = {
             "SPECIALIST_NAME": func_name,
-            "BEDROCK_READ_TIMEOUT": str(lambda_timeout_seconds()),
+            "BEDROCK_READ_TIMEOUT": str(lambda_timeout_seconds(specialist=func_name)),
             "CACHE_ENABLED": "True",
             "CONFIG_BUCKET": self.config_bucket.bucket_name,
             "OUTPUT_BUCKET": self.output_bucket.bucket_name,
@@ -468,7 +472,7 @@ class LambdaSpecialistStack(Stack):
             handler=lambda_.Handler.FROM_IMAGE,
             runtime=lambda_.Runtime.FROM_IMAGE,
             role=self.execution_role,
-            timeout=Duration.seconds(lambda_timeout_seconds()),
+            timeout=Duration.seconds(lambda_timeout_seconds(specialist=func_name)),
             memory_size=SPECIALIST_MEMORY_MB,
             ephemeral_storage_size=(
                 Size.gibibytes(4)

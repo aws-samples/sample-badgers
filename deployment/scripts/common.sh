@@ -1272,22 +1272,42 @@ record_ui_public_access() {
 # (resolve_lambda_timeout). An explicit value in the environment always wins, and nothing is
 # saved unless one was given, so a deployment that never set it follows the code's default.
 resolve_lambda_timeout() {
-  [ -n "${BADGERS_LAMBDA_TIMEOUT_SECONDS:-}" ] && return 0
   local saved
-  saved="$(get_state "lambda_timeout_seconds")"
-  case "${saved}" in
-    ""|*[!0-9]*) return 0 ;;
-  esac
-  export BADGERS_LAMBDA_TIMEOUT_SECONDS="${saved}"
-  log_info "BADGERS_LAMBDA_TIMEOUT_SECONDS=${saved} (saved from the last Lambda deploy)"
+  if [ -z "${BADGERS_LAMBDA_TIMEOUT_SECONDS:-}" ]; then
+    saved="$(get_state "lambda_timeout_seconds")"
+    case "${saved}" in
+      ""|*[!0-9]*) ;;
+      *)
+        export BADGERS_LAMBDA_TIMEOUT_SECONDS="${saved}"
+        log_info "BADGERS_LAMBDA_TIMEOUT_SECONDS=${saved} (saved from the last Lambda deploy)"
+        ;;
+    esac
+  fi
+  # Per-specialist timeouts ("name=20m,name=600") are remembered the same way.
+  if [ -z "${BADGERS_LAMBDA_TIMEOUTS:-}" ]; then
+    saved="$(get_state "lambda_timeouts")"
+    case "${saved}" in
+      ""|*[!A-Za-z0-9_=,\ ]*) ;;
+      *)
+        export BADGERS_LAMBDA_TIMEOUTS="${saved}"
+        log_info "BADGERS_LAMBDA_TIMEOUTS=${saved} (saved from the last Lambda deploy)"
+        ;;
+    esac
+  fi
 }
 
 # Call only after the Lambda stack deployed. Saves the validated value, and only if one was set.
 record_lambda_timeout() {
-  [ -n "${BADGERS_LAMBDA_TIMEOUT_SECONDS:-}" ] || return 0
+  # An invalid setting is never saved: the check below fails and nothing is written.
+  python3 "${DEPLOYMENT_DIR}/lambda_timeout.py" --describe >/dev/null 2>&1 || return 0
   local value
-  value="$(python3 "${DEPLOYMENT_DIR}/lambda_timeout.py" 2>/dev/null)" || return 0
-  set_state "lambda_timeout_seconds" "${value}"
+  if [ -n "${BADGERS_LAMBDA_TIMEOUT_SECONDS:-}" ]; then
+    value="$(python3 "${DEPLOYMENT_DIR}/lambda_timeout.py" 2>/dev/null)" || return 0
+    set_state "lambda_timeout_seconds" "${value}"
+  fi
+  if [ -n "${BADGERS_LAMBDA_TIMEOUTS:-}" ]; then
+    set_state "lambda_timeouts" "\"${BADGERS_LAMBDA_TIMEOUTS}\""
+  fi
 }
 
 # Container Lambdas name their image by a tag that never changes, so a re-push leaves the
@@ -1743,12 +1763,17 @@ _quota_value() {
 #   L-3ED45A13  Request timeout (in Minutes): maximum time for synchronous requests (fixed)
 # Exit 0 = within both, 1 = over a limit or an invalid setting, 2 = the quotas could not be read.
 preflight_lambda_timeout() {
-  local timeout_seconds gateway_minutes request_minutes limit_minutes limit_name
+  local timeout_seconds timeout_owner timeout_line summary gateway_minutes request_minutes limit_minutes limit_name
   resolve_lambda_timeout
-  timeout_seconds="$(python3 "${DEPLOYMENT_DIR}/lambda_timeout.py" 2>&1)" || {
-    log_error "${timeout_seconds}"
+  # The longest timeout decides: if it fits inside the Gateway's limit, every shorter one does.
+  timeout_line="$(python3 "${DEPLOYMENT_DIR}/lambda_timeout.py" --longest 2>&1)" || {
+    log_error "${timeout_line}"
     return 1
   }
+  timeout_seconds="${timeout_line%% *}"
+  timeout_owner="${timeout_line#* }"
+  summary="$(python3 "${DEPLOYMENT_DIR}/lambda_timeout.py" --describe 2>/dev/null)"
+  log_info "Lambda timeout: ${summary}"
   gateway_minutes="$(_quota_value bedrock-agentcore L-B936B229)"
   request_minutes="$(_quota_value bedrock-agentcore L-3ED45A13)"
   if [ -z "${gateway_minutes}" ] && [ -z "${request_minutes}" ]; then
@@ -1770,9 +1795,9 @@ preflight_lambda_timeout() {
   local limit_seconds
   limit_seconds="$(awk "BEGIN{printf \"%d\", ${limit_minutes} * 60}")"
   if [ "${timeout_seconds}" -gt "${limit_seconds}" ]; then
-    log_error "Lambda timeout ${timeout_seconds}s is above AgentCore's ${limit_name}: ${limit_minutes} min (${limit_seconds}s)."
+    log_error "Lambda timeout ${timeout_seconds}s (${timeout_owner}) is above AgentCore's ${limit_name}: ${limit_minutes} min (${limit_seconds}s)."
     log_error "      The Gateway stops waiting at ${limit_seconds}s, so the Lambda would keep running for nobody."
-    log_error "      Lower BADGERS_LAMBDA_TIMEOUT_SECONDS to ${limit_seconds} or less, or raise the adjustable quota at https://console.aws.amazon.com/servicequotas/"
+    log_error "      Lower BADGERS_LAMBDA_TIMEOUT_SECONDS or BADGERS_LAMBDA_TIMEOUTS to ${limit_seconds} or less, or raise the adjustable quota at https://console.aws.amazon.com/servicequotas/"
     return 1
   fi
   echo "    ✓ Lambda timeout ${timeout_seconds}s is within AgentCore's ${limit_name}: ${limit_minutes} min (${limit_seconds}s)"
