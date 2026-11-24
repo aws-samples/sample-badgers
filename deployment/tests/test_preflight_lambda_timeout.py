@@ -34,11 +34,14 @@ echo "RC=$?"
 """
 
 
-def _run(timeout: str | None, gateway: str, request: str) -> tuple[int, str]:
+def _run(timeout: str | None, gateway: str, request: str, per_specialist: str | None = None) -> tuple[int, str]:
     if BASH is None:
         pytest.skip("bash is not available")
     env = {**os.environ, "GATEWAY_MIN": gateway, "REQUEST_MIN": request}
     env.pop("BADGERS_LAMBDA_TIMEOUT_SECONDS", None)
+    env.pop("BADGERS_LAMBDA_TIMEOUTS", None)
+    if per_specialist is not None:
+        env["BADGERS_LAMBDA_TIMEOUTS"] = per_specialist
     if timeout is not None:
         env["BADGERS_LAMBDA_TIMEOUT_SECONDS"] = timeout
     done = subprocess.run(
@@ -97,6 +100,22 @@ def test_one_readable_quota_is_enough() -> None:
 def test_an_invalid_setting_is_an_error_not_a_default() -> None:
     rc, output = _run("fifteen", "15", "15")
     assert rc == 1 and "BADGERS_LAMBDA_TIMEOUT_SECONDS" in output
+
+
+def test_one_specialist_above_the_limit_fails_and_is_named() -> None:
+    rc, output = _run(None, "15", "15", per_specialist="xlsx_processor=1000")
+    assert rc == 1 and "xlsx_processor" in output and "1000s" in output
+
+
+def test_a_longer_timeout_within_the_limit_passes_and_is_shown_in_both_units() -> None:
+    rc, output = _run(None, "30", "30", per_specialist="xlsx_processor=20m")
+    assert rc == 0, output
+    assert "1200 s (20 min)" in output and "840 s (14 min) for every specialist" in output
+
+
+def test_a_shorter_override_does_not_hide_the_default() -> None:
+    rc, output = _run("1000", "15", "15", per_specialist="xlsx_processor=300")
+    assert rc == 1 and "default" in output
 
 
 def test_preflight_report_and_specialists_step_use_the_check() -> None:

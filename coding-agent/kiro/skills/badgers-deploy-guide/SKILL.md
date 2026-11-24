@@ -43,7 +43,8 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
   deployed before that change needs one step 4 to switch its template to digests.
 - Lambda timeout: `BADGERS_LAMBDA_TIMEOUT_SECONDS` (default 840) is read when the Lambda stack is
   synthesized and saved in the deploy state after step 4; preflight fails it above AgentCore's
-  synchronous limit (15 minutes by default).
+  synchronous limit (15 minutes by default). One specialist can differ: `BADGERS_LAMBDA_TIMEOUTS="xlsx_processor=20m"`
+  (seconds or minutes; unlisted specialists keep 840 s / 14 min; saved the same way).
 - Xlsx Vision limits (`max_visual_objects`, `vision_concurrency`, `vision_call_timeout_seconds`,
   `vision_max_attempts`, `vision_time_reserve_seconds` in `manifests/xlsx_processor.json`): 3, then 4, 5, 6.
 
