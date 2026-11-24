@@ -4,6 +4,8 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **ASH security scan now passes with one tracked config.** `.ash/ash.yaml` holds the exclusions and the accepted findings (`global_settings.suppressions`); scan output goes to `.ash-output/`, which stays ignored. The plain command exits 0 with no unsuppressed MEDIUM-or-higher finding, down from 23. XML in the tests now parses through `defusedxml` (17 bandit B314), a test no longer uses `exec` (B102), and `deploy-pages.yml` grants `pages: write` and `id-token: write` to the deploy job only, with `persist-credentials: false` on checkout (2 zizmor HIGH). Bandit B101 (`assert`) is suppressed for `deployment/tests/**` only; production code is still checked. The infrastructure scanners (cdk-nag, cfn-lint, cfn-guard, cfn-nag) still scan nothing because `cdk.out` is ignored, so the pass does not cover them.
+
 - **A specialist can have its own Lambda timeout.** Every specialist Lambda still starts at 840 seconds (14 minutes), but `BADGERS_LAMBDA_TIMEOUTS` (for example `xlsx_processor=20m,docx_processor=600`) now sets one or several individually, in seconds or minutes. A misspelt specialist name stops the synth instead of being ignored, `BEDROCK_READ_TIMEOUT` follows each function's own value, the settings are saved in the deploy state, and preflight checks the longest against AgentCore's limit and names the specialist. Logs and preflight print each value in seconds and minutes (`840 s (14 min)`). Step 4.
 
 - **Workbook pictures are analyzed in parallel, and every Vision limit is a manifest setting.** One picture at a time inside a Lambda capped a workbook at five pictures, and the cap was a code constant. The xlsx processor now runs up to `vision_concurrency` pictures at once, bounds each Bedrock call with `vision_call_timeout_seconds` and `vision_max_attempts`, and stops starting new pictures when the Lambda's remaining time would not cover `vision_time_reserve_seconds` plus the longest call so far (the first always runs). Pictures it did not reach are reported as not analyzed with the reason `visual_analysis_time_budget`, never dropped silently. `max_visual_objects` replaces the fixed cap of 5 (still 5 in the manifest); a bad setting is an error, not a clamp, and there is no ceiling in code. The report builder no longer caps the number of pictures (its byte limits read `BADGERS_REPORT_MAX_PICTURE_BYTES` and `BADGERS_REPORT_MAX_ANALYSIS_BYTES`). The inventory in `workbook-analysis.json` now says `analyzed`, `not_analyzed` or `analysis_failed` for each picture instead of `pending_contextual_analysis` for ever. The values (concurrency 4, 120-second call timeout and reserve) are starting points, not measured. Config release (3), then 4, 5, 6.
@@ -1056,7 +1058,7 @@ the UI env file, or reading per-model profile environment variables; all are mar
 - The Home "Environment" panel that displayed region, gateway id, and bucket names was
   removed. Every field was rendered as text and none was used by the browser, which never
   talks to S3, DynamoDB, or AgentCore directly.
-- **ASH (`--mode local`, MEDIUM threshold) passes on every scanner: 0 actionable findings,
+- **ASH (`--mode local`, MEDIUM threshold) passed on every scanner at that release: 0 actionable findings,
   from 7.** `multer` 2.2.0 → 2.4.0 closes GHSA-qfvm-cv95-jqjf, GHSA-wc9g-mqfw-jrwm, and
   GHSA-535w-7cp7-47q4 (all high) plus one low; the floor in `ui/package.json` is raised to
   `^2.3.0` so a satisfied version cannot regress. `qs` 6.15.3 → 6.16.0, transitive via
@@ -1066,8 +1068,8 @@ the UI env file, or reading per-model profile environment variables; all are mar
   instead of `xml.etree` (bandit B314); the existing pre-check that rejects `<!DOCTYPE` and
   `<!ENTITY>` stays, so the parser enforces what the string check already refused.
   `defusedxml` is added to the foundation layer's `requirements.txt`. The remaining
-  finding was in `.archive/`, gitignored scratch; the local ASH config (`.ash/`, also
-  gitignored) now excludes it.
+  finding was in `.archive/`, gitignored scratch; the ASH config (`.ash/`, since tracked)
+  now excludes it.
 
 ### Removed
 

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -24,9 +26,10 @@ def _default_on_rule():
     source = BEDROCK_CLIENT.read_text(encoding="utf-8")
     start = source.index("_DEFAULT_ON_THINKING = ")
     pattern_line = source[start : source.index("\n", start)]
-    namespace: dict[str, object] = {"re": __import__("re")}
-    exec(pattern_line, namespace)  # noqa: S102 - a single assignment from our own source
-    pattern = namespace["_DEFAULT_ON_THINKING"]
+    # The line is `_DEFAULT_ON_THINKING = re.compile(r"...")`. Read the pattern out of the syntax
+    # tree and compile it here, so nothing from the source file is executed.
+    call = ast.parse(pattern_line).body[0].value  # type: ignore[attr-defined]
+    pattern = re.compile(call.args[0].value)
     return lambda model_id: bool(pattern.search(model_id.lower()))  # type: ignore[attr-defined]
 
 

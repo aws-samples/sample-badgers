@@ -101,12 +101,13 @@ deployment/custom_specialists/*
 .**/
 !.github/
 
+# ASH: the configuration in .ash/ is tracked; scan output goes to .ash-output/ and stays ignored
+!.ash/
+.ash-output/
+
 # Security scan reports
 .security-reports/
 
-# Local scanner configs (bandit / checkov exclusions) - not shared
-.checkov.yaml
-bandit.yaml
 
 # Coding-agent files installed from coding-agent/ by coding-agent/install.py.
 # The committed source of truth is coding-agent/; the root AGENTS.md is committed directly.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-import xml.etree.ElementTree as ET
+from defusedxml.ElementTree import fromstring as safe_fromstring
 from pathlib import Path
 
 DEPLOYMENT = Path(__file__).resolve().parents[1]
@@ -76,7 +76,7 @@ def test_untagged_pages_are_counted_but_do_not_hide_the_rest() -> None:
 def test_the_roll_up_is_first_in_the_document_index_and_is_well_formed() -> None:
     pages = [_page(1, [("R&D <lab>", "high", "high")]), _page(2, [("r&d <lab>", "low", "low")])]
     index = build_document_index({"job_id": "j", "pages": pages})
-    root = ET.fromstring(index)
+    root = safe_fromstring(index)
     assert root[0].tag == "document_keywords"
     assert root[0].find("keyword").text == "R&D <lab>"
     assert root[0].find("keyword").get("pages") == "1,2"

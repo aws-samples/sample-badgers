@@ -45,6 +45,25 @@ Single test: `PYTHONPATH="$PWD/.." uv run pytest -q tests/test_x.py -k name`.
 - Cover error paths, not only the success path (missing prompt, bad manifest, unknown pack).
 - Mock AWS (boto3) at the client boundary; tests must not need credentials or network.
 
+## Security scan (ASH)
+
+Run only when asked; a scan takes about 12 minutes. Configuration is one tracked file, `.ash/ash.yaml`;
+output goes to `.ash-output/<run>` (ignored, never commit it). The whole command, with no override flags:
+
+```bash
+ash --mode local --source-dir . --config .ash/ash.yaml --output-dir .ash-output/run1
+```
+
+- Exit 0 means no unsuppressed MEDIUM-or-higher finding; exit 2 means there is one. Read
+  `.ash-output/<run>/reports/ash.flat.json`.
+- Accepted findings go in `global_settings.suppressions` in `.ash/ash.yaml` (rule, path, reason); they
+  stay in the report as suppressed. ASH deliberately ignores `gitleaks:allow` comments, `.gitleaksignore`,
+  a `bandit.yaml` or `.checkov.yaml`, and `config_file` settings written in a config inside the repo, so
+  those do nothing. In-source `# nosec` and `#checkov:skip=` do work.
+- Parse XML in tests and code with `defusedxml`, not `xml.etree` (bandit B314).
+- A pass does not cover the infrastructure scanners (cdk-nag, cfn-lint, cfn-guard, cfn-nag) while
+  `**/cdk.out/**` is ignored: they skip with "no CloudFormation template in the scanned files".
+
 ## Before commit
 
 - Conventional Commit messages scoped narrowly, e.g. `feat(deploy): ...`, `fix(security): ...`.

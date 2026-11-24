@@ -7,7 +7,7 @@ import io
 import json
 import sys
 import types
-import xml.etree.ElementTree as ET
+from defusedxml.ElementTree import fromstring as safe_fromstring
 from pathlib import Path
 
 import pytest
@@ -126,7 +126,7 @@ def test_it_writes_the_package_and_the_roll_up_without_a_report(monkeypatch, fin
         next(k for k in s3.puts if k.endswith("document_keywords.xml")),
         next(k for k in s3.puts if k.endswith("document_manifest.xml")),
     }
-    manifest = ET.fromstring(next(v for k, v in s3.puts.items() if k.endswith("document_manifest.xml")).split("?>", 1)[1])
+    manifest = safe_fromstring(next(v for k, v in s3.puts.items() if k.endswith("document_manifest.xml")).split("?>", 1)[1])
     pages = manifest.findall("pages/page")
     assert [p.get("number") for p in pages] == ["1", "2"]
     assert pages[0].get("keyword_result") == f"s3://{BUCKET}/kw1.xml" and pages[1].get("keyword_result") == ""

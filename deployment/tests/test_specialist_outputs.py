@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-import xml.etree.ElementTree as ET
+from defusedxml.ElementTree import fromstring as safe_fromstring
 from pathlib import Path
 
 DEPLOYMENT = Path(__file__).resolve().parents[1]
@@ -31,7 +31,7 @@ def _result(name, specialized, confidence="high"):
 def test_the_specialized_section_is_copied_verbatim_before_review() -> None:
     body = '<specialized type="code_block"><elements><element type="code_block"><content><code_text>a &lt; b</code_text></content></element></elements></specialized>'
     out = so.attach(SPINE, [{"name": "code_block", "uri": "s3://b/c.xml", "content": _result("code_block", body)}])
-    root = ET.fromstring(out)
+    root = safe_fromstring(out)
     assert [c.tag for c in root] == ["metadata", "content_tree", "raw_outputs", "specialist_outputs", "review", "summary"]
     entry = root.find("specialist_outputs/specialist_output")
     assert entry.get("status") == "attached" and entry.get("type") == "code_block" and entry.get("confidence") == "high"
@@ -43,24 +43,24 @@ def test_the_specialized_section_is_copied_verbatim_before_review() -> None:
 
 def test_a_result_with_no_specialized_section_is_kept_whole() -> None:
     out = so.attach(SPINE, [{"name": "region_inspector", "uri": "s3://b/r.json", "content": '{"a": "]]> tricky"}'}])
-    entry = ET.fromstring(out).find("specialist_outputs/specialist_output")
+    entry = safe_fromstring(out).find("specialist_outputs/specialist_output")
     assert entry.get("status") == "raw" and entry.text == '{"a": "]]> tricky"}'
 
 
 def test_a_malformed_specialized_section_is_kept_as_text() -> None:
     out = so.attach(SPINE, [{"name": "x", "uri": "s3://b/x.xml", "content": _result("x", '<specialized type="x"><open></specialized>')}])
-    entry = ET.fromstring(out).find("specialist_outputs/specialist_output")
+    entry = safe_fromstring(out).find("specialist_outputs/specialist_output")
     assert entry.get("status") == "unparsed" and "<open>" in entry.text
 
 
 def test_a_huge_result_is_recorded_by_uri_only() -> None:
     big = _result("big", '<specialized type="big">' + "x" * (so.MAX_OUTPUT_BYTES + 1) + "</specialized>")
-    entry = ET.fromstring(so.attach(SPINE, [{"name": "big", "uri": "s3://b/big.xml", "content": big}])).find("specialist_outputs/specialist_output")
+    entry = safe_fromstring(so.attach(SPINE, [{"name": "big", "uri": "s3://b/big.xml", "content": big}])).find("specialist_outputs/specialist_output")
     assert entry.get("status") == "omitted" and entry.get("s3_uri") == "s3://b/big.xml" and not len(entry)
 
 
 def test_an_unreadable_result_is_still_listed() -> None:
-    entry = ET.fromstring(so.attach(SPINE, [{"name": "x", "uri": "s3://b/x.xml", "content": None}])).find("specialist_outputs/specialist_output")
+    entry = safe_fromstring(so.attach(SPINE, [{"name": "x", "uri": "s3://b/x.xml", "content": None}])).find("specialist_outputs/specialist_output")
     assert entry.get("status") == "unreadable"
 
 
@@ -73,7 +73,7 @@ def test_a_block_the_model_wrote_is_replaced_not_duplicated() -> None:
 
 def test_a_spine_without_review_or_summary_gets_the_block_last() -> None:
     bare = '<unified_document session_id="s" page="1" schema_version="2.0"><metadata/><content_tree/></unified_document>'
-    root = ET.fromstring(so.attach(bare, [{"name": "a", "uri": "s3://b/a", "content": "x"}]))
+    root = safe_fromstring(so.attach(bare, [{"name": "a", "uri": "s3://b/a", "content": "x"}]))
     assert root[-1].tag == "specialist_outputs"
 
 

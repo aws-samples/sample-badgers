@@ -38,9 +38,9 @@ def _run(command: str, stdin: str = "", *, password: str = "pw", returncode: int
 
 
 def test_get_returns_a_fresh_password_for_an_ecr_registry() -> None:
-    code, out, _err, calls = _run("get", REGISTRY + "\n", password="s3cret")
+    code, out, _err, calls = _run("get", REGISTRY + "\n", password="s3cret")  # pragma: allowlist secret - fake fixture value
     assert code == 0
-    assert json.loads(out) == {"ServerURL": REGISTRY, "Username": "AWS", "Secret": "s3cret"}
+    assert json.loads(out) == {"ServerURL": REGISTRY, "Username": "AWS", "Secret": "s3cret"}  # pragma: allowlist secret - fake fixture value
     assert calls == [[AWS, "ecr", "get-login-password", "--region", "us-west-2"]]
 
 
@@ -61,7 +61,7 @@ def test_a_failed_aws_call_is_an_error_without_a_secret() -> None:
 
 
 def test_store_and_erase_keep_nothing_and_print_nothing() -> None:
-    login = json.dumps({"ServerURL": REGISTRY, "Username": "AWS", "Secret": "s3cret"})
+    login = json.dumps({"ServerURL": REGISTRY, "Username": "AWS", "Secret": "s3cret"})  # pragma: allowlist secret - fake fixture value
     for command in ("store", "erase"):
         code, out, err, calls = _run(command, login)
         assert code == 0 and out == "" and err == "" and calls == []

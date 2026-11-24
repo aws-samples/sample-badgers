@@ -120,7 +120,7 @@ def test_an_image_path_is_refused_with_an_instruction_and_no_model_call(handler,
 
 def test_a_uri_that_is_not_s3_is_refused(handler) -> None:
     with pytest.raises(FakeValidationError, match="Invalid S3 path"):
-        handler._fetch_s3_text("/tmp/page.png")
+        handler._fetch_s3_text("/tmp/page.png")  # nosec B108 - a string the handler must refuse; nothing is created at this path
     with pytest.raises(FakeValidationError, match="Invalid S3 path"):
         handler._fetch_s3_text("s3://bucket-only")
 
