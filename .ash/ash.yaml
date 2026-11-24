@@ -1,0 +1,99 @@
+# ASH configuration for BADGERS. Configuration lives in .ash/ (tracked); scan output goes to
+# .ash-output/ (ignored). The whole command, with no override flags:
+#   ash --mode local --source-dir . --config .ash/ash.yaml --output-dir .ash-output/<run>
+# How exclusions work:
+#
+#  1. Scanners that read .gitignore through ASH's scan set (detect-secrets, cfn-nag, cdk-nag,
+#     cfn-lint, cfn-guard, actionlint, zizmor, npm-audit) need nothing beyond this file.
+#     global_settings.ignore_paths below is the shared list for them and any other scanner
+#     that honors it.
+#  2. Scanners that walk the tree themselves (bandit, grype, checkov) also get global_settings.ignore_paths
+#     from ASH (grype's run time fell from 604 s to 222 s once it was set), so no per-scanner file is
+#     needed. Checkov additionally takes scanners.checkov.options.skip_path, kept in step with that list.
+#  3. Not yet configured or verified: gitleaks, syft, trivy, semgrep, opengrep.
+#  4. cdk.out entries are deliberately unchanged; decide them as one unit.
+#
+# Schema note: every ignore_paths / skip_path entry needs both 'path' and 'reason'. A bare string
+# fails validation and ASH silently falls back to its default config.
+project_name: badgers
+
+global_settings:
+  severity_threshold: MEDIUM
+  ignore_paths:
+    - path: '**/.ash/**'
+      reason: ASH configuration directory
+    - path: '**/.ash-output/**'
+      reason: ASH scan output directory
+    - path: '**/.kiro/**'
+      reason: IDE tooling and skills, not product source
+    - path: '**/.archive/**'
+      reason: Gitignored scratch, sample PDFs, working notes, one-off scripts
+    - path: '**/node_modules/**'
+      reason: Third-party dependencies; use npm-audit and Grype instead
+    - path: '**/cdk.out/**'
+      reason: Generated CDK synthesized output
+    - path: '**/__pycache__/**'
+      reason: Python bytecode cache
+    - path: '**/.mypy_cache/**'
+      reason: Mypy cache artifacts
+    - path: '**/.pytest_cache/**'
+      reason: Pytest cache
+    - path: '**/.venv/**'
+      reason: Virtual environment
+    - path: '**/dist/**'
+      reason: Build output
+    - path: '**/.git/**'
+      reason: Git internals
+    - path: '**/.deploy-state/**'
+      reason: Deployment state files, never hand-edited or scanned
+
+  # Findings reviewed and accepted. ASH reports these as suppressed, with the reason, instead of
+  # dropping them silently. This is the one suppression mechanism ASH honors from a config inside
+  # the repository: gitleaks:allow comments and .gitleaksignore are deliberately ignored, and so are
+  # per-scanner config_file settings (bandit, grype) unless passed on the command line.
+  suppressions:
+    - path: deployment/stacks/s3_stack.py
+      rule_id: generic-api-key
+      reason: The match is the variable s3_kms_key beside the tag label "s3-encryption-alias"; no credential is present
+    - path: 'deployment/tests/**'
+      rule_id: B101
+      reason: pytest relies on bare assert statements; B101 stays active for production code
+
+scanners:
+  bandit:
+    enabled: true
+    options: {}
+  checkov:
+    enabled: true
+    options:
+      # Checkov scans the tree itself and does not honor global ignore_paths.
+      skip_path:
+        - path: deployment/lambdas/layer
+          reason: Vendored site-packages; botocore API data produces false secret matches
+        - path: deployment/cdk.out
+          reason: Generated CDK output
+        - path: node_modules
+          reason: Node dependencies
+        - path: .venv
+          reason: Virtual environment
+        - path: .kiro
+          reason: IDE tooling
+        - path: .ash
+          reason: ASH configuration
+        - path: .ash-output
+          reason: ASH scan output
+        - path: .archive
+          reason: Gitignored scratch, not shipped
+        - path: .deploy-state
+          reason: Deployment state
+        - path: .mypy_cache
+          reason: Mypy cache
+        - path: .pytest_cache
+          reason: Pytest cache
+        - path: __pycache__
+          reason: Python bytecode cache
+        - path: ui/dist
+          reason: UI build output
+  grype:
+    enabled: true
+    options: {}

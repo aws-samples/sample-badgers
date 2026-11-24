@@ -30,7 +30,7 @@ def report(monkeypatch):
     except ImportError:
         package = types.ModuleType("defusedxml")
         module = types.ModuleType("defusedxml.ElementTree")
-        module.fromstring = lambda text, **kwargs: ET.fromstring(text)
+        module.fromstring = lambda text, **kwargs: ET.fromstring(text)  # nosec B314 - fallback stand-in used only when defusedxml is missing; parses test-built XML
         monkeypatch.setitem(sys.modules, "defusedxml", package)
         monkeypatch.setitem(sys.modules, "defusedxml.ElementTree", module)
     monkeypatch.syspath_prepend(str(REPORT))

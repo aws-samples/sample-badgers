@@ -7,7 +7,7 @@ import io
 import sys
 import zipfile
 from pathlib import Path
-from xml.etree import ElementTree as ET
+from defusedxml.ElementTree import fromstring as safe_fromstring
 
 import pytest
 
@@ -343,7 +343,7 @@ def test_format_classifier() -> None:
 
 
 def test_spine_carries_every_kind_of_evidence(inspection: dict) -> None:
-    root = ET.fromstring(build_xlsx_content_tree_xml(inspection, source_document="m.xlsx", session_id="s"))
+    root = safe_fromstring(build_xlsx_content_tree_xml(inspection, source_document="m.xlsx", session_id="s"))
     tags = [e.get("tag") for e in root.iter("element")]
     for expected in ("Figure", "Note", "Link", "Rule", "Validation", "Sparkline", "PivotTable", "Structure"):
         assert expected in tags, expected
@@ -359,7 +359,7 @@ def test_spine_carries_every_kind_of_evidence(inspection: dict) -> None:
 
 
 def test_chart_cross_references_point_at_the_plotted_cells(inspection: dict) -> None:
-    root = ET.fromstring(build_xlsx_content_tree_xml(inspection, source_document="m.xlsx", session_id="s"))
+    root = safe_fromstring(build_xlsx_content_tree_xml(inspection, source_document="m.xlsx", session_id="s"))
     targets = {x.get("target") for x in root.iter("cross_reference") if x.get("type") == "plots"}
     assert {"xlsx-sheet-1-cell-B2", "xlsx-sheet-1-cell-B3", "xlsx-sheet-1-cell-A2"} <= targets
 
@@ -477,7 +477,7 @@ def test_a_vision_failure_is_hydrated_into_the_summary_and_the_spine(inspection:
 
     tampered = copy.deepcopy(inspection)
     tampered["visual_analysis"] = failed
-    root = ET.fromstring(build_xlsx_content_tree_xml(tampered, source_document="m.xlsx", session_id="s"))
+    root = safe_fromstring(build_xlsx_content_tree_xml(tampered, source_document="m.xlsx", session_id="s"))
     node = root.find("metadata/visual_analysis")
     assert node is not None and node.get("status") == "failed"
     assert "ValidationException" in node.get("failure_reason")
@@ -769,7 +769,7 @@ def test_hitting_the_vision_cap_is_stated_in_the_summary_and_the_spine(inspectio
 
     tampered = copy.deepcopy(inspection)
     tampered["visual_analysis"] = capped
-    root = ET.fromstring(build_xlsx_content_tree_xml(tampered, source_document="m.xlsx", session_id="s"))
+    root = safe_fromstring(build_xlsx_content_tree_xml(tampered, source_document="m.xlsx", session_id="s"))
     node = root.find("metadata/visual_analysis")
     assert node.get("limit_reached") == "true" and node.get("over_limit") == "2" and "drawing-9" in node.get("notice")
 

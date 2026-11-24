@@ -8,6 +8,7 @@ import re
 import sys
 import types
 import xml.etree.ElementTree as ET
+from defusedxml.ElementTree import fromstring as safe_fromstring
 from pathlib import Path
 
 import pytest
@@ -114,7 +115,7 @@ def report(monkeypatch):
     except ImportError:
         package = types.ModuleType("defusedxml")
         module = types.ModuleType("defusedxml.ElementTree")
-        module.fromstring = lambda text, **kwargs: ET.fromstring(text)
+        module.fromstring = lambda text, **kwargs: ET.fromstring(text)  # nosec B314 - fallback stand-in used only when defusedxml is missing; parses test-built XML
         monkeypatch.setitem(sys.modules, "defusedxml", package)
         monkeypatch.setitem(sys.modules, "defusedxml.ElementTree", module)
     monkeypatch.syspath_prepend(str(REPORT))
@@ -244,7 +245,7 @@ def test_the_document_index_has_the_outline_counts_and_keywords_not_only_the_sum
 
     keywords = report._parse_keyword_result(KEYWORD_RESULT, "s3://out/k.json")
     index = renderer.build_document_index({"job_id": "j1", "pages": [_page(keywords=keywords)]})
-    root = ET.fromstring(index)  # well-formed, with the text escaped
+    root = safe_fromstring(index)  # well-formed, with the text escaped
     page = root.find("page")
     assert page.get("elements") == "4" and page.get("specialists") == "2"
     assert page.find("summary").text == "Correlated outputs <b> & more."
@@ -261,7 +262,7 @@ def test_a_page_without_keywords_or_headings_still_indexes(report) -> None:
 
     page = _page()
     page["elements"] = [{"id": "e", "tag": "P", "text": "x", "depth": 0}]
-    root = ET.fromstring(renderer.build_document_index({"report_id": "r", "pages": [page]}))
+    root = safe_fromstring(renderer.build_document_index({"report_id": "r", "pages": [page]}))
     assert root.find("page/outline") is None and root.find("page/keyword_topics") is None
 
 
