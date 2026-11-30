@@ -5,10 +5,21 @@
 ### Release management
 
 - **Documented the release contract.** Customers should deploy immutable
-  `v*` release tags, with `v5.0.3` as the current stable release. `main` is
+  `v*` release tags, with `v5.0.4` as the current stable release. `main` is
   the stable source line and `dev` is the integration line. The next major
   architecture remains unpublished until an explicit `v6.0.0-beta.*` preview
   tag is released.
+
+## [5.0.4] - 2026-11-30
+
+### Security
+
+- **Evaluator tenant isolation.** Evaluator sessions and specialist outputs are
+  now resolved from the authenticated caller's owner-scoped job records rather
+  than from output-bucket enumeration. The arbitrary object-key read endpoint
+  was removed, evaluator result keys are never exposed to the browser, and
+  ratings are scoped to the caller. Regression coverage verifies that one
+  authenticated user cannot retrieve another user's evaluator artifacts.
 
 ## [5.0.3] - 2026-11-04
 
