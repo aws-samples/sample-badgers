@@ -159,6 +159,110 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         return ownerDirReal;
     }
 
+    function validSessionId(value) {
+        return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+    }
+
+    async function callerOwnedEvaluationJobs(user) {
+        const table = jobsTable();
+        const ownerSub = user?.sub;
+        if (!table || !ownerSub) return new Map();
+
+        const candidates = new Map();
+        try {
+            let key;
+            do {
+                const page = await ddbClient.send(new QueryCommand({
+                    TableName: table,
+                    IndexName: 'owner-index',
+                    KeyConditionExpression: 'owner_sub = :owner',
+                    FilterExpression: 'subtask_id = :orchestrator AND attribute_exists(session_id)',
+                    ProjectionExpression: 'job_id, session_id',
+                    ExpressionAttributeValues: {
+                        ':owner': ownerSub,
+                        ':orchestrator': 'orchestrator',
+                    },
+                    ExclusiveStartKey: key,
+                }));
+                for (const item of page.Items || []) {
+                    if (validSessionId(item.session_id) && item.job_id) {
+                        candidates.set(item.job_id, item.session_id);
+                    }
+                }
+                key = page.LastEvaluatedKey;
+            } while (key);
+        } catch {
+            // A session without a durable owner record is deliberately invisible.
+            return new Map();
+        }
+
+        const jobsBySession = new Map();
+        for (const [jobId, sessionId] of candidates) {
+            try {
+                const records = await loadJobRecords(table, jobId);
+                const job = records.find(item => item.subtask_id === 'orchestrator');
+                // The GSI finds candidates; the base-table owner row is still
+                // authoritative. Re-check the session too, so a stale or malformed
+                // index entry cannot attach a result to a different session.
+                if (!callerOwnsJob(records, user) || job?.session_id !== sessionId) continue;
+                const jobs = jobsBySession.get(sessionId) || [];
+                jobs.push(records);
+                jobsBySession.set(sessionId, jobs);
+            } catch {
+                // Omit unreadable job records rather than falling back to bucket
+                // enumeration or a caller-supplied S3 key.
+            }
+        }
+        return jobsBySession;
+    }
+
+    function outputKeyFromUri(uri) {
+        const bucketUri = `s3://${OUTPUT_BUCKET}/`;
+        if (typeof uri !== 'string' || !uri.startsWith(bucketUri)) return '';
+        const key = uri.slice(bucketUri.length);
+        if (!key || key.endsWith('/') || key.includes('..')) return '';
+        // Evaluator output is a specialist artifact, never a report, document
+        // package, or another user's rating record. Keep those namespaces out of
+        // this route even if a bad job row were ever recorded.
+        if (key.startsWith('reports/') || key.startsWith('documents/') || key.startsWith('evaluations/')) return '';
+        return key;
+    }
+
+    function evaluationSessionResults(jobRecords) {
+        const results = [];
+        const seen = new Set();
+        for (const records of jobRecords) {
+            for (const item of records) {
+                const key = outputKeyFromUri(item.result_s3_key);
+                if (!key || !key.endsWith('.xml') || seen.has(key)) continue;
+                seen.add(key);
+                const parts = key.split('/');
+                const filename = parts[parts.length - 1];
+                const specialistIndex = parts.lastIndexOf('specialists');
+                const specialist = specialistIndex >= 0
+                    ? parts[specialistIndex + 1]
+                    : (parts.length >= 3 ? parts[1] : filename.split('_')[0] + '_specialist');
+                results.push({ key, filename, specialist });
+            }
+        }
+
+        return results
+            .sort((left, right) => left.key.localeCompare(right.key))
+            .map((result, result_index) => ({ ...result, result_index }));
+    }
+
+    function publicEvaluationResults(results) {
+        // The browser receives a position, not an S3 key. A subsequent result
+        // or rating request re-enumerates this caller-authorized session and
+        // resolves that position server-side, preventing arbitrary bucket
+        // reads/writes.
+        return results.map(({ key, ...result }) => result);
+    }
+
+    function evaluationRatingsKey(user, sessionId) {
+        return `evaluations/${reportOwnerKey(user)}/${sessionId}/session_evaluation.json`;
+    }
+
     function validReportId(value) {
         return typeof value === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(value);
     }
@@ -1181,55 +1285,60 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
 
     // ── Evaluator ──
 
-    app.get('/api/eval/sessions', async (_req, res) => {
+    app.get('/api/eval/sessions', async (req, res) => {
         if (!OUTPUT_BUCKET) return res.json([]);
-        try {
-            const resp = await s3Client.send(new ListObjectsV2Command({ Bucket: OUTPUT_BUCKET, Delimiter: '/' }));
-            const sessions = (resp.CommonPrefixes || []).map(p => p.Prefix.replace(/\/$/, '')).filter(s => s !== 'evaluations' && s !== 'temp').sort().reverse();
-            res.json(sessions);
-        } catch (e) { res.json([]); }
+        const jobsBySession = await callerOwnedEvaluationJobs(req.user);
+        const sessions = [...jobsBySession.entries()]
+            .filter(([, records]) => evaluationSessionResults(records).length > 0)
+            .map(([sessionId]) => sessionId)
+            .sort()
+            .reverse();
+        res.json(sessions);
     });
 
     app.get('/api/eval/sessions/:sid', async (req, res) => {
         if (!OUTPUT_BUCKET) return res.json({ results: [], metadata: null, ratings: {} });
-        const sid = req.params.sid.replace(/[^a-zA-Z0-9_-]/g, '');
+        const sid = req.params.sid;
+        if (!validSessionId(sid)) return res.status(400).json({ error: 'Invalid session id' });
+        const jobsBySession = await callerOwnedEvaluationJobs(req.user);
+        const jobRecords = jobsBySession.get(sid);
+        if (!jobRecords) {
+            return res.status(404).json({ error: 'Session not found' });
+        }
         try {
-            const results = [];
-            let token;
-            do {
-                const resp = await s3Client.send(new ListObjectsV2Command({ Bucket: OUTPUT_BUCKET, Prefix: `${sid}/`, ContinuationToken: token }));
-                for (const obj of resp.Contents || []) {
-                    if (obj.Key.endsWith('.xml') && !obj.Key.includes('/evaluations/')) {
-                        const parts = obj.Key.split('/');
-                        const filename = parts[parts.length - 1];
-                        const specialist = parts.length >= 3 ? parts[1] : filename.split('_')[0] + '_specialist';
-                        results.push({ key: obj.Key, filename, specialist, size: obj.Size });
-                    }
-                }
-                token = resp.NextContinuationToken;
-            } while (token);
-
-            let metadata = null;
-            try { metadata = await s3GetJson(OUTPUT_BUCKET, `${sid}/session_metadata.json`); } catch { }
+            const results = evaluationSessionResults(jobRecords);
 
             let ratings = {};
             try {
-                const evalData = await s3GetJson(OUTPUT_BUCKET, `${sid}/evaluations/session_evaluation.json`);
+                const evalData = await s3GetJson(OUTPUT_BUCKET, evaluationRatingsKey(req.user, sid));
                 for (const ev of evalData.evaluations || []) { if (ev.result_file) ratings[ev.result_file] = ev.responses || {}; }
             } catch { }
 
-            res.json({ results, metadata, ratings });
+            res.json({ results: publicEvaluationResults(results), metadata: null, ratings });
         } catch (e) { res.json({ results: [], metadata: null, ratings: {} }); }
     });
 
-    app.get('/api/eval/result', async (req, res) => {
-        if (!OUTPUT_BUCKET) return res.json({ content: '' });
-        const key = req.query.key;
-        if (!key) return res.json({ content: '' });
+    app.get('/api/eval/sessions/:sid/results/:resultIndex', async (req, res) => {
+        if (!OUTPUT_BUCKET) return res.status(503).json({ error: 'S3_OUTPUT_BUCKET not configured' });
+        const sid = req.params.sid;
+        if (!validSessionId(sid)) return res.status(400).json({ error: 'Invalid session id' });
+        if (!/^(0|[1-9][0-9]*)$/.test(req.params.resultIndex)) {
+            return res.status(400).json({ error: 'Invalid result index' });
+        }
+        const jobsBySession = await callerOwnedEvaluationJobs(req.user);
+        const jobRecords = jobsBySession.get(sid);
+        if (!jobRecords) {
+            return res.status(404).json({ error: 'Session not found' });
+        }
         try {
-            const resp = await s3Client.send(new GetObjectCommand({ Bucket: OUTPUT_BUCKET, Key: key }));
+            const results = evaluationSessionResults(jobRecords);
+            const result = results[Number(req.params.resultIndex)];
+            if (!result) return res.status(404).json({ error: 'Result not found' });
+            const resp = await s3Client.send(new GetObjectCommand({ Bucket: OUTPUT_BUCKET, Key: result.key }));
             res.json({ content: await resp.Body.transformToString() });
-        } catch (e) { res.json({ content: `Error: ${e.message}` }); }
+        } catch {
+            res.status(404).json({ error: 'Result not found' });
+        }
     });
 
     app.get('/api/eval/manifest-eval/:specialist', async (req, res) => {
@@ -1243,16 +1352,37 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
 
     app.put('/api/eval/sessions/:sid/ratings', async (req, res) => {
         if (!OUTPUT_BUCKET) return res.json({ ok: false });
-        const sid = req.params.sid.replace(/[^a-zA-Z0-9_-]/g, '');
-        const { result_file, specialist, responses } = req.body;
+        const sid = req.params.sid;
+        if (!validSessionId(sid)) return res.status(400).json({ error: 'Invalid session id' });
+        if (!/^(0|[1-9][0-9]*)$/.test(String(req.body?.result_index))) {
+            return res.status(400).json({ error: 'Invalid result index' });
+        }
+        const jobsBySession = await callerOwnedEvaluationJobs(req.user);
+        const jobRecords = jobsBySession.get(sid);
+        if (!jobRecords) {
+            return res.status(404).json({ error: 'Session not found' });
+        }
         try {
-            const evalKey = `${sid}/evaluations/session_evaluation.json`;
+            const results = evaluationSessionResults(jobRecords);
+            const result = results[Number(req.body.result_index)];
+            if (!result) return res.status(404).json({ error: 'Result not found' });
+            const responses = req.body?.responses;
+            if (!responses || typeof responses !== 'object' || Array.isArray(responses)) {
+                return res.status(400).json({ error: 'Invalid evaluation responses' });
+            }
+            const evalKey = evaluationRatingsKey(req.user, sid);
             let existing = { evaluations: [] };
             try { existing = await s3GetJson(OUTPUT_BUCKET, evalKey); } catch { }
             if (!existing.evaluations) existing.evaluations = [];
             const now = new Date();
-            const entry = { result_file, specialist, responses, evaluated_at: now.toISOString(), evaluated_at_readable: now.toISOString().slice(0, 16) };
-            const idx = existing.evaluations.findIndex(e => e.result_file === result_file);
+            const entry = {
+                result_file: result.filename,
+                specialist: result.specialist,
+                responses,
+                evaluated_at: now.toISOString(),
+                evaluated_at_readable: now.toISOString().slice(0, 16),
+            };
+            const idx = existing.evaluations.findIndex(e => e.result_file === result.filename);
             if (idx >= 0) existing.evaluations[idx] = entry; else existing.evaluations.push(entry);
             existing.last_updated = now.toISOString();
             await s3Client.send(new PutObjectCommand({ Bucket: OUTPUT_BUCKET, Key: evalKey, Body: JSON.stringify(existing, null, 2), ContentType: 'application/json' }));
