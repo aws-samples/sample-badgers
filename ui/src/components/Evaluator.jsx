@@ -105,7 +105,9 @@ export default function Evaluator() {
     if (!result) { setContent(''); setToolQuestions([]); return }
     setLoadingContent(true)
     try {
-      const r = await fetch(`/api/eval/result?key=${encodeURIComponent(result.key)}`)
+      const r = await fetch(
+        `/api/eval/sessions/${encodeURIComponent(selected)}/results/${result.result_index}`
+      )
       const data = await r.json()
       setContent(data.content || '')
     } catch { setContent('Error loading content') }
@@ -138,7 +140,7 @@ export default function Evaluator() {
     try {
       await fetch(`/api/eval/sessions/${selected}/ratings`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ result_file: currentResult.filename, specialist: currentResult.specialist, responses }),
+        body: JSON.stringify({ result_index: currentResult.result_index, responses }),
       })
     } catch {}
   }
@@ -157,7 +159,7 @@ export default function Evaluator() {
     try {
       const r = await fetch(`/api/eval/sessions/${selected}/ratings`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ result_file: currentResult.filename, specialist: currentResult.specialist, responses }),
+        body: JSON.stringify({ result_index: currentResult.result_index, responses }),
       })
       const data = await r.json()
       setSaveMsg(data.ok ? '✅ Saved' : `❌ ${data.error || 'Failed'}`)
