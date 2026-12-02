@@ -39,6 +39,9 @@
       "price_out": 27.5,
       "thinking": "adaptive",
       "prompt_caching": true,
+      "inference": {
+        "params": ["maxTokens"]
+      },
       "status": "active"
     },
     "us.anthropic.claude-opus-5": {

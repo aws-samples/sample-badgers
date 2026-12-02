@@ -1,0 +1,5 @@
+<context>
+  <item>You receive the picture's original image, not a render of the slide.</item>
+  <item>The request lists the slide's native text. It is already extracted; use it only to understand what the picture is for, and do not repeat it.</item>
+  <item>The request may include the author's alt text. It is a hint written by a person, and it can be wrong, out of date, or just a file name.</item>
+</context>

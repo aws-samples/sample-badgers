@@ -28,6 +28,9 @@ REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PKG_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
 MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+DRAWINGML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+CHART_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+CHART_GRAPHIC_URI = CHART_NS
 CONTENT_TREE_NS = "https://github.com/aws-samples/sample-badgers/schemas/content-tree"
 NS = {
     "w": WORD_NS,
@@ -35,6 +38,8 @@ NS = {
     "wp": DRAWING_NS,
     "m": MATH_NS,
     "pr": PKG_REL_NS,
+    "a": DRAWINGML_NS,
+    "c": CHART_NS,
 }
 
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
@@ -42,6 +47,12 @@ MAX_ARCHIVE_MEMBERS = 2_000
 MAX_UNCOMPRESSED_BYTES = 250 * 1024 * 1024
 MAX_COMPRESSION_RATIO = 100
 MAX_RENDERED_PAGES = 250
+# A chart is read natively only while it stays small enough to be a faithful, cheap
+# text rendition; anything larger keeps going to Vision.
+MAX_CHART_PART_BYTES = 4 * 1024 * 1024
+MAX_CHART_SERIES = 24
+MAX_CHART_POINTS = 500
+CHART_SUMMARY_CHARACTERS = 4_000
 LIBREOFFICE_BIN = "/usr/bin/soffice"
 SEMANTIC_VISUAL_PATTERN = re.compile(
     r"\b(?:architecture|chart|diagram|equation|flowchart|graph|map|"
@@ -76,6 +87,8 @@ class NativeBlock:
     has_drawing: bool = False
     has_floating_drawing: bool = False
     has_equation: bool = False
+    drawing_count: int = 0
+    charts: list[dict[str, Any]] = field(default_factory=list)
     image_relationship_ids: list[str] = field(default_factory=list)
     image_descriptions: list[str] = field(default_factory=list)
     images: list[dict[str, Any]] = field(default_factory=list)
@@ -172,6 +185,14 @@ def _normalized_text(value: str) -> str:
 
 def _paragraph_text(element: etree._Element) -> str:
     return "".join(element.xpath(".//w:t/text()", namespaces=NS)).strip()
+
+
+def _cell_text(cell: etree._Element) -> str:
+    """A cell's text with its paragraphs kept apart (``Key finding`` + ``Body`` is not ``Key findingBody``)."""
+    paragraphs = cell.xpath("./w:p", namespaces=NS) or [cell]
+    return " ".join(
+        text for text in (_paragraph_text(paragraph) for paragraph in paragraphs) if text
+    )
 
 
 def _paragraph_style(element: etree._Element) -> str:
@@ -290,6 +311,193 @@ def _drawing_images(
     return images
 
 
+def _text_values(element: etree._Element | None) -> list[str]:
+    if element is None:
+        return []
+    return [value.strip() for value in element.xpath(".//c:v/text()", namespaces=NS)]
+
+
+def _point_cache(reference: etree._Element | None) -> tuple[list[str | None], bool]:
+    """Return a series reference's cached points in index order and whether a cache existed."""
+    if reference is None:
+        return [], False
+    caches = reference.xpath(".//c:strCache | .//c:numCache", namespaces=NS)
+    if not caches:
+        # A literal (strLit/numLit) is stored inline; an external reference without a
+        # cache has nothing to read.
+        caches = reference.xpath(".//c:strLit | .//c:numLit", namespaces=NS)
+    if not caches:
+        return [], False
+    cache = caches[0]
+    declared = cache.xpath("./c:ptCount/@val", namespaces=NS)
+    points: dict[int, str] = {}
+    for point in cache.xpath("./c:pt", namespaces=NS):
+        index = point.get("idx", "")
+        values = point.xpath("./c:v/text()", namespaces=NS)
+        if index.isdigit() and values:
+            points[int(index)] = values[0].strip()
+    length = int(declared[0]) if declared and declared[0].isdigit() else (max(points) + 1 if points else 0)
+    return [points.get(index) for index in range(min(length, MAX_CHART_POINTS + 1))], True
+
+
+def _chart_facts(
+    archive: zipfile.ZipFile, relationships: dict[str, str], relationship_id: str
+) -> dict[str, Any]:
+    """Read a native Word chart's own data (types, series, categories, values).
+
+    A Word chart stores the numbers it plots in ``word/charts/chartN.xml``, so Vision
+    adds nothing the file does not already say exactly. ``complete`` is true only when
+    every series carries cached values and nothing was truncated; anything else leaves
+    the page on its visual route.
+    """
+    target = relationships.get(relationship_id, "")
+    part_name = str(PurePosixPath("word") / target) if target else ""
+    fact: dict[str, Any] = {
+        "relationship_id": relationship_id,
+        "part_name": part_name,
+        "complete": False,
+        "chart_types": [],
+        "title": "",
+        "axis_titles": {},
+        "series": [],
+        "warnings": [],
+    }
+    if not target or not _safe_part_name(part_name) or part_name not in archive.namelist():
+        fact["warnings"].append("chart_part_missing")
+        return fact
+    if archive.getinfo(part_name).file_size > MAX_CHART_PART_BYTES:
+        fact["warnings"].append("chart_part_too_large")
+        return fact
+    try:
+        root = _parse_xml(archive.read(part_name), part_name)
+    except DocxProcessingError:
+        fact["warnings"].append("chart_xml_invalid")
+        return fact
+
+    chart = root.find(f"{{{CHART_NS}}}chart")
+    plot_area = chart.find(f"{{{CHART_NS}}}plotArea") if chart is not None else None
+    if plot_area is None:
+        fact["warnings"].append("chart_plot_area_missing")
+        return fact
+    fact["title"] = " ".join(
+        text.strip() for text in chart.xpath("./c:title//a:t/text()", namespaces=NS) if text.strip()
+    )
+    for role, axes in (("category", ("catAx", "dateAx")), ("value", ("valAx",))):
+        titles = [
+            text
+            for axis in axes
+            for text in plot_area.xpath(f"./c:{axis}/c:title//a:t/text()", namespaces=NS)
+        ]
+        text = " ".join(item.strip() for item in titles if item.strip())
+        if text:
+            fact["axis_titles"][role] = text
+
+    truncated = False
+    for chart_type in plot_area:
+        local = etree.QName(chart_type).localname
+        if not local.endswith("Chart"):
+            continue
+        kind = local[: -len("Chart")]
+        direction = chart_type.xpath("./c:barDir/@val", namespaces=NS)
+        grouping = chart_type.xpath("./c:grouping/@val", namespaces=NS)
+        fact["chart_types"].append(
+            {
+                "type": kind,
+                "direction": direction[0] if direction else "",
+                "grouping": grouping[0] if grouping else "",
+            }
+        )
+        for series in chart_type.xpath("./c:ser", namespaces=NS):
+            if len(fact["series"]) >= MAX_CHART_SERIES:
+                truncated = True
+                break
+            name = " ".join(_text_values(series.find(f"{{{CHART_NS}}}tx"))).strip()
+            categories_node = next(
+                (n for n in (series.find(f"{{{CHART_NS}}}cat"), series.find(f"{{{CHART_NS}}}xVal")) if n is not None),
+                None,
+            )
+            values_node = next(
+                (n for n in (series.find(f"{{{CHART_NS}}}val"), series.find(f"{{{CHART_NS}}}yVal")) if n is not None),
+                None,
+            )
+            categories, _ = _point_cache(categories_node)
+            values, has_values = _point_cache(values_node)
+            if len(values) > MAX_CHART_POINTS or len(categories) > MAX_CHART_POINTS:
+                truncated = True
+                values, categories = values[:MAX_CHART_POINTS], categories[:MAX_CHART_POINTS]
+            format_code = series.xpath(".//c:numCache/c:formatCode/text()", namespaces=NS)
+            fact["series"].append(
+                {
+                    "name": name,
+                    "chart_type": kind,
+                    "categories": categories,
+                    "values": values,
+                    "has_cached_values": has_values and any(v is not None for v in values),
+                    "format_code": format_code[0] if format_code else "",
+                }
+            )
+        if truncated:
+            break
+
+    if not fact["series"]:
+        fact["warnings"].append("chart_has_no_series")
+    if truncated:
+        fact["warnings"].append("chart_truncated")
+    if any(not item["has_cached_values"] for item in fact["series"]):
+        fact["warnings"].append("chart_values_not_cached")
+    fact["complete"] = bool(fact["series"]) and not fact["warnings"]
+    return fact
+
+
+def _drawing_charts(
+    element: etree._Element, archive: zipfile.ZipFile, relationships: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Native chart facts for every ``c:chart`` drawing in a paragraph."""
+    charts: list[dict[str, Any]] = []
+    for relationship_id in element.xpath(
+        f".//a:graphicData[@uri='{CHART_GRAPHIC_URI}']/c:chart/@r:id", namespaces=NS
+    ):
+        charts.append(_chart_facts(archive, relationships, relationship_id))
+    return charts
+
+
+def chart_is_native(block: "NativeBlock") -> bool:
+    """True when every drawing in the block is a chart whose data was read in full."""
+    return bool(
+        block.charts
+        and all(chart["complete"] for chart in block.charts)
+        and len(block.charts) == block.drawing_count
+        and not block.images
+        and not block.has_equation
+    )
+
+
+def chart_summary(block: "NativeBlock") -> str:
+    """A short plain-text rendition of a block's native charts, for readers of the page text."""
+    lines: list[str] = []
+    for chart in block.charts:
+        kinds = ", ".join(
+            " ".join(part for part in (item["type"], item["direction"], item["grouping"]) if part)
+            for item in chart["chart_types"]
+        )
+        head = f"Chart ({kinds})" + (f": {chart['title']}" if chart["title"] else "")
+        lines.append(head)
+        for role, title in chart["axis_titles"].items():
+            lines.append(f"{role} axis: {title}")
+        for series in chart["series"]:
+            pairs = [
+                f"{category if category is not None else index + 1}={value if value is not None else ''}"
+                for index, (category, value) in enumerate(
+                    zip(
+                        series["categories"] or [None] * len(series["values"]),
+                        series["values"],
+                    )
+                )
+            ]
+            lines.append(f"Series {series['name'] or '(unnamed)'}: " + "; ".join(pairs))
+    return "\n".join(lines)[:CHART_SUMMARY_CHARACTERS]
+
+
 def build_native_relationships(blocks: list[NativeBlock]) -> list[dict[str, Any]]:
     """Build the same explicit relationship graph used by native and visual pages."""
     relationships: list[dict[str, Any]] = []
@@ -406,6 +614,7 @@ def inspect_docx(payload: bytes) -> tuple[list[NativeBlock], dict[str, Any]]:
                 block_images = _drawing_images(
                     child, archive, relationships, page_area_emu
                 )
+                block_charts = _drawing_charts(child, archive, relationships)
                 descriptions = child.xpath(".//wp:docPr/@descr", namespaces=NS)
                 has_inline = bool(child.xpath(".//wp:inline", namespaces=NS))
                 has_anchor = bool(child.xpath(".//wp:anchor", namespaces=NS))
@@ -449,6 +658,8 @@ def inspect_docx(payload: bytes) -> tuple[list[NativeBlock], dict[str, Any]]:
                     has_drawing=has_inline or has_anchor,
                     has_floating_drawing=has_anchor,
                     has_equation=has_equation,
+                    drawing_count=len(child.xpath(".//w:drawing", namespaces=NS)),
+                    charts=block_charts,
                     has_page_break=has_layout_break,
                     image_relationship_ids=[
                         image["relationship_id"] for image in block_images
@@ -476,7 +687,7 @@ def inspect_docx(payload: bytes) -> tuple[list[NativeBlock], dict[str, Any]]:
                 table_cells = [
                     [
                         {
-                            "text": _paragraph_text(cell),
+                            "text": _cell_text(cell),
                             "column_span": int(
                                 (
                                     cell.xpath(
@@ -497,7 +708,7 @@ def inspect_docx(payload: bytes) -> tuple[list[NativeBlock], dict[str, Any]]:
                 block = NativeBlock(
                     source_id=source_id,
                     kind="table",
-                    text=" ".join(_paragraph_text(cell) for cell in cells).strip(),
+                    text=" ".join(_cell_text(cell) for cell in cells).strip(),
                     table_rows=len(rows),
                     table_columns=max(column_counts, default=0),
                     has_merged_cells=merged,
@@ -689,6 +900,53 @@ def align_blocks_to_pages(blocks: list[NativeBlock], pages: list[PageLayout]) ->
             block.warnings.append("unmapped_native_block")
 
 
+def alignment_floor(blocks: Iterable[NativeBlock]) -> float:
+    """Lowest alignment confidence among blocks that can carry content.
+
+    An empty paragraph (spacing on a cover page, for instance) has no text to match
+    and holds nothing, so it must not make its page look structurally uncertain.
+    """
+    return min(
+        (
+            block.alignment_confidence
+            for block in blocks
+            if block.text or block.has_drawing or block.kind not in {"paragraph", "page_break"}
+        ),
+        default=1.0,
+    )
+
+
+def _place_native_charts(blocks: list[NativeBlock]) -> None:
+    """Pin a natively read chart to its page when the text around it agrees on one.
+
+    A chart paragraph has no text to match, so alignment can only guess "the page the
+    previous text ended on" with low confidence. When the closest matched text before
+    and after it sit on the same rendered page, that page is certain.
+    """
+    for index, block in enumerate(blocks):
+        if not chart_is_native(block) or block.text:
+            continue
+        before = next(
+            (
+                item
+                for item in reversed(blocks[:index])
+                if item.text and item.alignment_confidence >= 0.9 and item.page_numbers
+            ),
+            None,
+        )
+        after = next(
+            (
+                item
+                for item in blocks[index + 1 :]
+                if item.text and item.alignment_confidence >= 0.9 and item.page_numbers
+            ),
+            None,
+        )
+        if before and after and before.page_numbers[-1] == after.page_numbers[0]:
+            block.page_numbers = [before.page_numbers[-1]]
+            block.alignment_confidence = 0.95
+
+
 def decide_page_route(
     page: PageLayout,
     blocks: Iterable[NativeBlock],
@@ -713,6 +971,14 @@ def decide_page_route(
         or relation.get("target_id") in page_block_ids
     ]
 
+    native_chart_ids = {block.source_id for block in page_blocks if chart_is_native(block)}
+    scored_relationships = [
+        relation
+        for relation in page_relationships
+        if relation.get("source_id") not in native_chart_ids
+        and relation.get("target_id") not in native_chart_ids
+    ]
+
     # An image-only Word page is most often an inserted scan.  There is no
     # native text spine to preserve, but it need not consume a Vision model
     # immediately: Textract gets a bounded, low-cost OCR pass first.  Keep
@@ -724,6 +990,7 @@ def decide_page_route(
     has_known_visual_semantics = any(
         block.has_equation
         or block.has_floating_drawing
+        or block.charts
         or any(image.get("graphic_type", "").endswith("/chart") for image in block.images)
         for block in page_blocks
     ) or any(
@@ -734,6 +1001,7 @@ def decide_page_route(
         page.image_count > 0
         and native_text_length < 12
         and not has_known_visual_semantics
+        and not native_chart_ids
     ):
         return 15, "textract_ocr", [
             "image_only_page_without_native_text",
@@ -770,6 +1038,17 @@ def decide_page_route(
         if block.has_equation:
             score += 40
             reasons.append("equation")
+            semantic_visual_signal = True
+
+        if chart_is_native(block):
+            # The chart's own series, categories and values were read in full from the
+            # package; a picture of it would add nothing the numbers do not say.
+            reasons.append("native_chart_data")
+            continue
+        if block.charts:
+            # A chart whose data could not be read in full still needs its picture.
+            score += 40
+            reasons.append("native_chart")
             semantic_visual_signal = True
 
         block_visual_relationships = [
@@ -853,10 +1132,7 @@ def decide_page_route(
             score += 10
             reasons.append("moderate_non_table_vectors")
 
-    minimum_alignment = min(
-        (block.alignment_confidence for block in page_blocks),
-        default=1.0,
-    )
+    minimum_alignment = alignment_floor(page_blocks)
     if minimum_alignment < 0.7:
         score += 20
         reasons.append("low_alignment_confidence")
@@ -869,7 +1145,7 @@ def decide_page_route(
 
     if any(
         relationship["type"] in {"references", "captioned_by"}
-        for relationship in page_relationships
+        for relationship in scored_relationships
     ):
         score += 15
         reasons.append("referenced_visual_or_table_content")
@@ -905,6 +1181,42 @@ def _element(
     if text:
         etree.SubElement(node, f"{{{CONTENT_TREE_NS}}}text").text = text
     return node
+
+
+def _chart_enrichment(
+    enrichments: etree._Element, source_id: str, chart: dict[str, Any]
+) -> None:
+    """Add a native chart's own data to an element's enrichments (read, not inferred)."""
+    first = chart["chart_types"][0] if chart["chart_types"] else {"type": "", "direction": ""}
+    node = etree.SubElement(
+        enrichments,
+        f"{{{CONTENT_TREE_NS}}}chart",
+        ref=source_id,
+        type=" ".join(part for part in (first["type"], first["direction"]) if part),
+        category="native_ooxml_chart",
+    )
+    if chart["title"]:
+        etree.SubElement(node, f"{{{CONTENT_TREE_NS}}}title").text = chart["title"]
+    for role, title in chart["axis_titles"].items():
+        etree.SubElement(
+            node, f"{{{CONTENT_TREE_NS}}}axis", role=role
+        ).text = title
+    for series in chart["series"]:
+        series_node = etree.SubElement(
+            node,
+            f"{{{CONTENT_TREE_NS}}}series",
+            name=series["name"],
+            type=series["chart_type"],
+        )
+        if series["format_code"]:
+            series_node.set("format_code", series["format_code"])
+        categories = series["categories"] or [None] * len(series["values"])
+        for index, (category, value) in enumerate(zip(categories, series["values"]), start=1):
+            point = etree.SubElement(series_node, f"{{{CONTENT_TREE_NS}}}point", index=str(index))
+            if category is not None:
+                point.set("category", category)
+            if value is not None:
+                point.set("value", value)
 
 
 def build_content_tree_xml(
@@ -971,7 +1283,8 @@ def build_content_tree_xml(
             tag = "Artifact"
         else:
             tag = "P"
-        node = _element(section, block.source_id, tag, page_number, order, block.text)
+        block_text = block.text or (chart_summary(block) if chart_is_native(block) else "")
+        node = _element(section, block.source_id, tag, page_number, order, block_text)
         if block.has_drawing and block.image_descriptions:
             etree.SubElement(node, f"{{{CONTENT_TREE_NS}}}alt_text").text = (
                 block.image_descriptions[0]
@@ -1013,8 +1326,11 @@ def build_content_tree_xml(
                     if cell_tag == "TH":
                         cell_node.set("scope", "Column")
         source_relationships = relationships_by_source.get(block.source_id, [])
-        if source_relationships:
+        native_charts = block.charts if chart_is_native(block) else []
+        if source_relationships or native_charts:
             enrichments = etree.SubElement(node, f"{{{CONTENT_TREE_NS}}}enrichments")
+            for chart in native_charts:
+                _chart_enrichment(enrichments, block.source_id, chart)
             for relationship in source_relationships:
                 cross_reference = etree.SubElement(
                     enrichments,
@@ -1092,6 +1408,7 @@ def create_page_plan(
     blocks, metadata = inspect_docx(payload)
     layouts = index_pdf_pages(pdf_payload)
     align_blocks_to_pages(blocks, layouts)
+    _place_native_charts(blocks)
     native_relationships = metadata["native_relationships"]
     pages: list[dict[str, Any]] = []
     selected_pages: set[int] = set()
@@ -1119,10 +1436,7 @@ def create_page_plan(
             relationships=page_relationships,
         )
         schema_valid, schema_errors = validate_content_tree(native_xml, schema_directory)
-        minimum_alignment = min(
-            (block.alignment_confidence for block in page_blocks),
-            default=1.0,
-        )
+        minimum_alignment = alignment_floor(page_blocks)
         has_native_warnings = any(block.warnings for block in page_blocks)
         native_fidelity = (
             "complete"

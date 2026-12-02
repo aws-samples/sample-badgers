@@ -277,6 +277,25 @@ class ECSStack(Stack):
                 resources=[f"{output_bucket_arn}/*"],
             )
         )
+        # The agent timeline is rebuilt from the agent's trace after the report exists, and stored
+        # once complete so the audit trail outlives the trace log's retention. One small object per
+        # report, written to a fixed file name; the output bucket is not otherwise writable here.
+        self.task_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="S3OutputWriteAgentTrace",
+                actions=["s3:PutObject"],
+                resources=[f"{output_bucket_arn}/reports/*/agent-trace.json"],
+            )
+        )
+        # The evaluator saves a user's ratings as evaluations/{owner}/{session}/session_evaluation.json.
+        # The route derives the owner from the caller; the grant is limited to that prefix.
+        self.task_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="S3OutputWriteEvaluations",
+                actions=["s3:PutObject"],
+                resources=[f"{output_bucket_arn}/evaluations/*"],
+            )
+        )
         # Deleting a job removes its results, report and document package. The route
         # derives every key from the caller's own job rows or owner-scoped prefixes.
         self.task_role.add_to_policy(

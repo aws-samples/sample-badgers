@@ -31,7 +31,7 @@
       "xlsx_visual_format.xml"
     ],
     "max_output_tokens": 8000,
-    "max_visual_objects": 5,
+    "max_visual_objects": 12,
     "vision_concurrency": 4,
     "vision_call_timeout_seconds": 120,
     "vision_max_attempts": 2,

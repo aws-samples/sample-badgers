@@ -107,6 +107,18 @@ workflow template adds native DOCX/PPTX/XLSX support to that deployment. When a 
 explicit workflow ID always wins. External BADGERS Gateway MCP tools are not
 yet published.
 
+## Choosing tools per turn
+
+A chat frame may carry `enabled_tools`, a list of Gateway target names (the part of an MCP tool name before its first
+underscore, for example `full-text`). Absent or not a list means every tool. For a list, `agent/tool_selection.py` returns
+a narrowed copy of the cached Gateway tool list for that turn, so the agent cannot see or call an unchecked tool, and the
+runtime appends a `<tool_override>` block to the system prompt. The block says it outranks the workflow, names the
+available and unavailable tools, and tells the agent to skip any step that needs an unavailable tool without treating it
+as an error (the prompt's stop-on-error rule does not apply to a tool that does not exist). A selection that matches no
+deployed tool returns an `error` event instead of starting an agent with no tools. The Gateway session and cached list are
+not touched, and the workflow text in `agent_system_prompt.xml` is not edited. Names that are not deployed are ignored.
+This is a testing aid, not an access control.
+
 ## Build Options
 
 ```bash

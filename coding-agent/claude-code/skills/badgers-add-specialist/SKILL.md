@@ -28,6 +28,8 @@ Use `<name>` in `snake_case`, ending `_specialist` by convention.
    `requires`, `output_extension`), `metadata`, `evaluation`. The tool
    description is what the agent reads to decide when to call it; state
    "ONLY use for / NOT for".
+   A manifest with `model_selections` joins the model mapping. A deployment whose mapping was saved before the
+   specialist existed stops at step 3 until `./deploy.sh models map resolve` and `confirm` are run.
 3. **Prompts**: `deployment/s3_files/prompts/<name>/*.xml`. Reuse
    `shared/gestalt_perception_foundation.xml` and `shared/uncertainty_flags.xml`.
    Every file must be listed in the manifest; unreferenced prompt files fail

@@ -294,3 +294,128 @@ def test_the_html_report_shows_the_index_and_the_attempts(report) -> None:
     html_text = renderer.render_report(model)
     assert "&lt;outline&gt;" in html_text  # the index is shown as text, escaped
     assert "Retried" in html_text and "Attempt ${n+1}" in html_text
+
+
+def test_a_page_audit_row_carries_the_steps_model_usage_so_the_page_cost_can_be_added_up(report) -> None:
+    import json
+
+    usage = {"calls": 1, "input_tokens": 100, "output_tokens": 20, "models": ["m"], "by_model": {"m": {"calls": 1, "input_tokens": 100, "output_tokens": 20}}}
+    priced = {**_row("full_text_specialist", "COMPLETE"), "usage_json": json.dumps(usage)}
+    audit = report._page_audit([priced, _row("keyword_topic_specialist", "COMPLETE")], "s3://b/temp/x/page_001.b64", "", [])
+    by_name = {row["specialist"]: row for row in audit}
+    assert by_name["full_text_specialist"]["usage"]["by_model"]["m"]["input_tokens"] == 100
+    # A step that called no model has no usage, which the UI prices at $0.00.
+    assert by_name["keyword_topic_specialist"]["usage"] == {}
+
+
+# ── LLM Cost in the downloadable report ──────────────────────────────────────
+
+PRICES = {"us.anthropic.claude-sonnet-4-6": {"price_in": 3.0, "price_out": 15.0}}
+SONNET = "us.anthropic.claude-sonnet-4-6"
+
+
+def _usage(model=SONNET, tokens_in=1_000_000, tokens_out=0, calls=1):
+    return {"calls": calls, "input_tokens": tokens_in, "output_tokens": tokens_out, "models": [model],
+            "by_model": {model: {"calls": calls, "input_tokens": tokens_in, "output_tokens": tokens_out}}}
+
+
+def test_cost_is_tokens_times_price_and_a_step_with_no_model_is_zero(report) -> None:
+    import llm_cost
+
+    assert llm_cost.format_cost(llm_cost.cost_of_usage(_usage(), PRICES)) == "$3.00"
+    assert llm_cost.format_cost(llm_cost.cost_of_usage({}, PRICES)) == "$0.00"
+    assert llm_cost.format_cost(llm_cost.step_cost(None, None)) == "$0.00"  # no model call needs no price
+    assert llm_cost.format_cost(llm_cost.cost_of_usage(_usage(tokens_in=1_000, tokens_out=0), PRICES)) == "$0.0030"
+    assert llm_cost.price_for("global.anthropic.claude-sonnet-4-6", PRICES)["price_in"] == 3.0
+
+
+def test_an_unpriced_model_is_flagged_and_never_counted_as_free(report) -> None:
+    import llm_cost
+
+    cost = llm_cost.cost_of_usage(_usage(model="mystery"), PRICES)
+    assert cost.usd == 0 and cost.unpriced_models == ["mystery"]
+    assert llm_cost.format_cost(cost) == "$0.00+" and "No price for mystery" in llm_cost.cost_note(cost)
+    # Model calls with no prices at all are unknown, and one unknown part makes a sum unknown.
+    assert llm_cost.step_cost(_usage(), None) is None
+    assert llm_cost.merge([llm_cost.step_cost(_usage(), PRICES), None]) is None
+
+
+def test_prices_come_from_the_registry_and_failure_is_not_fatal(report, monkeypatch) -> None:
+    import io
+    import llm_cost
+
+    registry = {"models": {SONNET: {"price_in": 3, "price_out": 15}, "no-price": {"status": "active"}}}
+
+    class S3:
+        def __init__(self, body=None, error=None):
+            self.body, self.error, self.asked = body, error, []
+
+        def get_object(self, **kwargs):
+            self.asked.append(kwargs)
+            if self.error:
+                raise self.error
+            return {"Body": io.BytesIO(json.dumps(self.body).encode())}
+
+    monkeypatch.setenv("CONFIG_BUCKET", "cfg")
+    monkeypatch.setenv("CONFIG_PREFIX", "releases/abc")
+    ok = S3(registry)
+    assert llm_cost.load_prices(ok) == {SONNET: {"price_in": 3.0, "price_out": 15.0}}
+    assert ok.asked == [{"Bucket": "cfg", "Key": "releases/abc/config/model_registry.json"}]
+    assert llm_cost.load_prices(S3(error=RuntimeError("denied"))) is None
+    monkeypatch.delenv("CONFIG_BUCKET")
+    assert llm_cost.load_prices(S3(registry)) is None
+
+
+def _cost_report(prices_audit):
+    return {
+        "title": "t", "summary": "s", "created_at": "now", "specialist_count": 0, "element_count": 0,
+        "invocation_count": 0, "complete_count": 0, "failed_count": 0, "user_name": "u", "session_id": "s",
+        "report_id": "r", "doc_id": "d",
+        "run_profile": {"wall_seconds": 10, "steps": [
+            {"specialist": "full_text_specialist", "kind": "model", "seconds": 5, "offset_seconds": 0, "attempts": 1, "usage": _usage()},
+            {"specialist": "docx_processor", "kind": "native", "seconds": 1, "offset_seconds": 5, "attempts": 1, "usage": {}},
+        ]},
+        "pages": [{"page_number": "1", "summary": "x", "specialists": [], "elements": [], "xml": "<x/>",
+                   "image_data": "", "audit": prices_audit}],
+    }
+
+
+def test_the_downloaded_report_shows_llm_cost_per_step_per_page_and_for_the_run(report) -> None:
+    import renderer
+
+    audit = [
+        {"specialist": "full_text_specialist", "status": "COMPLETE", "started_at": "a", "completed_at": "b", "usage": _usage()},
+        {"specialist": "docx_processor", "status": "COMPLETE", "started_at": "c", "completed_at": "d", "usage": {}},
+    ]
+    html = renderer.render_report(_cost_report(audit), prices=PRICES)
+    assert "<th>LLM Cost</th>" in html and "Specialist LLM Cost" in html
+    assert "<td title=\"\">$3.00</td>" in html and "<td title=\"\">$0.00</td>" in html  # the step with a model, then the one without
+    assert "LLM Cost $3.00" in html  # the page's row in the per-page breakdown
+    assert "Not tied to a page" in html and "LLM Cost $0.00" in html  # run total minus the page's steps
+    # The reader's data carries each step's cost as text, not its large usage record.
+    data = re.search(r'<script id="report-data" type="application/json">(.*?)</script>', html, re.S)
+    assert data, "the reader's data block is present"
+    page_data = json.loads(data.group(1))
+    assert page_data[0]["page_cost_text"] == "$3.00" and "usage" not in page_data[0]["audit"][0]
+    assert page_data[0]["audit"][0]["cost_text"] == "$3.00" and page_data[0]["audit"][1]["cost_text"] == "$0.00"
+
+
+def test_without_prices_model_steps_are_unknown_but_a_step_with_no_model_is_still_zero(report) -> None:
+    import renderer
+
+    audit = [
+        {"specialist": "full_text_specialist", "status": "COMPLETE", "started_at": "a", "completed_at": "b", "usage": _usage()},
+        {"specialist": "docx_processor", "status": "COMPLETE", "started_at": "c", "completed_at": "d", "usage": {}},
+    ]
+    html = renderer.render_report(_cost_report(audit), prices=None)
+    assert "Prices were not available when this report was built" in html
+    assert "LLM Cost —" in html  # the page and the run have a model step that cannot be priced
+    assert "<td title=\"\">$0.00</td>" in html  # but the native step is still $0.00
+
+
+def test_a_page_audit_from_before_usage_was_stored_is_unknown_not_free(report) -> None:
+    import renderer
+
+    old = [{"specialist": "full_text_specialist", "status": "COMPLETE", "started_at": "a", "completed_at": "b"}]
+    html = renderer.render_report(_cost_report(old), prices=PRICES)
+    assert "LLM Cost —" in html

@@ -148,11 +148,19 @@ JSON configuration files defining each specialist tool's metadata, model selecti
 | 🔬 `scientific_specialist.json`       | Scientific notation and formulas              |
 | 🏷️ `classify_pdf_content.json`        | Page content classification                   |
 | 🔗 `correlation_specialist.json`      | Multi-specialist result correlation per page  |
+| 📊 `xlsx_processor.json`              | Workbook inspection and picture Vision settings |
+| 📽️ `pptx_processor.json`              | Slide objects, picture Vision settings, hidden slide and notes exclusion |
 
 Each manifest contains:
 - `tool`: MCP tool definition (name, description, inputSchema including `audit_mode` boolean)
 - `specialist`: Model selection, prompt files, examples configuration, an `examples` block (few-shot images and the script that frames them, at most 2 used per call), `max_output_tokens` (the output limit sent to the model), `temperature`, and `expected_output_tokens` (typical output length for cost estimates only, never a limit)
 - `metadata`: Version, dependencies, and `specialist_type`
+
+The container processors (`xlsx_processor`, `pptx_processor`) also keep run-time settings in `specialist` that
+the container reads from the pinned release: `max_visual_objects`, `vision_concurrency`,
+`vision_call_timeout_seconds`, `vision_max_attempts`, `vision_time_reserve_seconds` and, for PPTX,
+`exclude_hidden_slides` and `exclude_slide_notes`. They are listed in the Deployment README under "Container
+processor settings"; a change takes effect through a new configuration release (step 3) and steps 4, 5 and 6.
 
 ---
 

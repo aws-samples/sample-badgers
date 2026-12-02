@@ -98,12 +98,12 @@
           <h2>PPTX — operating review slide with chart and callout</h2>
           <p><strong>Scenario:</strong> A slide shows a quarterly bar chart, a “priority” callout, and an arrow connecting the callout to the largest bar. The question is: “What initiative is presented as the priority, and what measure supports it?”</p>
           <div class="scenario-grid">
-            <div class="fact"><b>Native parse sees</b><span>A slide scene graph: stable shape IDs, shape types, text, group membership, normalized bounds, and connector endpoints.</span></div>
+            <div class="fact"><b>Native parse sees</b><span>Slide objects in slide coordinates: stable shape IDs, text, one stacking order, group scaling, the shapes each connector joins, and the chart’s own series values read from the file.</span></div>
             <div class="fact"><b>Canonical spine</b><span>The native PPTX content tree and ordered slide plan; shapes are not replaced by a screenshot-derived reconstruction.</span></div>
-            <div class="fact"><b>Conditional enrichment</b><span><code>pptx_gestalt_specialist</code> calculates alignment, proximity, containment, and connector evidence. A visual path is used only for pixel-only facts such as color, overlap, or image meaning.</span></div>
+            <div class="fact"><b>Conditional enrichment</b><span>Each visible picture is described from its original image bytes, in parallel. A chart or SmartArt that cannot be read, or a cluster of drawn shapes, gets a cropped render. <code>pptx_gestalt_specialist</code> can add cited alignment and connector findings from a scene graph, but the processor does not send it one yet.</span></div>
             <div class="fact"><b>Useful answer</b><span>“Priority: onboarding; supporting measure: 42% growth,” with the title, callout, chart series, and connector evidence kept separately.</span></div>
           </div>
-          <div class="mini-flow"><span>PPTX upload</span><em>→</em><span>native slide scene graph</span><em>→</em><span>geometry evidence</span><em>→</em><span>cited relationship artifact</span><em>→</em><span>report</span></div>
+          <div class="mini-flow"><span>PPTX upload</span><em>→</em><span>native slide objects</span><em>→</em><span>pictures described from original bytes</span><em>→</em><span>slide spines and plan</span><em>→</em><span>report</span></div>
           <div class="node good"><b>What “visual” means here</b><small>Spatial relations can be deterministic from native shape geometry. Rendered overlap, a photograph’s meaning, or a color-coded cue is a separate visual-semantic question.</small></div>
         </div>
       </article>
@@ -161,13 +161,13 @@
 }</code></pre>
         </article>
         <article class="code-card">
-          <h3>PPTX: additive geometry finding</h3>
+          <h3>PPTX: what the plan records for a slide</h3>
           <pre><code>{
   <span class="json-key">"slide"</span>: <span class="json-num">7</span>,
-  <span class="json-key">"canonical_spine"</span>: <span class="json-str">"native_pptx"</span>,
-  <span class="json-key">"relationship"</span>: <span class="json-str">"callout_supports_bar"</span>,
-  <span class="json-key">"deterministic_evidence_uri"</span>:
-    <span class="json-str">"s3://…/geometry.json"</span>
+  <span class="json-key">"route"</span>: <span class="json-str">"native_pptx"</span>,
+  <span class="json-key">"native_fidelity"</span>: <span class="json-str">"complete"</span>,
+  <span class="json-key">"pictures"</span>: [{ <span class="json-key">"status"</span>: <span class="json-str">"analyzed"</span>, <span class="json-key">"classification"</span>: <span class="json-str">"chart"</span> }],
+  <span class="json-key">"deck"</span>: { <span class="json-key">"hidden_excluded"</span>: <span class="json-num">true</span> }
 }</code></pre>
         </article>
         <article class="code-card">

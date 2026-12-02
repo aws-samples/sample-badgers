@@ -142,6 +142,14 @@ def test_the_shipped_registry_records_nova_2_lites_documented_output_limit() -> 
     assert registry["us.amazon.nova-2-lite-v1:0"]["inference"] == {"max_output_tokens": 65000}
 
 
+def test_opus_4_7_never_receives_temperature(bedrock) -> None:
+    # Anthropic and the Bedrock Opus 4.7 model card: temperature, top_p and top_k are not supported.
+    registry = _registry_module().load_registry()
+    limits = registry["us.anthropic.claude-opus-4-7"]["inference"]
+    assert limits == {"params": ["maxTokens"]}
+    assert bedrock.apply_inference_limits(40000, 0.1, limits) == (40000, None)
+
+
 @pytest.mark.parametrize(
     "inference",
     ["x", {"unknown": 1}, {"max_output_tokens": 0}, {"max_output_tokens": True}, {"params": []},

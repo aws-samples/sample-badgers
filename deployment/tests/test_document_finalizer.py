@@ -193,4 +193,5 @@ def test_a_native_workbook_page_is_accepted_and_the_enums_agree() -> None:
     finalizer_manifest = _processing_modes("s3_files/manifests/document_finalizer.json")
     report_schema = _processing_modes("s3_files/schemas/html_report_specialist.json")
     assert "native_xlsx" in finalizer_schema
+    assert "native_pptx" in finalizer_schema
     assert finalizer_schema == finalizer_manifest == report_schema

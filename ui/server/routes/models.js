@@ -120,7 +120,52 @@ export async function listModels(ENV = process.env) {
     return models;
 }
 
+let priceCache = { at: 0, value: null };
+
+/**
+ * Per-million-token prices for every model in the registry, whatever its status.
+ *
+ * listModels() offers only models that are active and deployed. A report is priced
+ * for the models it actually used, which may since have been retired, so this reads
+ * the registry alone and filters nothing.
+ */
+export async function listModelPrices(ENV = process.env) {
+    if (priceCache.value && Date.now() - priceCache.at < CACHE_TTL_MS) return priceCache.value;
+    const region = ENV.AWS_REGION || 'us-west-2';
+    const credentials = fromNodeProviderChain({ profile: ENV.AWS_PROFILE || undefined });
+    const s3Client = new S3Client({ region, credentials });
+    if (!ENV.S3_CONFIG_BUCKET) throw new Error('S3_CONFIG_BUCKET is not set');
+    const resp = await s3Client.send(new GetObjectCommand({
+        Bucket: ENV.S3_CONFIG_BUCKET, Key: 'config/model_registry.json',
+    }));
+    const parsed = JSON.parse(await resp.Body.transformToString());
+    if (!parsed?.models) throw new Error('model_registry.json has no "models" key');
+    const models = {};
+    for (const [modelId, spec] of Object.entries(parsed.models)) {
+        if (typeof spec?.price_in === 'number' && typeof spec?.price_out === 'number') {
+            models[modelId] = { display_name: spec.display_name, price_in: spec.price_in, price_out: spec.price_out };
+        }
+    }
+    const value = {
+        currency: parsed.pricing?.currency || 'USD',
+        unit: parsed.pricing?.unit || 'per 1M tokens',
+        as_of: parsed.pricing?.as_of || '',
+        models,
+    };
+    priceCache = { at: Date.now(), value };
+    return value;
+}
+
 export function mountModelsRoutes(app, ENV = process.env) {
+    app.get('/api/model-prices', async (_req, res) => {
+        try {
+            res.json(await listModelPrices(ENV));
+        } catch (e) {
+            console.error('GET /api/model-prices failed:', e.message);
+            res.status(503).json({ error: `Could not read model prices: ${e.message}`, models: {} });
+        }
+    });
+
     app.get('/api/models', async (_req, res) => {
         try {
             const models = await listModels(ENV);

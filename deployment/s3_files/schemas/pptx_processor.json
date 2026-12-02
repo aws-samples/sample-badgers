@@ -1,13 +1,14 @@
 [
   {
     "name": "process_pptx_tool",
-    "description": "Native-first PowerPoint processor. Plan mode inspects all slide OOXML objects and produces schema-valid BADGERS spines plus per-slide routes. Render mode creates images only for explicitly selected slide numbers.",
+    "description": "Native-first PowerPoint processor. Plan mode reads every slide's objects (text, tables, charts, SmartArt, equations, shapes and connectors with their positions and stacking order, pictures with alt text) into schema-valid BADGERS spines plus per-slide routes, a hidden-slide roll-up and the template text. Plan mode also describes each visible picture from its original image bytes (bounded, parallel Vision calls), so a slide whose pictures were analyzed stays native_pptx. Render mode creates one image per explicitly selected slide number, cropped to the slide's vision_region when it has one, and returns picture_hints (the author's alt text) for each picture not already analyzed.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "document_path": {"type": "string", "description": "S3 URI or absolute path to a .pptx file."},
         "operation": {"type": "string", "enum": ["plan", "render"], "description": "plan is the default; render requires slide_numbers."},
         "slide_numbers": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+        "crop": {"type": "boolean", "description": "render only: crop each slide to its vision_region (default true); false renders the whole slide."},
         "session_id": {"type": "string"},
         "job_id": {"type": "string"},
         "doc_id": {"type": "string"}

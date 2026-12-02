@@ -41,6 +41,21 @@ not code. Manifest, schema, prompts and tests must change together.
   `defaults/<specialist>/<file>` with a warning.
 - Token, temperature and dynamic-token settings are validated by
   `validate_manifest_settings`.
+- Anthropic documents that Claude Sonnet 5.5, Sonnet 5, Haiku 5.5 and Opus 4.7 (and later) return 400
+  for a non-default `temperature`, `top_p` or `top_k` (thinking page, "Sampling parameters"; the
+  Bedrock Opus 4.7 model card says they are no longer supported). A registry entry's
+  `inference.params` without `temperature` stops the shared client sending it; Opus 4.7 carries that
+  entry, so correlation and war-map no longer send their manifest temperature. Add the same entry
+  for any other model that rejects it.
+
+## Container processors with a prompt package
+
+`xlsx_processor` and `pptx_processor` keep their Vision prompts under `prompts/<name>/` and name them in
+`specialist.prompt_files`; the run-time settings (`max_visual_objects`, `vision_*`, and for PPTX
+`exclude_hidden_slides` and `exclude_slide_notes`) sit in the same block. The response shape is validated in code
+(`pptx_vision.parse_response`, the workbook's `visual_analysis.parse_visual_response`), so a change to a `*_format.xml`
+prompt changes the validator and its tests in the same commit. Exclusion settings must stay fail-closed: a value that
+is not true or false, or a manifest that cannot be read, stops the run.
 
 ## Model selection
 

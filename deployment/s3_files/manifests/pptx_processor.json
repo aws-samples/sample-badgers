@@ -1,0 +1,98 @@
+{
+  "tool": {
+    "name": "process_pptx_tool",
+    "description": "Native-first PowerPoint processor. Plan mode reads every slide's objects (text, tables, charts, SmartArt, equations, shapes and connectors with their positions and stacking order, pictures with alt text) into schema-valid BADGERS spines plus per-slide routes, a hidden-slide roll-up and the template text. Plan mode also describes each visible picture from its original image bytes (bounded, parallel Vision calls), so a slide whose pictures were analyzed stays native_pptx. Render mode creates one image per explicitly selected slide number, cropped to the slide's vision_region when it has one, and returns picture_hints (the author's alt text) for each picture not already analyzed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document_path": {
+          "type": "string",
+          "description": "S3 URI or absolute path to a .pptx file."
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "plan",
+            "render"
+          ],
+          "description": "plan is the default; render requires slide_numbers."
+        },
+        "slide_numbers": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "crop": {
+          "type": "boolean",
+          "description": "render only: crop each slide to its vision_region (default true); false renders the whole slide."
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "job_id": {
+          "type": "string"
+        },
+        "doc_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "document_path",
+        "session_id"
+      ]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "result": {
+          "type": "string",
+          "description": "Plan or selected-slide rendering result."
+        },
+        "success": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "specialist": {
+    "name": "pptx_processor",
+    "description": "Reads PowerPoint OOXML into BADGERS-native slide spines (text, tables, charts, SmartArt, equations, shapes, connectors, stacking order), routes each slide by what cannot be read natively, and describes each visible picture from its original bytes with bounded, parallel Vision calls.",
+    "output_extension": "json",
+    "revision_eligible": false,
+    "exclude_hidden_slides": true,
+    "exclude_slide_notes": true,
+    "prompt_files": [
+      "pptx_picture_job_role.xml",
+      "pptx_picture_context.xml",
+      "pptx_picture_tasks.xml",
+      "pptx_picture_rules.xml",
+      "pptx_picture_format.xml"
+    ],
+    "max_output_tokens": 8000,
+    "max_visual_objects": 24,
+    "vision_concurrency": 4,
+    "vision_call_timeout_seconds": 120,
+    "vision_max_attempts": 2,
+    "vision_time_reserve_seconds": 60,
+    "model_selections": {
+      "primary": "us.anthropic.claude-sonnet-5-5",
+      "fallback_list": [],
+      "expected_output_tokens": 1000
+    }
+  },
+  "metadata": {
+    "version": "2.0.0",
+    "dependencies": [
+      "python-pptx",
+      "boto3",
+      "defusedxml",
+      "Pillow",
+      "PyMuPDF",
+      "LibreOffice"
+    ],
+    "wizard_managed": false,
+    "specialist_type": "container"
+  }
+}

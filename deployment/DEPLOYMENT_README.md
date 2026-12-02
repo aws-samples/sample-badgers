@@ -710,6 +710,31 @@ carry `model_selections` use it (`image_enhancer` takes its model from `VISION_M
 ```
 
 > [!NOTE]
+### Container processor settings
+
+The XLSX and PPTX processors read their settings from the `specialist` block of their manifest, so a change is a
+configuration release: step 3, then steps 4, 5 and 6 so they advance together.
+
+| Setting | `xlsx_processor` | `pptx_processor` | Meaning |
+| --- | --- | --- | --- |
+| `max_visual_objects` | 12 | 24 | Most pictures described per workbook or deck; the rest are listed as not analyzed |
+| `vision_concurrency` | 4 | 4 | Vision calls at once |
+| `vision_call_timeout_seconds` | 120 | 120 | One call's time limit |
+| `vision_max_attempts` | 2 | 2 | Attempts per call |
+| `vision_time_reserve_seconds` | 120 | 60 | Lambda time kept back for the work after Vision; no new call starts without it |
+| `max_output_tokens` | 8000 | 8000 | Output ceiling (thinking tokens count toward it) |
+| `exclude_hidden_slides` | n/a | `true` | A hidden slide is never read, has no spine and is not in the plan; only its number and the count are recorded |
+| `exclude_slide_notes` | n/a | `true` | Speaker notes are not read |
+
+A value that is not a number (or not `true`/`false` for the two exclusion settings) stops the run. If the
+configuration cannot be read the PPTX plan fails rather than carrying on without the exclusions. The PPTX
+processor also reads three optional Lambda environment variables that are not set by the stacks:
+`PPTX_PICTURE_MIN_VISIBLE` (default `0.2`, the share of a picture that must show for it to be described),
+`PPTX_BACKGROUND_COVERAGE` (`0.9`, the slide share that makes a plain filled shape a background) and
+`PPTX_VISION_HIDDEN` (`0`; `1` allows Vision on hidden slides when they are not excluded). Tune them on real
+decks. The PPTX processor's model comes from the model mapping below; its picture prompts are in
+`s3_files/prompts/pptx_processor/`.
+
 ### Mapping specialists onto the models your account can use
 
 A manifest's `model_selections` is an ordered list of preferred models. Whether the account can
@@ -722,7 +747,7 @@ specialist onto a verified model before anything is built:
    what the specialist `requires`. `"requires": ["vision"]` means the specialist sends the page to
    the model, so only a model that accepts images qualifies (24 specialists, including
    `region_inspector` and `image_enhancer`; `correlation_specialist`, `pptx_gestalt_specialist`,
-   `docx_structure_specialist` and `xlsx_processor` do not need it).
+   `docx_structure_specialist`, `xlsx_processor` and `pptx_processor` do not need it).
 3. The first kept entry becomes the primary, the rest the fallbacks, each with its own thinking
    settings. When the primary changed, the report says why and how to choose differently.
 4. A model whose access could not be verified (throttled, or the Mantle endpoint), or whose image
@@ -732,7 +757,7 @@ specialist onto a verified model before anything is built:
 5. The result is saved in the deployment state as `desired_model_mapping` and baked into the
    **staged** copy of each manifest when the release is built, so the specialists run on exactly
    the models that were verified. The manifests in the repository are not edited. The image
-   enhancer's and the XLSX processor's inference profile come from the same mapping.
+   enhancer's, the XLSX processor's and the PPTX processor's inference profile come from the same mapping.
 
 A specialist with no usable model is *unresolved* and the deployment stops: every specialist must
 run on a model, and a specialist that reads pages cannot run without one that accepts images.
@@ -743,6 +768,17 @@ Remap it, or remove it from the deployment:
 ./deploy.sh models map set SPECIALIST --clear   --state FILE --profile PRODUCT   # back to the manifest's list
 ./deploy.sh models map show --state FILE
 ```
+
+A specialist that gains a model after a mapping was saved is not in that mapping, and step 3 stops with
+`The saved model mapping does not cover: NAME` (this happened to `pptx_processor` when it began describing
+pictures). Re-resolve and confirm, then run step 3 again:
+
+```bash
+./deploy.sh models map resolve --state .deploy-state/DEPLOYMENT_ID.json --profile PRODUCT
+./deploy.sh models map confirm --state .deploy-state/DEPLOYMENT_ID.json --profile PRODUCT
+```
+
+Both commands only change the saved state (resolve uses the saved account check; add `--discover` for a fresh one).
 
 The wizard does the same on the **Model guide** page, under "Models for this configuration": open a
 configuration, check the account, then select Map specialists to models. Each specialist shows its
@@ -1121,6 +1157,12 @@ failed resources, then remove those resources by hand afterwards.
   deployment that no longer exists.
 
 ## 🐛 Troubleshooting
+
+### Step 3 stops: "The saved model mapping does not cover: …"
+
+A specialist was added, or began using a model, after the mapping in the deployment state was saved. Run
+`./deploy.sh models map resolve` and then `confirm` as described under "Mapping specialists onto the models your
+account can use", then run step 3 again.
 
 ### Lambda Layer Build Fails
 

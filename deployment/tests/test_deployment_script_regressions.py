@@ -125,3 +125,23 @@ def test_ui_deploy_creates_and_waits_for_the_ecs_service_linked_role_without_get
     check = check[: check.index(chr(10) + "}" + chr(10))]
     # PowerUserAccess denies iam:GetRole; the check lists roles and waits for a new role to settle.
     assert "get-role" not in check and "ecs_slr_created_at" in check and "ecs_slr_wait_to_settle" in check
+
+
+def test_the_ui_role_can_store_only_the_agent_trace_in_the_output_bucket() -> None:
+    source = (DEPLOYMENT_DIR / "stacks" / "ecs_stack.py").read_text(encoding="utf-8")
+    assert 'sid="S3OutputWriteAgentTrace"' in source
+    assert 'resources=[f"{output_bucket_arn}/reports/*/agent-trace.json"]' in source
+    # No grant gives the UI task role s3:PutObject on the output bucket as a whole.
+    import re
+
+    assert not re.search(r'"s3:PutObject"\],\s*resources=\[f"\{output_bucket_arn\}/\*"\]', source)
+    assert not re.search(r'"s3:PutObject"[^)]*\{output_bucket_arn\}/\*"', source)
+
+
+def test_the_ui_role_can_save_evaluator_ratings_only_under_the_evaluations_prefix() -> None:
+    source = (DEPLOYMENT_DIR / "stacks" / "ecs_stack.py").read_text(encoding="utf-8")
+    assert 'sid="S3OutputWriteEvaluations"' in source
+    assert 'resources=[f"{output_bucket_arn}/evaluations/*"]' in source
+    # The route writes this exact prefix; if it moves, the grant has to move with it.
+    core = (DEPLOYMENT_DIR.parent / "ui" / "server" / "routes" / "core.js").read_text(encoding="utf-8")
+    assert "`evaluations/${reportOwnerKey(user)}/${sessionId}/session_evaluation.json`" in core

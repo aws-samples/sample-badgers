@@ -9,4 +9,10 @@
 - Parse XML with `defusedxml`, never the stdlib parser, on untrusted input.
 - Editing `badgers-foundation/` requires rebuilding the layer (deploy step 1) and, for containers,
   re-staging. The staged copies under `containers/*/foundation/` and `config/` are gitignored; never edit or commit them.
+- A container specialist's `Dockerfile` copies its Python modules by name. A module added beside the handler
+  (`pptx_scene.py`, `pptx_vision.py`, `artifact_location.py`) must be added to that `COPY` line or the image fails at import.
+- The report Lambda's modules beside its handler (`renderer.py`, `llm_cost.py`) ship in its ZIP. LLM Cost maths exists
+  twice, `html_report_specialist/llm_cost.py` and `ui/server/llmCost.js`; change both and their tests together. The
+  runtime agent's `agent/tool_selection.py` is imported by name from `main-websocket.py` and stays free of Strands and AWS
+  imports so it can be tested alone.
 - Add focused tests under `deployment/tests/` for new helpers and error paths.

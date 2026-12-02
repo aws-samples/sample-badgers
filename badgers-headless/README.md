@@ -120,7 +120,10 @@ matching native template; omitted workflow IDs then dispatch by the source
 content type, while an explicit workflow ID always wins. The XLSX template
 requires `xlsx_processor`, which produces authoritative read-only OOXML evidence,
 conditionally adds bounded analysis of supported pasted raster images, and
-returns canonical BADGERS XML. Native
+returns canonical BADGERS XML. The PPTX template runs `pptx_processor`, which reads slide objects natively,
+describes each visible picture from its original bytes (so it needs a model, like the XLSX processor), leaves
+hidden slides and speaker notes out by default, and writes its slides, plan, analysis and pictures under the
+operation's private prefix. Native
 processors are opt-in because they require container image builds and
 appropriate workload testing. Gateway workflow MCP tools remain a later
 implementation increment.

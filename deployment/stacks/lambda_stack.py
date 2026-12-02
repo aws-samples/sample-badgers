@@ -447,6 +447,11 @@ class LambdaSpecialistStack(Stack):
             environment["XLSX_VISION_MODEL"] = self.inference_profiles_stack.profile_arn(
                 self._primary_model(func_name)
             )
+        # The PPTX processor describes each picture from its original bytes the same way.
+        if self.inference_profiles_stack and func_name == "pptx_processor":
+            environment["PPTX_VISION_MODEL"] = self.inference_profiles_stack.profile_arn(
+                self._primary_model(func_name)
+            )
 
         # DOCX rendering needs a writable LibreOffice profile and temporary PDF
         # artifacts. The handler confines both to request-scoped paths under

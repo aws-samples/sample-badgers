@@ -174,15 +174,17 @@ def test_choosing_a_primary_keeps_the_manifests_fallbacks_and_clearing_goes_back
 
 
 def test_a_remap_resolves_a_specialist_that_had_no_model(tmp_path: Path) -> None:
-    # image_enhancer and xlsx_processor are Full specialists whose only model is Sonnet 5.5.
+    # image_enhancer, xlsx_processor and pptx_processor are Full specialists whose only model is Sonnet 5.5.
     _setup(tmp_path, _availability(blocked={SONNET}), "full")
     view = _act(tmp_path, "resolve", "full")
-    assert _by_name(view)["image_enhancer"]["status"] == "unresolved"
-    assert _by_name(view)["xlsx_processor"]["status"] == "unresolved"
+    for name in ("image_enhancer", "xlsx_processor", "pptx_processor"):
+        assert _by_name(view)[name]["status"] == "unresolved"
     view = _act(tmp_path, "set", "full", specialist="image_enhancer", primary=NOVA)
     assert _by_name(view)["image_enhancer"]["chain"][0]["model_id"] == NOVA
-    assert view["unresolved_count"] == 1
+    assert view["unresolved_count"] == 2
     view = _act(tmp_path, "set", "full", specialist="xlsx_processor", primary=NOVA)
+    assert view["unresolved_count"] == 1
+    view = _act(tmp_path, "set", "full", specialist="pptx_processor", primary=NOVA)
     assert view["unresolved_count"] == 0
 
 

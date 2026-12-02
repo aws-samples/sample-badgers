@@ -168,6 +168,18 @@ The UI is the read side of the doc/job/subtask hierarchy described in
 | `GET /api/jobs/:jobId`  | The caller's job: computed status, counts, and every subtask outcome |
 | `GET /api/jobs?doc_id=` | The caller's jobs for one document, newest first                    |
 
+### Choosing the agent's tools
+
+The chat's Tools list shows every deployed Gateway target with a checkbox, all checked. Unchecking a tool hides it from
+the agent for the following messages, so combinations can be tried without redeploying specialist packs. The unchecked
+set is kept in the browser (`localStorage`); a specialist deployed later appears checked. `POST /api/chat` forwards the
+checked targets as `enabled_tools` (absent means every tool; an empty or malformed list is a 400, and the chat refuses
+to send when every tool is unchecked). The agent runtime filters its cached Gateway tool list by target for that turn and
+adds a `<tool_override>` block to its system prompt: the block outranks the workflow, lists what is and is not available,
+and tells the agent to skip any step that needs an unavailable tool without treating it as an error. It is a testing aid,
+not an access control: it can only remove tools the deployment already gave the agent. Takes effect after deploy step 6
+(runtime) and steps 7 and 8 (UI).
+
 `POST /api/upload` mints a `doc_id` per upload and returns it. `POST /api/chat` accepts
 that `doc_id` and forwards it to the agent, which stamps it onto each specialist call.
 When the agent mints a `job_id` it emits a `job` SSE event, also written to the session
@@ -195,11 +207,20 @@ authenticated and scoped to the caller.
 | `GET /api/reports/:id/pages/:n/image`                | The durable analysis image for one page    |
 | `GET /api/reports/:id/pages/:n/enhanced-image`       | The enhanced copy, when the run made one   |
 | `GET /api/reports/:id/pages/:n/inspections/:i/image` | The durable PNG crop for inspection `i`    |
+| `GET /api/reports/:id/pages/:n/pictures/:i/image`    | A picture the analysis described, as the report kept it (`i` is a position in the page's `workbook_pictures`) |
 | `GET /api/reports/:id/pages/:n/xml`                  | The correlated page spine for one page     |
 | `GET /api/reports/:id/pages/:n/specialists/:i/output` | One specialist's result as the report was built from it |
 | `GET /api/reports/:id/download`                      | The offline single-file HTML report        |
 
 The specialist output route takes `i` as a position in the page's `specialists` list, never a key or URI, and serves only the `output_key` that the caller's own manifest declares (confined to the report's prefix like every other key). It returns 404 when that specialist has no retained output, which is true of every specialist in a report built before outputs were copied. The Specialists tab shows a View XML button only when `output_key` is present.
+
+A workbook's or a PowerPoint deck's pictures are kept in the page's `workbook_pictures` (the name is historical; a deck's
+slide pages use it too) with `workbook_picture_summary` and, once per document, `processing_profile`. A deck's
+manifest also carries `deck_summary` for the overview. Each picture card shows its image, what Vision said, and for a
+slide the author's alt text, position and the other slides it appears on; a picture that was not described has a card
+with its reason, and a vector picture is kept without an image. Element attributes the processor recorded (position,
+visible share, a picture's classification and confidence) arrive as `attrs` on the page's elements. Only the keys the
+manifest declares under the report's prefix can be read, as for every other image.
 
 `enhanced-image` returns **404 rather than an error** when the page has no
 `enhanced_image_key`: a clean page is never enhanced, and reports generated before that
@@ -251,12 +272,28 @@ mounted by `mountWizardRoutes(app, PROJECT_ROOT)`.
 | `POST /api/wizard/save`     | JSON      | Writes every artifact under `deployment/custom_specialists/` |
 | `POST /api/wizard/deploy`   | **SSE**   | Streams `deployment/deploy_custom_specialists.sh`            |
 | `GET /api/models`           | JSON      | The models the dropdowns offer (`server/routes/models.js`)   |
+| `GET /api/model-prices`     | JSON      | Per-million-token prices for every registry model, any status |
 
 `GET /api/models` joins the SSM profile map the InferenceProfiles stack writes against
 `config/model_registry.json` in the config bucket and returns only models that are both
 `active` in the registry and actually provisioned in this deployment. It is cached for 60
 seconds and answers 503 rather than falling back to a hardcoded list. The same list feeds
 the pricing calculator's `models` block through `GET /api/pricing-config`.
+
+`GET /api/model-prices` reads `config/model_registry.json` only (cached 60 seconds) and returns the price of every model
+in it, retired ones included, because a report is priced for the models it used. It feeds the Reports page's **LLM Cost**.
+
+### LLM Cost in reports
+
+The Reports page and the downloaded report show an estimated LLM Cost: the tokens each step recorded times the registry's
+list price per million tokens, per model. It appears per step in the run timeline, per page (page breakdown and each
+page's Audit tab, with a "Not tied to a page" row for intake, report build and deck-wide steps), for the orchestrating
+agent (each model turn and a total) and for the whole document. A step that calls no model is `$0.00`. A model with no
+price is never counted as free: the figure gets a "+" and a tooltip names the model; the same mark covers a call that
+returned no usage. A report built before usage was stored shows "—". Cache read/write tokens and batch or priority
+discounts are not modelled. The same maths is in `server/llmCost.js` (page and the agent timeline added to the download)
+and `html_report_specialist/llm_cost.py` (the report built in the Lambda); keep them in step. `server/` holds the shared
+helper because the image ships `server/` and `dist/` only; `src/llmCost.js` re-exports it.
 
 `save` and `deploy` work from a developer checkout (`npm run dev`): they write to
 `deployment/custom_specialists/` and run CDK. In the ECS container neither the `deployment/`
@@ -330,12 +367,13 @@ ui/
 │   ├── App.jsx                    # Tab router with role gating, OIDC provider
 │   ├── main.jsx                   # React entry point
 │   ├── authFetch.js               # Attaches the bearer token to API calls
+│   ├── llmCost.js                 # Re-exports server/llmCost.js for the client
 │   ├── index.css                  # Global styles
 │   ├── hooks/
 │   │   └── useUser.js             # User context (role, email) from ID token claims
 │   └── components/
 │       ├── Home.jsx               # Dashboard
-│       ├── Chat.jsx               # Agent chat interface, DOCX/PPTX/PDF/image upload, doc_id
+│       ├── Chat.jsx               # Agent chat interface, upload, doc_id, per-turn tool selection
 │       ├── CopyButton.jsx         # Shared copy-to-clipboard control
 │       ├── Reports.jsx            # Report index and Page Reader
 │       ├── SpecialistEditor.jsx   # Manifest/prompt editor
@@ -354,6 +392,7 @@ ui/
 ├── server/
 │   ├── index.js                   # Express entry, SSM config load, static/Vite serving
 │   ├── auth.js                    # Cognito JWT verification / local-dev bypass
+│   ├── llmCost.js                 # LLM Cost maths shared by the server and the client
 │   └── routes/
 │       ├── core.js                # Core API routes (all roles)
 │       ├── wizard.js              # Specialist wizard routes (SSE generate/deploy)

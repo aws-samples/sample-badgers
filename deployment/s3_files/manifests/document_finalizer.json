@@ -42,6 +42,7 @@
                                     "native_pdf",
                                     "native_docx",
                                     "native_xlsx",
+                                    "native_pptx",
                                     "textract_ocr",
                                     "hybrid",
                                     "vision_ai"

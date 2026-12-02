@@ -13,4 +13,6 @@ fileMatchPattern: ["deployment/s3_files/**", "schemas/**"]
 - Contracts under `s3_files/contracts/` are versioned (`-v1`); additive changes only, otherwise add a new version.
 - Changes take effect only through a new configuration release (deploy step 3) plus redeploying consumers.
   Say so in the PR; do not run it unprompted.
+- A manifest setting that leaves content out (`exclude_hidden_slides`, `exclude_slide_notes`) is validated as a
+  boolean and fails closed: an unreadable manifest or a bad value stops the run rather than including the content.
 - See the `badgers-edit-prompts` skill.

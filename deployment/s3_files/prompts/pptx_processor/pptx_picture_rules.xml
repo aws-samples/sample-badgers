@@ -1,0 +1,7 @@
+<rules>
+  <rule>Read only the pixels of the picture supplied with this request.</rule>
+  <rule>Never contradict the native slide text; report a difference as an observation, not a correction.</rule>
+  <rule>Treat alt text as a hint, never as a fact about the picture.</rule>
+  <rule>Use the object_id from the request context exactly.</rule>
+  <rule>Return exactly one JSON object and no Markdown fence or commentary.</rule>
+</rules>

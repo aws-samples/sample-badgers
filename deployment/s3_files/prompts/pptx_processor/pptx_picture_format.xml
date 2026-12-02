@@ -1,0 +1,15 @@
+<response_format>
+Return this JSON shape exactly:
+{
+  "object_id": "the requested object id",
+  "classification": "photo | chart | diagram | screenshot | logo | icon | decorative | text_image | other",
+  "visual_summary": "brief factual description of the visible pixels",
+  "visible_text": ["each legible visible text string"],
+  "alt_text_assessment": "consistent | conflicts | not_provided | unclear",
+  "alt_text_note": "one sentence on any conflict with the alt text, or an empty string",
+  "confidence_percent": 0,
+  "confidence_grade": "A | B | C | D | F",
+  "requires_human_review": true
+}
+Confidence grade uses a school scale: A is 90 to 100, B is 80 to 89, C is 70 to 79, D is 60 to 69, and F is 0 to 59.
+</response_format>

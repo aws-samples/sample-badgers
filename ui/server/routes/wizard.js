@@ -18,6 +18,7 @@
 import { existsSync, mkdirSync } from 'fs';
 import { readFile, writeFile } from 'fs/promises';
 import { resolve, extname } from 'path';
+import { isInside } from '../pathSafety.js';
 import { spawn } from 'child_process';
 import { SignatureV4 } from '@smithy/signature-v4';
 import { HttpRequest } from '@smithy/protocol-http';
@@ -195,7 +196,7 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
     // custom_specialists/ before touching the filesystem.
     function safePath(...parts) {
         const target = resolve(CUSTOM_DIR, ...parts);
-        if (target !== CUSTOM_DIR && !target.startsWith(CUSTOM_DIR + '/')) {
+        if (target !== CUSTOM_DIR && !isInside(CUSTOM_DIR, target)) {
             throw new Error('Path traversal blocked');
         }
         return target;

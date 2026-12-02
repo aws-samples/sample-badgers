@@ -3,6 +3,7 @@ import { readFile, writeFile, readdir, stat } from 'fs/promises';
 import { realpathSync } from 'fs';
 import { resolve } from 'path';
 import { requireAdmin } from '../auth.js';
+import { isInside } from '../pathSafety.js';
 
 export function mountAdminRoutes(app, PROJECT_ROOT) {
     const DEPLOY_DIR = resolve(PROJECT_ROOT, 'deployment');
@@ -166,7 +167,7 @@ export function mountAdminRoutes(app, PROJECT_ROOT) {
         const fullPath = resolve(S3_FILES_DIR, relPath);
         // Normalize the path and verify it's within the allowed directory
         const normalizedPath = realpathSync(fullPath);
-        if (!normalizedPath.startsWith(S3_FILES_DIR + '/')) return res.status(403).json({ error: 'Forbidden' });
+        if (!isInside(S3_FILES_DIR, normalizedPath)) return res.status(403).json({ error: 'Forbidden' });
         if (req.method === 'GET') {
             try { res.json({ path: relPath, content: JSON.parse(await readFile(fullPath, 'utf-8')) }); }
             catch { res.status(404).json({ error: `Not found: ${relPath}` }); }

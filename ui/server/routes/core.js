@@ -13,7 +13,23 @@ import { CloudWatchLogsClient, StartQueryCommand, GetQueryResultsCommand } from 
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, QueryCommand, DeleteCommand } from '@aws-sdk/lib-dynamodb';
 import multer from 'multer';
-import { listModels } from './models.js';
+import { listModels, listModelPrices } from './models.js';
+import { isInside } from '../pathSafety.js';
+import { loadAgentTrace, injectAgentTrace } from '../agentTrace.js';
+
+// Validate the per-turn tool selection sent by the chat UI. Gateway target names are
+// hyphenated alphanumerics. Returns null when absent (no override), false when
+// malformed or empty (an agent with no tools cannot run), else the cleaned list.
+export function parseEnabledTools(raw) {
+    if (raw === undefined || raw === null) return null;
+    if (!Array.isArray(raw) || raw.length === 0 || raw.length > 200) return false;
+    const cleaned = [];
+    for (const item of raw) {
+        if (typeof item !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,127}$/.test(item)) return false;
+        if (!cleaned.includes(item)) cleaned.push(item);
+    }
+    return cleaned;
+}
 
 export function mountCoreRoutes(app, PROJECT_ROOT) {
     const DEPLOY_DIR = resolve(PROJECT_ROOT, 'deployment');
@@ -143,7 +159,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
 
         const logsDirReal = realpathSync(LOGS_DIR);
         const ownerDir = resolve(logsDirReal, reportOwnerKey(user));
-        if (!ownerDir.startsWith(logsDirReal + '/')) {
+        if (!isInside(logsDirReal, ownerDir)) {
             throw Object.assign(new Error('Forbidden'), { status: 403 });
         }
 
@@ -153,7 +169,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         // Resolve after creation too, so a symlink in the logs root cannot make
         // a request read or append outside its caller-scoped directory.
         const ownerDirReal = realpathSync(ownerDir);
-        if (!ownerDirReal.startsWith(logsDirReal + '/')) {
+        if (!isInside(logsDirReal, ownerDirReal)) {
             throw Object.assign(new Error('Forbidden'), { status: 403 });
         }
         return ownerDirReal;
@@ -259,6 +275,8 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         return results.map(({ key, ...result }) => result);
     }
 
+    const MAX_RATING_RESPONSES_BYTES = 64 * 1024;
+
     function evaluationRatingsKey(user, sessionId) {
         return `evaluations/${reportOwnerKey(user)}/${sessionId}/session_evaluation.json`;
     }
@@ -311,9 +329,10 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         return { manifest, prefix };
     }
 
-    async function sendReportObject(res, key, contentType, filename = '') {
+    async function sendReportObject(res, key, contentType, filename = '', transform = null) {
         const object = await s3Client.send(new GetObjectCommand({ Bucket: OUTPUT_BUCKET, Key: key }));
-        const bytes = Buffer.from(await object.Body.transformToByteArray());
+        let bytes = Buffer.from(await object.Body.transformToByteArray());
+        if (transform) bytes = Buffer.from(transform(bytes.toString('utf8')), 'utf8');
         res.setHeader('Content-Type', contentType);
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'private, max-age=300');
@@ -493,6 +512,11 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
     app.post('/api/chat', async (req, res) => {
         const { message, session_id, audit_mode, dynamic_tokens, doc_id: requestDocId } = req.body;
         if (!session_id || !/^[a-zA-Z0-9_-]+$/.test(session_id)) return res.status(400).json({ error: 'Invalid session_id' });
+        // Optional per-turn tool selection: Gateway target names the user left checked.
+        // null/absent means "every deployed tool". The runtime ignores names that are
+        // not deployed, so only the shape is checked here.
+        const enabledTools = parseEnabledTools(req.body.enabled_tools);
+        if (enabledTools === false) return res.status(400).json({ error: 'Invalid enabled_tools' });
         // doc_id is a server-minted UUID from /api/upload. Validate rather than
         // trust it: it reaches DynamoDB as a key attribute on the job record.
         if (requestDocId && !/^[a-zA-Z0-9-]{1,64}$/.test(requestDocId)) return res.status(400).json({ error: 'Invalid doc_id' });
@@ -525,7 +549,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         }
         if (!ownerLogDir) return res.status(403).json({ error: 'Forbidden' });
         const logFile = resolve(ownerLogDir, `${safeSessionId}.log`);
-        if (!logFile.startsWith(ownerLogDir + '/')) return res.status(403).json({ error: 'Forbidden' });
+        if (!isInside(ownerLogDir, logFile)) return res.status(403).json({ error: 'Forbidden' });
         const log = (line) => { appendFile(logFile, line + '\n').catch(() => { }); };
         log(`\n${'='.repeat(60)}`);
         log(`[${new Date().toISOString()}] USER: ${message}`);
@@ -586,6 +610,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                     audit_mode: audit_mode || false,
                     dynamic_tokens_enabled: dynamic_tokens || false,
                     doc_id: doc_id || '',
+                    ...(enabledTools ? { enabled_tools: enabledTools } : {}),
                 }));
             });
 
@@ -706,6 +731,77 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         }
     });
 
+    // The orchestrating agent's own timeline: each model turn with the tokens Bedrock reported, and
+    // each tool call, rebuilt from the spans AgentCore writes to aws/spans. The report is built
+    // before the agent's last turn finishes, so this is read when the report is opened. Only the
+    // owner's own manifest can name the session, and only a short allowlist of span fields is read.
+    const AGENT_TRACE_CACHE_MS = 60 * 1000;
+    const agentTraceCache = new Map();
+    const agentTraceInflight = new Map();
+
+    // Resolves to `fallback` if the work takes longer than `ms`. The work itself carries on, so a
+    // trace that finishes late is still stored for the next request.
+    function withTimeout(promise, ms, fallback) {
+        let timer;
+        return Promise.race([promise, new Promise(resolve => { timer = setTimeout(() => resolve(fallback), ms); })])
+            .finally(() => clearTimeout(timer));
+    }
+
+    async function agentTraceFor(manifest, prefix) {
+        const storedKey = `${prefix}agent-trace.json`;
+        try {
+            return { ...(await s3GetJson(OUTPUT_BUCKET, storedKey)), stored: true };
+        } catch { /* not stored yet */ }
+        const cached = agentTraceCache.get(storedKey);
+        if (cached && Date.now() - cached.at < AGENT_TRACE_CACHE_MS) return cached.trace;
+        // Two requests at once (the viewer's card and a download) share one set of queries.
+        if (agentTraceInflight.has(storedKey)) return agentTraceInflight.get(storedKey);
+        const work = readAgentTrace(manifest, storedKey).finally(() => agentTraceInflight.delete(storedKey));
+        agentTraceInflight.set(storedKey, work);
+        return work;
+    }
+
+    async function readAgentTrace(manifest, storedKey) {
+        let trace;
+        try {
+            const jobStartMs = Date.parse((manifest.run_profile || {}).started_at || '');
+            const createdMs = Date.parse(manifest.created_at || '') || Date.now();
+            trace = await loadAgentTrace(cwQuery, {
+                sessionId: String(manifest.session_id || ''),
+                windowStartMs: (Number.isFinite(jobStartMs) ? jobStartMs : createdMs) - 15 * 60 * 1000,
+                windowEndMs: createdMs + 30 * 60 * 1000,
+                jobStartMs,
+            });
+        } catch (e) {
+            console.warn(`[agent-trace] could not read the trace for ${storedKey}: ${e.message}`);
+            return { available: false, reason: 'The agent trace could not be read.' };
+        }
+        if (trace.available && trace.complete) {
+            // Complete means the agent's own span is there and its model calls add up to its tokens.
+            // Stored once, so the audit trail survives the trace log's retention.
+            try {
+                await s3Client.send(new PutObjectCommand({
+                    Bucket: OUTPUT_BUCKET, Key: storedKey, Body: JSON.stringify(trace),
+                    ContentType: 'application/json; charset=utf-8', CacheControl: 'private, max-age=300',
+                }));
+            } catch (e) {
+                console.warn(`[agent-trace] could not store ${storedKey}: ${e.message}`);
+            }
+        } else {
+            agentTraceCache.set(storedKey, { at: Date.now(), trace });
+        }
+        return trace;
+    }
+
+    app.get('/api/reports/:reportId/agent-trace', async (req, res) => {
+        try {
+            const { manifest, prefix } = await loadReportManifest(req, req.params.reportId);
+            res.json(await agentTraceFor(manifest, prefix));
+        } catch (e) {
+            res.status(e.status || 500).json({ error: e.message });
+        }
+    });
+
     app.get('/api/reports/:reportId/pages/:pageNumber/image', async (req, res) => {
         try {
             const { manifest } = await loadReportManifest(req, req.params.reportId);
@@ -751,6 +847,29 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         }
     });
 
+    // A picture Vision analyzed in a workbook, as the report kept it. Like the specialist
+    // output below, the caller names a position in the manifest's list, never a key, so only
+    // objects the owner's own manifest declared (confined to the report's prefix by
+    // loadReportManifest) can be read. The type comes from a short allowlist, not the
+    // manifest, so a tampered entry cannot make the browser treat the bytes as a document.
+    const PICTURE_CONTENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+    app.get('/api/reports/:reportId/pages/:pageNumber/pictures/:pictureIndex/image', async (req, res) => {
+        try {
+            const { manifest } = await loadReportManifest(req, req.params.reportId);
+            const page = (manifest.pages || []).find(item => String(item.page_number) === req.params.pageNumber);
+            if (!page) return res.status(404).json({ error: 'Page not found' });
+            if (!/^(0|[1-9][0-9]*)$/.test(req.params.pictureIndex)) {
+                return res.status(400).json({ error: 'Invalid picture index' });
+            }
+            const picture = (page.workbook_pictures || [])[Number(req.params.pictureIndex)];
+            if (!picture?.image_key) return res.status(404).json({ error: 'Picture not found' });
+            const contentType = PICTURE_CONTENT_TYPES.has(picture.content_type) ? picture.content_type : 'image/png';
+            await sendReportObject(res, picture.image_key, contentType);
+        } catch (e) {
+            if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });
+        }
+    });
+
     // One specialist's result as the report was built from it. The caller names a
     // position in the manifest's list, never a key or URI, so only objects the
     // owner's own manifest declared (and loadReportManifest confined to the
@@ -789,8 +908,20 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
 
     app.get('/api/reports/:reportId/download', async (req, res) => {
         try {
-            const { manifest } = await loadReportManifest(req, req.params.reportId);
-            await sendReportObject(res, manifest.html_key, 'text/html; charset=utf-8', `${manifest.report_id}.html`);
+            const { manifest, prefix } = await loadReportManifest(req, req.params.reportId);
+            // The report is built before the agent finishes, so its timeline is added now.
+            // The viewer shows "Preparing report" while this waits, so a wait is fine; a ceiling
+            // keeps a stuck query from holding the download forever.
+            const trace = await withTimeout(
+                agentTraceFor(manifest, prefix),
+                Number(process.env.AGENT_TRACE_DOWNLOAD_WAIT_MS) || 30000,
+                { available: false, reason: 'Reading the agent trace took too long; open the Audit Trail to see it.' },
+            );
+            // Prices for the LLM Cost figures; the download still works without them.
+            const prices = await listModelPrices().then(value => value.models).catch(() => null);
+            const costs = { prices, steps: manifest.run_profile?.steps || [] };
+            await sendReportObject(res, manifest.html_key, 'text/html; charset=utf-8', `${manifest.report_id}.html`,
+                html => injectAgentTrace(html, trace, costs));
         } catch (e) {
             if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });
         }
@@ -1060,7 +1191,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             const ownerLogDir = chatLogDir(req.user);
             if (!ownerLogDir) return res.status(404).json({ error: 'Session not found' });
             const filePath = resolve(ownerLogDir, `${sid}.log`);
-            if (!filePath.startsWith(ownerLogDir + '/')) return res.status(403).json({ error: 'Forbidden' });
+            if (!isInside(ownerLogDir, filePath)) return res.status(403).json({ error: 'Forbidden' });
             res.json({ content: await readFile(filePath, 'utf-8') });
         } catch (e) {
             if (e.code === 'ENOENT') return res.status(404).json({ error: 'Session not found' });
@@ -1093,7 +1224,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                 const fullPath = relPath.startsWith('shared/') ? resolve(promptsBase, relPath) : resolve(specialistPromptDir, relPath);
                 const normalizedPath = realpathSync(fullPath);
                 // Verify the normalized path is within the allowed prompts directory
-                if (!normalizedPath.startsWith(promptsBase + '/')) continue;
+                if (!isInside(promptsBase, normalizedPath)) continue;
                 const fileName = relPath;
                 try { result[fileName] = await readFile(fullPath, 'utf-8'); } catch { }
             }
@@ -1114,7 +1245,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                 const fullPath = fileName.startsWith('shared/') ? resolve(promptsBase, fileName) : resolve(specialistPromptDir, fileName);
                 // Normalize and verify the path is within the allowed directory
                 const normalizedPath = realpathSync(fullPath);
-                if (!normalizedPath.startsWith(promptsBase + '/')) continue;
+                if (!isInside(promptsBase, normalizedPath)) continue;
                 await writeFile(fullPath, content, 'utf-8');
             }
             res.json({ ok: true });
@@ -1141,7 +1272,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         }
         if (!ownerLogDir) return res.status(404).json({ error: 'Session not found' });
         const sessionLog = resolve(ownerLogDir, `${sid}.log`);
-        if (!sessionLog.startsWith(ownerLogDir + '/')) return res.status(403).json({ error: 'Forbidden' });
+        if (!isInside(ownerLogDir, sessionLog)) return res.status(403).json({ error: 'Forbidden' });
         if (!existsSync(sessionLog)) return res.status(404).json({ error: 'Session not found' });
         const hoursBack = Math.min(Math.max(parseInt(req.body.hours_back) || 24, 1), 720);
         const endTime = Date.now();
@@ -1369,6 +1500,11 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             const responses = req.body?.responses;
             if (!responses || typeof responses !== 'object' || Array.isArray(responses)) {
                 return res.status(400).json({ error: 'Invalid evaluation responses' });
+            }
+            // A rating is a few short answers. The request limit is far higher, so cap what is
+            // stored under the caller's own rating file.
+            if (Buffer.byteLength(JSON.stringify(responses), 'utf8') > MAX_RATING_RESPONSES_BYTES) {
+                return res.status(413).json({ error: 'Evaluation responses are too large' });
             }
             const evalKey = evaluationRatingsKey(req.user, sid);
             let existing = { evaluations: [] };

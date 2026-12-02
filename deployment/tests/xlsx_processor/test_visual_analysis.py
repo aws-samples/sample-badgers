@@ -322,7 +322,7 @@ def test_deployed_manifest_sets_valid_vision_settings() -> None:
         )
     )
     specialist = manifest["specialist"]
-    assert configured_max_objects(specialist) == 5
+    assert configured_max_objects(specialist) == 12
     settings = configured_vision_settings(specialist)
     assert settings["concurrency"] >= 1 and settings["call_timeout_seconds"] >= 1
 

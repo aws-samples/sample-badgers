@@ -42,8 +42,8 @@
               },
               "processing_mode": {
                 "type": "string",
-                "enum": ["native_pdf", "native_docx", "native_xlsx", "textract_ocr", "hybrid", "vision_ai"],
-                "description": "Native PDF and DOCX pages have no source image. Textract OCR pages use an accepted canonical spine and retain their page image. Hybrid and vision_ai pages require a correlation spine and image."
+                "enum": ["native_pdf", "native_docx", "native_xlsx", "native_pptx", "textract_ocr", "hybrid", "vision_ai"],
+                "description": "Native PDF, DOCX, XLSX and PPTX pages have no source image. Textract OCR pages use an accepted canonical spine and retain their page image. Hybrid and vision_ai pages require a correlation spine and image."
               }
             },
             "required": [

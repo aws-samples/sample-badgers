@@ -1,0 +1,7 @@
+<picture_tasks>
+  <task>Classify the picture as photo, chart, diagram, screenshot, logo, icon, decorative, text_image, or other.</task>
+  <task>Describe what is visible in a few factual sentences. For a chart or diagram, name its type, title, axes, series and the relationships it shows, and give the values only when they are legible.</task>
+  <task>Copy visible text exactly when it is legible. Do not fabricate or complete obscured text.</task>
+  <task>When alt text is supplied, say whether it is consistent with the picture, conflicts with it, or cannot be judged, and note any conflict in one sentence. When none is supplied, answer not_provided.</task>
+  <task>State your confidence honestly. Set requires_human_review true when text or values are only partly legible, or the picture may carry meaning the description cannot capture.</task>
+</picture_tasks>

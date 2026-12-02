@@ -1219,6 +1219,110 @@ pre.eval-result-output {
     font-size: 9px;
 }
 
+.report-spinner {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin-right: 6px;
+    vertical-align: -1px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: report-spin .8s linear infinite;
+}
+
+@keyframes report-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .report-spinner {
+        animation-duration: 3s;
+    }
+}
+
+.report-waiting {
+    display: flex;
+    align-items: center;
+}
+
+.report-profile-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+    gap: 1px;
+    margin-bottom: 9px;
+}
+
+.report-profile-tiles>div {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    margin: -1px 0 0 -1px;
+}
+
+.report-profile-tiles label {
+    display: block;
+    color: var(--text-dim);
+    font-size: 8px;
+    text-transform: uppercase;
+}
+
+.report-profile-tiles b {
+    font-size: 15px;
+}
+
+.report-profile-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 4px 0 10px;
+    font-size: 9px;
+}
+
+.report-profile-table th,
+.report-profile-table td {
+    padding: 4px 6px;
+    text-align: left;
+    border-top: 1px solid var(--border);
+}
+
+.report-profile-table th {
+    color: var(--text-dim);
+    font-weight: 600;
+    border-top: 0;
+}
+
+.report-profile-bar {
+    width: 32%;
+}
+
+.report-profile-bar>div {
+    position: relative;
+    height: 9px;
+    background: var(--surface-2, rgba(128, 128, 128, .15));
+    border-radius: 5px;
+}
+
+.report-profile-bar i {
+    position: absolute;
+    top: 0;
+    height: 9px;
+    border-radius: 5px;
+    background: var(--accent);
+}
+
+.report-profile-bar i.native {
+    background: var(--green);
+}
+
+.report-profile-bar i.tool {
+    background: #8a6500;
+}
+
+.report-profile-bar i.assembly {
+    background: #8a6500;
+}
+
 .report-audit-card dl {
     display: grid;
     grid-template-columns: 80px 1fr;
