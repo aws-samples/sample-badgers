@@ -111,6 +111,11 @@ or following external links. The same processor conditionally analyzes supported
 pasted raster images with type-aware Gestalt prompting and merges additive
 evidence into canonical BADGERS XML. Native cells and formulas remain
 authoritative.
+Charts (read as data, never sent to Vision), shapes, pictures inside cells, comments, hyperlinks,
+conditional formatting, validation, sparklines and pivot tables are read as well. A workbook is one
+page; its artifacts are written under `documents/{owner}/{job}/xlsx/{digest}/` and removed with the job.
+Vision limits (`max_visual_objects`, `vision_concurrency`, `vision_call_timeout_seconds`,
+`vision_max_attempts`, `vision_time_reserve_seconds`) are settings in `manifests/xlsx_processor.json`.
 Pages marked
 `native_docx` already have a canonical BADGERS page spine and do not create an image or
 invoke a model. The routing decision evaluates native fidelity separately from
@@ -126,6 +131,33 @@ decision—not a Textract retry—and preserves the raw OCR artifact before rout
 page to BADGERS Vision. `hybrid` and `vision_ai` pages bypass Textract and use Vision
 directly. Moderate risk is recorded as `deterministic_review_required` while retaining
 native output; it does not create an image or call a model by itself.
+
+#### How `pptx_processor` reads and routes a slide
+
+Each slide becomes one list of objects in slide coordinates (0 to 1): group scaling, rotation and flips are applied and the objects share a single stacking order. Every object is classified, and its visible share is computed from the opaque objects drawn above it (bounding boxes only).
+
+| Class | Recognised by | Effect |
+|---|---|---|
+| Background | No text, solid/gradient/pattern fill, about 90% of the slide or more, nothing readable below it (or a picture that size under other content) | Recorded, never scored |
+| Furniture | Footer, date and slide-number placeholders; small items near an edge repeating in the same place on at least 40% of slides | Recorded, never scored |
+| Content | Everything else | Read natively where possible |
+
+Read from the file: text (title placeholders become `H1`), tables, native charts, SmartArt nodes and hierarchy, equations, shapes with text, connectors (attached ends from the file, loose ends snapped to the nearest shape with a confidence), containment, reading order (recursive XY-cut), a topology label, hidden state, alt text, speaker notes, and the text on masters and layouts (once per deck).
+
+| Present and not readable | Points | Goes to Vision as |
+|---|---|---|
+| Chart whose values are not cached or are over the limits | 40 | A crop of the slide around it |
+| SmartArt with no readable text | 30 | A crop |
+| Cluster of three or more overlapping text-less vector shapes (one illustration) | 20 per cluster | A crop |
+| Connector end that snaps ambiguously or to nothing / is inferred but clear | 15 / 5, once | Not by itself |
+| More shapes than the limit (400) | 45 | The whole slide |
+| Picture at least `PPTX_PICTURE_MIN_VISIBLE` (default 20%) visible | 0 | Described during planning from its original bytes (below); only a picture that could not be described goes to a crop |
+
+A slide is `hybrid` when something needs Vision or the score reaches 45, and `native_pptx` otherwise (fidelity `complete` below 20, else `uncertain`). Pictures under 20% visible, hidden pictures, embedded Excel/Word objects, media and freeform drawings are recorded in the slide's `flagged` list and are not sent anywhere. A `hybrid` slide's render is one image per slide, cropped to `vision_region` (all the objects that still need Vision, with a margin) unless that is nearly the whole slide; `crop: false` renders it whole.
+
+**Pictures.** During planning the processor reads each distinct visible picture out of the file and sends the original bytes to Vision (the Converse API, up to `vision_concurrency` calls at once, within the Lambda's remaining time less `vision_time_reserve_seconds`; at most `max_visual_objects` pictures; all set in `manifests/pptx_processor.json`, with prompts in `prompts/pptx_processor/`). The context for each call is the slide's native text and the author's alt text, labelled as a hint. A picture Bedrock cannot take as stored (over 3.5 MB or 7,900 pixels, BMP, TIFF) is re-encoded as JPEG and the result says so; EMF, WMF and SVG cannot be sent. The description (classification, summary, visible text, whether the alt text agrees, confidence) goes into the slide's spine and `pptx-analysis.json`; a repeated image is described once. A slide whose pictures were all described stays `native_pptx`. A picture that was skipped or failed is listed in the slide's `pictures` with the reason and keeps the slide `hybrid` with a crop of that picture. The plan's `picture_vision` block gives counts, tokens, wall time and the longest call, and each call is recorded on the step's job row. Artifacts are written under `documents/{owner}/{job}/pptx/{digest}/` (`temp/{session}/pptx/{digest}/` only when no job owner is known, expiring after a day): `slide_NNN.xml`, `slide_plan.json`, `pptx-analysis.json` (the pictures with their descriptions and the slides they appear on, the per-slide facts, the hidden-slide roll-up and the processing profile) and `pictures/NN-<id>.<ext>` (the original bytes of every visible picture, described or not, up to 20 MB each and 100 MB per deck). The HTML report reads `pptx-analysis.json` beside a slide's spine and presents a deck's pictures and profile through the same fields a workbook uses (`workbook_pictures`, `workbook_picture_summary`, `processing_profile`).
+
+Two settings in `manifests/pptx_processor.json` decide what is left out; both are `true` as shipped and a configuration that cannot be read, or a value that is not true or false, stops the run. `exclude_hidden_slides` leaves a hidden slide out completely: its content is never read, it has no spine, and it is not in `slides`, so a hidden slide 10 of a 10-slide deck gives a plan of 9 slides. `exclude_slide_notes` skips speaker notes. The plan's `deck` block, and the `deck` element in every slide's spine metadata, record how many slides the deck has and how many were analyzed, how many were hidden and their numbers, and whether hidden slides and notes were left out; the report overview shows the counts and the raw XML holds the numbers. With `exclude_hidden_slides` off, a hidden slide is read natively only and never sent to Vision (`PPTX_VISION_HIDDEN=1` allows it), and the plan reports it once: how many, which numbers, a short preview of each, and `worth_a_look` for those with real text, a table, a chart or a picture. `native_pptx` is the only route for a clean slide, and the report accepts it as a processing mode. The spine is not yet fed to `pptx_gestalt_specialist` (nothing sends it a scene graph). Background gradients, repeated footers and the table of limits above are settings to tune on real decks; the design and the open items (O54 to O65) are in `badgers-adjustment/PPTX-native-extraction-note.md` and the adjustments log.
 
 ### Native Structure Analysts
 

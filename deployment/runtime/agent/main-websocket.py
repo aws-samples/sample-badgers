@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, AsyncIterator, Iterator, Optional
 
+import tool_selection  # sibling module; agent/ is sys.path[0] when run as a script
 from bedrock_agentcore.runtime import BedrockAgentCoreApp, PingStatus
 from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig
 from bedrock_agentcore.memory.integrations.strands.session_manager import (
@@ -963,8 +964,13 @@ async def stream_agent_events(
     runtime_session_id: str,
     doc_id: str = "",
     operation_id: str = "",
+    enabled_tools: Optional[list[str]] = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream agent events as they occur.
+
+    ``enabled_tools`` is an optional per-turn selection of Gateway targets. None
+    leaves every deployed tool available; a list narrows the agent to those
+    targets and adds an override block to the prompt (see tool_selection).
 
     Yields events like:
     - {"type": "thinking", "text": "..."}
@@ -981,16 +987,39 @@ async def stream_agent_events(
     # Token, Gateway session, tool list and model come from the warm state; after
     # a warmup frame this is a token check plus three ETag revalidations.
     warm = await asyncio.to_thread(ensure_warm, gateway_url)
-    tools = warm.tools
+    # The cached Gateway list stays whole; each turn gets a narrowed copy, so the
+    # agent cannot see or call a tool the operator unchecked.
+    tools = tool_selection.filter_tools(warm.tools, enabled_tools)
+    override_block = tool_selection.build_override_block(warm.tools, tools)
+    if enabled_tools is not None and not tools:
+        # An agent with no tools cannot replay earlier tool calls from its memory
+        # and has nothing to do; say so instead of failing inside the model call.
+        yield {
+            "type": "error",
+            "message": (
+                "None of the selected tools are deployed. Check at least one tool "
+                "in the Tools list, or reset the selection."
+            ),
+        }
+        return
 
     # Enhance system prompt with runtime session ID
     enhanced_system_prompt = f"""{warm.system_prompt}
-
+{override_block}
 RUNTIME SESSION ID: {runtime_session_id}
 Include session_id: "{runtime_session_id}" in ALL tool calls."""
 
-    log(f"Using {len(tools)} tools")
-    yield {"type": "status", "message": f"Loaded {len(tools)} tools from Gateway"}
+    log(f"Using {len(tools)} of {len(warm.tools)} tools")
+    if override_block:
+        log(f"Tool override active; enabled targets: {sorted(enabled_tools or [])}")
+    yield {
+        "type": "status",
+        "message": (
+            f"Loaded {len(tools)} tools from Gateway"
+            if not override_block
+            else f"Loaded {len(tools)} of {len(warm.tools)} tools (operator selection)"
+        ),
+    }
 
     # Configure session manager
     session_manager = None
@@ -1465,6 +1494,8 @@ async def websocket_handler(websocket, context) -> None:
             runtime_session_id = context.session_id or f"ws-{uuid.uuid4().hex}"
             # Top level of the job hierarchy, minted by the UI server at upload time.
             doc_id = str(data.get("doc_id") or "")
+            # None = every tool; a list = only those Gateway targets this turn.
+            enabled_tools = tool_selection.normalize_enabled_tools(data.get("enabled_tools"))
 
             log(f"Session: {session_id}, Query: {query[:100]}...")
 
@@ -1490,6 +1521,7 @@ async def websocket_handler(websocket, context) -> None:
                         user_name=user_name,
                         runtime_session_id=runtime_session_id,
                         doc_id=doc_id,
+                        enabled_tools=enabled_tools,
                     ):
                         await websocket.send_json(event)
 

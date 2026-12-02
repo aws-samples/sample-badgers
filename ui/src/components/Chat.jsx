@@ -497,6 +497,31 @@ function AnalyzerPills({ job }) {
   )
 }
 
+// ── Per-turn tool selection ──
+
+const DISABLED_TOOLS_KEY = 'badgers.chat.disabledTools'
+
+// Storage can be blocked or empty (private window, cleared site data); the chat
+// must work without it.
+function readDisabledTools() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(DISABLED_TOOLS_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed.filter(t => typeof t === 'string') : []
+  } catch { return [] }
+}
+
+function writeDisabledTools(disabled) {
+  try { localStorage.setItem(DISABLED_TOOLS_KEY, JSON.stringify(disabled)) } catch { /* optional */ }
+}
+
+// null = no override (every deployed tool). Otherwise the deployed tools still checked.
+// A stored name that is no longer deployed is ignored, so it can't narrow anything.
+function enabledToolsPayload(tools, disabled) {
+  if (!tools || !tools.length) return null
+  if (!tools.some(t => disabled.includes(t))) return null
+  return tools.filter(t => !disabled.includes(t))
+}
+
 // ── Chat with adapter ──
 
 function ChatInner({ onNewSession }) {
@@ -512,6 +537,18 @@ function ChatInner({ onNewSession }) {
   const [activity, setActivity] = useState(null)
   const [jobId, setJobId] = useState('')
   const job = useJobStatus(jobId, activity !== null)
+
+  // Tools the user has unchecked. Stored as the unchecked set, not the checked one, so
+  // a specialist deployed later shows up checked. A per-viewer convenience: it is
+  // sent with every turn and never changes what is deployed.
+  const [disabledTools, setDisabledTools] = useState(readDisabledTools)
+  const disabledToolsRef = useRef(disabledTools)
+  const toolsRef = useRef(tools)
+  useEffect(() => { disabledToolsRef.current = disabledTools; writeDisabledTools(disabledTools) }, [disabledTools])
+  useEffect(() => { toolsRef.current = tools }, [tools])
+  const toggleTool = useCallback(name => {
+    setDisabledTools(prev => (prev.includes(name) ? prev.filter(t => t !== name) : [...prev, name]))
+  }, [])
 
   const refreshTools = useCallback(async () => {
     setToolsLoading(true)
@@ -554,6 +591,13 @@ function ChatInner({ onNewSession }) {
       // instruction, while typed text keeps it.
       const messageText = collectUserText(lastUserMsg)
 
+      // null leaves every deployed tool on; a list is the subset the user left checked.
+      const enabledTools = enabledToolsPayload(toolsRef.current, disabledToolsRef.current)
+      if (enabledTools && enabledTools.length === 0) {
+        yield { content: [{ type: 'text', text: '❌ Every tool is unchecked. Check at least one tool in the Tools list, or choose Reset.' }] }
+        return
+      }
+
       setActivity('Connecting...')
       try {
         // A message sent while the warmup is still running waits for it rather
@@ -567,12 +611,20 @@ function ChatInner({ onNewSession }) {
             session_id: sessionId,
             audit_mode: auditMode,
             dynamic_tokens: dynamicTokens,
+            enabled_tools: enabledTools,
             // Empty until a document has been uploaded in this session; the agent
             // treats an absent doc_id as "not attributable to a document".
             doc_id: attachmentAdapter.lastDocId,
           }),
           signal: abortSignal,
         })
+
+        // A refused request is plain JSON, not an event stream.
+        if (!res.ok) {
+          const failure = await res.json().catch(() => ({}))
+          yield { content: [{ type: 'text', text: `❌ ${failure.error || `Request failed (${res.status})`}` }] }
+          return
+        }
 
         const reader = res.body.getReader()
         const decoder = new TextDecoder()
@@ -648,14 +700,30 @@ function ChatInner({ onNewSession }) {
         <div className="card" style={{ padding: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
             <span style={{ fontSize: 12, fontWeight: 500, cursor: 'pointer' }} onClick={() => setToolsOpen(p => !p)}>
-              {toolsOpen ? '▼' : '▶'} 🔧 Tools {tools ? `(${tools.length})` : ''}
+              {toolsOpen ? '▼' : '▶'} 🔧 Tools {tools ? `(${tools.length - tools.filter(t => disabledTools.includes(t)).length}/${tools.length})` : ''}
             </span>
             <button onClick={refreshTools} disabled={toolsLoading} style={{ fontSize: 11, padding: '2px 8px' }}>↻</button>
           </div>
           {toolsOpen && (
-            <div style={{ fontSize: 11, color: 'var(--text-dim)', maxHeight: 200, overflow: 'auto' }}>
-              {toolsLoading ? 'Loading...' : tools?.map(t => <div key={t}>{t}</div>) || 'No tools'}
-            </div>
+            <>
+              <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
+                <button onClick={() => setDisabledTools([])} style={{ fontSize: 10, padding: '1px 6px' }}>All</button>
+                <button onClick={() => setDisabledTools(tools || [])} style={{ fontSize: 10, padding: '1px 6px' }}>None</button>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-dim)', maxHeight: 200, overflow: 'auto' }}>
+                {toolsLoading ? 'Loading...' : tools?.map(t => (
+                  <label key={t} style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', padding: '1px 0' }}>
+                    <input type="checkbox" checked={!disabledTools.includes(t)} onChange={() => toggleTool(t)} />
+                    <span style={disabledTools.includes(t) ? { textDecoration: 'line-through', opacity: 0.6 } : undefined}>{t}</span>
+                  </label>
+                )) || 'No tools'}
+              </div>
+              {tools?.some(t => disabledTools.includes(t)) && (
+                <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 6 }}>
+                  Unchecked tools are hidden from the agent for your next messages. The agent’s workflow skips steps that need them.
+                </div>
+              )}
+            </>
           )}
         </div>
         <div className="card" style={{ padding: 12, fontSize: 12 }}>

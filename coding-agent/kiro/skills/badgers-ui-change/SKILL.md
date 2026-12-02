@@ -14,7 +14,7 @@ the Full product (ECS).
 ```bash
 npm install
 npm run dev      # concurrently: node server/index.js + vite
-npm test         # node --test server/routes/core.test.js
+npm test         # node --test over the files listed in package.json (add a new test file there)
 npm run build    # vite build; must pass before commit
 ```
 
@@ -30,6 +30,16 @@ npm run build    # vite build; must pass before commit
   Keep it in step with specialists/models when those change.
 - UI that displays specialist output depends on the output contract in `schemas/`;
   coordinate changes with `badgers-edit-prompts`.
+- The report reader (`Reports.jsx`) and the downloaded report (the embedded script and tables in
+  `html_report_specialist/renderer.py`) show the same data separately; a change to one needs the other, and
+  `tests/test_specialist_output_viewer.py` syntax-checks the embedded script. Workbook and deck pictures use the
+  manifest fields `workbook_pictures`, `workbook_picture_summary` and `processing_profile` (the server route and
+  manifest checks in `core.js` read `workbook_pictures` by name); a deck adds `deck_summary` and element `attrs`.
+- The server image ships `server/` and `dist/` only (see `ui/Dockerfile`), not `src/`. Server code must never import
+  from `src/`: put shared helpers in `server/` and let the client re-export them (`src/llmCost.js` does this for
+  `server/llmCost.js`). A server import of `../src/...` passes `npm test` and crashes the container.
+- Chat sends `enabled_tools` (the Gateway targets left checked in the Tools list); `core.js` validates it with
+  `parseEnabledTools`. Reports show LLM Cost from `GET /api/model-prices` (`models.js`) through `llmCost.js`.
 - Do not commit `ui/dist/` or `node_modules/`.
 
 ## Reaching AWS

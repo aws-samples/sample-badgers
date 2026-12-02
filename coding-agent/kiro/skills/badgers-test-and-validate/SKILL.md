@@ -32,7 +32,11 @@ with `deployment/lambdas/build_foundation_layer.sh` or, if only comments changed
 | Routing policy, workflows, capabilities | `tests/test_routing_configuration.py`, `tests/test_workflow_planner.py`, `tests/test_workflow_runner.py`, `tests/test_operation_contract.py` |
 | `badgers-foundation/` | `tests/test_bedrock_client.py`, `tests/test_model_*.py`, `tests/test_inference_params.py`, `tests/test_specialist_outputs.py` |
 | Native intake (PDF/DOCX/PPTX/XLSX) | the matching `tests/<processor>/` folder, `tests/document_intake_router/` |
-| Report/viewer output | `tests/test_report_*.py`, `tests/test_specialist_output_viewer.py` |
+| Report/viewer output | `tests/test_report_*.py`, `tests/test_specialist_output_viewer.py` (it runs `node --check` on the downloaded report's embedded script, so a bad string in `renderer.py` fails here) |
+| PPTX processor (`pptx_scene.py`, `pptx_vision.py`, `pptx_profile.py`, handler) | `tests/pptx_processor/`, `tests/test_pptx_render_environment.py`; the report side is `tests/test_report_native_pptx.py`. They need python-pptx, Pillow, lxml and defusedxml and skip without them, so say which interpreter ran them |
+| Chat tool selection (`runtime/agent/tool_selection.py`) | `tests/test_tool_selection.py`; the route side is `parseEnabledTools` in `ui/server/routes/core.test.js` |
+| LLM Cost (report Lambda, Reports page, downloaded report) | `tests/test_report_attempts.py` (cost cases), `tests/test_call_log.py` (`by_model`), `ui/server/llmCost.test.js`, `ui/server/agentTrace.test.js`; the two cost implementations must give the same figures |
+| Model mapping, a specialist that gains a model | `tests/test_model_mapping_ui.py`, `tests/test_model_mapping.py` (a new specialist with `model_selections` shows up as unresolved when its model is blocked) |
 | Deploy scripts, wizard, state | `tests/test_deployment_script_regressions.py`, `tests/test_configuration_ui.py`, `tests/test_terminal_input.py` |
 | CDK stacks | full pytest plus `cdk synth` (cdk-nag runs at synth) |
 | UI | `npm test`, `npm run build` |

@@ -926,6 +926,14 @@
           If a request omits the workflow ID, it is chosen from the source content type; an explicit workflow ID always
           wins. A template exists only after its processor is selected, and the Specialists product has no workflow
           runner and so no routing template.</li>
+        <li><strong>PowerPoint.</strong> <code>pptx_processor</code> reads each slide into objects in slide coordinates
+          (group scaling, rotation, one stacking order), reads charts, SmartArt, equations, tables and connectors from the
+          file, and scores a slide only by what is present and unreadable. It describes each visible picture from its
+          original bytes with parallel Bedrock calls (limits in its manifest), so a slide whose pictures were described
+          stays <code>native_pptx</code> with no page image; what Vision could not describe is rendered as a crop.
+          <code>exclude_hidden_slides</code> and <code>exclude_slide_notes</code> in the manifest (both on) leave hidden
+          slides and notes unread. Artifacts, including each picture's original bytes, are written under the job's or
+          operation's private prefix.</li>
         <li><strong>Routing policy.</strong> Office templates use a zero-route policy. Policies are pinned inside the
           configuration release and cannot be supplied or overridden by a request caller.</li>
         <li><strong>Where it lives.</strong> <code>deployment/s3_files/manifests/document_intake_router.json</code>,

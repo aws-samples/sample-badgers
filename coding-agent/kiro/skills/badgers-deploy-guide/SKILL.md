@@ -34,6 +34,15 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
 
 - Prompt-only edit: 3, then 4 (and 5/6 if schemas or agent config changed).
 - Foundation code edit: 1, then 4.
+- Audit trail (call_log in the foundation, run profile in the report builder, agent timeline in the UI):
+  1, 4, then 7 and 8. Step 8 deploys the ECS stack, which carries the UI role's write to
+  `reports/*/agent-trace.json`. No step 3: the new fields are additive.
+- LLM Cost on reports: the Reports page and the agent timeline in the download need only 7, then 8. Exact per-model
+  tokens (`by_model`) need 1 and 4; cost on each page and in the downloaded report's own tables needs 4 (the
+  report Lambda reads `config/model_registry.json` with the role it already has). Older reports show "—" where
+  usage was never stored. No step 3.
+- Chat tool selection (`tool_selection.py`, `enabled_tools`): 6 (runtime image), then 7 and 8. No step 3 or 5; the
+  Gateway and the prompt are unchanged.
 - UI-only edit: 7, then 8.
 - New specialist: 3, 4, 5 (and 2 if infra/IAM changed).
 - Container Lambda `Inactive` / `ImageDeleted` (gateway says "not ready or has a resource conflict"): the
@@ -47,6 +56,12 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
   (seconds or minutes; unlisted specialists keep 840 s / 14 min; saved the same way).
 - Xlsx Vision limits (`max_visual_objects`, `vision_concurrency`, `vision_call_timeout_seconds`,
   `vision_max_attempts`, `vision_time_reserve_seconds` in `manifests/xlsx_processor.json`): 3, then 4, 5, 6.
+  The same five settings, and `exclude_hidden_slides` / `exclude_slide_notes`, live in `manifests/pptx_processor.json`.
+- PPTX processor or report Lambda code only: 4. Report reader (`ui/`): 7, then 8. Anything under `s3_files/` (manifest,
+  prompts, schemas, the agent prompt): 3, then 4, 5, 6.
+- Step 3 stops with `The saved model mapping does not cover: NAME`: a specialist gained a model after the mapping
+  was saved. Run `./deploy.sh models map resolve --state .deploy-state/<ID>.json --profile <product>` and then
+  `confirm` (both only change the saved state), then step 3 again.
 
 ## State and profiles
 

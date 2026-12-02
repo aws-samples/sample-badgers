@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
 import { S3Client } from '@aws-sdk/client-s3';
+import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { mountCoreRoutes } from './core.js';
+import { mountCoreRoutes, parseEnabledTools } from './core.js';
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'badgers-core-routes-'));
 process.env.CHAT_LOGS_DIR = join(tempRoot, 'chat_sessions');
@@ -256,6 +257,32 @@ test('evaluator routes are scoped to the authenticated caller and never accept a
         assert.equal(writes.length, 1);
         assert.equal(writes[0].Key, `evaluations/${ownerDir('alice-sub')}/alice-eval/session_evaluation.json`);
         assert.match(writes[0].Body, /result\.xml/);
+
+        // A session id that could steer the key (a path, a space, the wrong length) is refused
+        // before anything is looked up or written.
+        for (const sid of ['../bob-eval', 'alice-eval/../bob-eval', 'alice-eval/x', 'a b', 'x'.repeat(129)]) {
+            const hostile = await invoke('PUT /api/eval/sessions/:sid/ratings', {
+                user: { sub: 'alice-sub' },
+                params: { sid },
+                body: { result_index: 0, responses: { overall_accuracy: 'Perfect' } },
+            });
+            assert.equal(hostile.statusCode, 400, `session id ${JSON.stringify(sid.slice(0, 24))} is refused`);
+        }
+        // What is stored is a few short answers: an object, and not an oversized one.
+        for (const responses of [['not', 'an', 'object'], 'text', null]) {
+            const wrongShape = await invoke('PUT /api/eval/sessions/:sid/ratings', {
+                user: { sub: 'alice-sub' }, params: { sid: 'alice-eval' }, body: { result_index: 0, responses },
+            });
+            assert.equal(wrongShape.statusCode, 400);
+        }
+        const oversized = await invoke('PUT /api/eval/sessions/:sid/ratings', {
+            user: { sub: 'alice-sub' },
+            params: { sid: 'alice-eval' },
+            body: { result_index: 0, responses: { notes: 'x'.repeat(70 * 1024) } },
+        });
+        assert.equal(oversized.statusCode, 413);
+        assert.deepEqual(oversized.body, { error: 'Evaluation responses are too large' });
+        assert.equal(writes.length, 1, 'none of the refused requests wrote anything');
     } finally {
         S3Client.prototype.send = originalS3;
         DynamoDBDocumentClient.prototype.send = originalDdb;
@@ -497,4 +524,296 @@ test('a report made of native pages, which have no page image, still loads', asy
     } finally {
         S3Client.prototype.send = original;
     }
+});
+
+test('workbook pictures are served by position from the callers own report only', async () => {
+    const prefix = `reports/${ownerDir('alice-sub')}/rep3/`;
+    const pictureKey = `${prefix}pages/page-1-picture-1.png`;
+    const svgKey = `${prefix}pages/page-1-picture-2.png`;
+    const objects = new Map();
+    const manifest = (pictures) => ({
+        owner_sub: 'alice-sub',
+        report_id: 'rep3',
+        manifest_key: `${prefix}manifest.json`,
+        html_key: `${prefix}report.html`,
+        pages: [{
+            page_number: '1',
+            processing_mode: 'native_xlsx',
+            image_key: '',
+            spine_key: `${prefix}pages/page-1.xml`,
+            workbook_pictures: pictures,
+        }],
+    });
+    objects.set(`${prefix}manifest.json`, JSON.stringify(manifest([
+        { object_id: 'drawing-3', image_key: pictureKey, content_type: 'image/png' },
+        { object_id: 'drawing-4', image_key: svgKey, content_type: 'image/svg+xml' },
+        { object_id: 'no-key' },
+    ])));
+    objects.set(pictureKey, 'PNGBYTES');
+    objects.set(svgKey, '<svg onload="alert(1)"/>');
+
+    const original = S3Client.prototype.send;
+    S3Client.prototype.send = async function send(command) {
+        const body = objects.get(command.input.Key);
+        if (body === undefined) throw new Error('NoSuchKey');
+        return { Body: { transformToString: async () => body, transformToByteArray: async () => Buffer.from(body) } };
+    };
+    const response = () => ({
+        statusCode: 200, headers: {}, body: undefined, headersSent: false,
+        status(code) { this.statusCode = code; return this; },
+        json(body) { this.body = body; return this; },
+        setHeader(key, value) { this.headers[key] = value; },
+        send(body) { this.body = body; return this; },
+    });
+    const picture = 'GET /api/reports/:reportId/pages/:pageNumber/pictures/:pictureIndex/image';
+    const get = async (sub, params) => {
+        const res = response();
+        await routes.get(picture)({ user: { sub }, params: { reportId: 'rep3', pageNumber: '1', ...params } }, res);
+        return res;
+    };
+    try {
+        const ok = await get('alice-sub', { pictureIndex: '0' });
+        assert.equal(ok.statusCode, 200);
+        assert.equal(ok.headers['Content-Type'], 'image/png');
+        assert.equal(String(ok.body), 'PNGBYTES');
+
+        const odd = await get('alice-sub', { pictureIndex: '1' });
+        assert.equal(odd.statusCode, 200);
+        assert.equal(odd.headers['Content-Type'], 'image/png', 'a type outside the image allowlist is never echoed');
+
+        assert.equal((await get('alice-sub', { pictureIndex: '2' })).statusCode, 404, 'an entry without a key has nothing to serve');
+        assert.equal((await get('alice-sub', { pictureIndex: '9' })).statusCode, 404, 'a position past the list is not found');
+        assert.equal((await get('alice-sub', { pictureIndex: '../1' })).statusCode, 400, 'only a plain number is a position');
+        assert.equal((await get('alice-sub', { pictureIndex: '-1' })).statusCode, 400);
+        assert.equal((await get('bob-sub', { pictureIndex: '0' })).statusCode, 404, 'another user cannot read the report');
+        assert.equal((await get('alice-sub', { pictureIndex: '0', pageNumber: '7' })).statusCode, 404, 'an unknown page is not found');
+
+        objects.set(`${prefix}manifest.json`, JSON.stringify(manifest([{ image_key: 'reports/someone-else/rep3/p.png', content_type: 'image/png' }])));
+        assert.equal((await get('alice-sub', { pictureIndex: '0' })).statusCode, 500, 'a picture outside the report is refused');
+    } finally {
+        S3Client.prototype.send = original;
+    }
+});
+
+
+test('the agent timeline is rebuilt from the sessions trace, stored once complete, and then read back', async () => {
+    const prefix = `reports/${ownerDir('alice-sub')}/rep4/`;
+    const SESSION = 'ws-session-48052e5f-98e4-4984-93f7-7f0872e2c728';
+    const TRACE = '6b0dc1cb24a5dcc04c01713430272ee6';
+    const objects = new Map();
+    const manifest = (extra = {}) => ({
+        owner_sub: 'alice-sub', report_id: 'rep4', manifest_key: `${prefix}manifest.json`, html_key: `${prefix}report.html`,
+        session_id: SESSION, created_at: '2026-11-30T18:35:32.035927+00:00',
+        run_profile: { started_at: '2026-11-30T18:34:57.066323+00:00' },
+        pages: [], ...extra,
+    });
+    objects.set(`${prefix}manifest.json`, JSON.stringify(manifest()));
+    objects.set(`${prefix}report.html`, '<main>before <!--BADGERS_AGENT_TRACE--> after</main>');
+
+    const T0 = 1796063696000000000n;
+    const span = (name, op, offsetS, durS, extra = {}) => ({
+        name, op, startTimeUnixNano: String(T0 + BigInt(Math.round(offsetS * 1e9))), durationNano: String(Math.round(durS * 1e9)), ...extra,
+    });
+    let spans = [
+        span('invoke_agent PDFAnalysisAgent', 'invoke_agent', 0, 10, { in_tokens: '300', out_tokens: '30', model: 'us.anthropic.claude-opus-4-7' }),
+        span('chat', 'chat', 0.1, 2, { in_tokens: '100', out_tokens: '10', model: 'us.anthropic.claude-opus-4-7' }),
+        span('chat us.anthropic.claude-opus-4-7', 'chat', 0.2, 1.8, { in_tokens: '100', out_tokens: '10', model: 'us.anthropic.claude-opus-4-7' }),
+        span('execute_tool xlsx-processor___process_xlsx_tool', 'execute_tool', 2.5, 5, { tool: 'xlsx-processor___process_xlsx_tool' }),
+        span('chat', 'chat', 7.6, 2, { in_tokens: '200', out_tokens: '20', model: 'us.anthropic.claude-opus-4-7' }),
+    ];
+    const asRows = list => list.map(item => Object.entries(item).map(([field, value]) => ({ field, value: String(value) })));
+    const queries = [];
+    const puts = [];
+    const originalS3 = S3Client.prototype.send;
+    const originalLogs = CloudWatchLogsClient.prototype.send;
+    S3Client.prototype.send = async function send(command) {
+        if (command.constructor.name === 'PutObjectCommand') {
+            puts.push(command.input);
+            objects.set(command.input.Key, command.input.Body);
+            return {};
+        }
+        const body = objects.get(command.input.Key);
+        if (body === undefined) throw new Error('NoSuchKey');
+        return { Body: { transformToString: async () => body, transformToByteArray: async () => Buffer.from(body) } };
+    };
+    CloudWatchLogsClient.prototype.send = async function send(command) {
+        if (command.constructor.name === 'StartQueryCommand') {
+            queries.push(command.input.queryString);
+            return { queryId: String(queries.length) };
+        }
+        const text = queries[Number(command.input.queryId) - 1];
+        return {
+            status: 'Complete',
+            results: text.includes('stats count')
+                ? asRows([{ traceId: TRACE, spans: 850, first: T0 - 1000000000n, last: T0 + 12000000000n }])
+                : asRows(spans),
+        };
+    };
+    const response = () => ({
+        statusCode: 200, headers: {}, body: undefined, headersSent: false,
+        status(code) { this.statusCode = code; return this; },
+        json(body) { this.body = body; return this; },
+        setHeader(key, value) { this.headers[key] = value; },
+        send(body) { this.body = body; return this; },
+    });
+    const get = async (path, sub = 'alice-sub', reportId = 'rep4') => {
+        const res = response();
+        await routes.get(path)({ user: { sub }, params: { reportId } }, res);
+        return res;
+    };
+    const route = 'GET /api/reports/:reportId/agent-trace';
+    try {
+        const first = await get(route);
+        assert.equal(first.statusCode, 200);
+        assert.equal(first.body.available, true);
+        assert.equal(first.body.complete, true);
+        assert.deepEqual(
+            [first.body.totals.model_calls, first.body.totals.tool_calls, first.body.totals.input_tokens, first.body.totals.output_tokens],
+            [2, 1, 300, 30],
+        );
+        assert.equal(queries.length, 2, 'one query for the traces of the session, one for the spans of that trace');
+        assert.ok(queries[0].includes(SESSION) && queries[1].includes(TRACE));
+        assert.equal(puts.length, 1);
+        assert.equal(puts[0].Key, `${prefix}agent-trace.json`, 'stored inside the report folder of the owner');
+
+        const again = await get(route);
+        assert.equal(again.body.stored, true, 'read back from the stored copy');
+        assert.equal(queries.length, 2, 'a stored trace is not queried again');
+
+        const download = await get('GET /api/reports/:reportId/download');
+        assert.ok(String(download.body).includes('Agent timeline') && !String(download.body).includes('BADGERS_AGENT_TRACE'));
+        assert.ok(String(download.body).includes('before ') && String(download.body).includes(' after'));
+
+        assert.equal((await get(route, 'bob-sub')).statusCode, 404, 'another user cannot reach the report or its trace');
+
+        // A trace still arriving (the agent span reports more tokens than the turns seen) is not stored.
+        objects.delete(`${prefix}agent-trace.json`);
+        puts.length = 0;
+        spans = spans.slice(0, 4);
+        const partialReport = await get(route);
+        assert.equal(partialReport.body.available, true);
+        assert.equal(partialReport.body.complete, false);
+        assert.equal(puts.length, 0, 'an incomplete trace is never stored');
+
+        // The session id is only ever taken from the owner's manifest and must look like one.
+        const hostilePrefix = `reports/${ownerDir('alice-sub')}/rep5/`;
+        objects.set(`${hostilePrefix}manifest.json`, JSON.stringify({
+            ...manifest({ session_id: 'x" | stats count(*) #' }), report_id: 'rep5',
+            manifest_key: `${hostilePrefix}manifest.json`, html_key: `${hostilePrefix}report.html`,
+        }));
+        queries.length = 0;
+        const hostile = await get(route, 'alice-sub', 'rep5');
+        assert.equal(hostile.body.available, false);
+        assert.equal(queries.length, 0, 'a session id that is not well formed reaches no query');
+    } finally {
+        S3Client.prototype.send = originalS3;
+        CloudWatchLogsClient.prototype.send = originalLogs;
+    }
+});
+
+
+test('requests for the same agent trace share one set of queries, and a stuck query cannot hold a download', async () => {
+    const prefix = `reports/${ownerDir('alice-sub')}/rep6/`;
+    const SESSION = 'ws-session-aaaaaaaa-0000-0000-0000-000000000001';
+    const TRACE = 'f'.repeat(32);
+    const objects = new Map();
+    objects.set(`${prefix}manifest.json`, JSON.stringify({
+        owner_sub: 'alice-sub', report_id: 'rep6', manifest_key: `${prefix}manifest.json`, html_key: `${prefix}report.html`,
+        session_id: SESSION, created_at: '2026-11-30T18:35:32+00:00', run_profile: { started_at: '2026-11-30T18:34:57+00:00' }, pages: [],
+    }));
+    objects.set(`${prefix}report.html`, '<main>before <!--BADGERS_AGENT_TRACE--> after</main>');
+    const T0 = 1796063696000000000n;
+    const spans = [
+        { name: 'invoke_agent X', op: 'invoke_agent', startTimeUnixNano: String(T0), durationNano: '5000000000', in_tokens: '10', out_tokens: '1', model: 'm' },
+        { name: 'chat', op: 'chat', startTimeUnixNano: String(T0 + 100000000n), durationNano: '2000000000', in_tokens: '10', out_tokens: '1', model: 'm' },
+    ];
+    const asRows = list => list.map(item => Object.entries(item).map(([field, value]) => ({ field, value: String(value) })));
+    const queries = [];
+    const puts = [];
+    let hold = true;
+    process.env.AGENT_TRACE_DOWNLOAD_WAIT_MS = '150';
+    const originalS3 = S3Client.prototype.send;
+    const originalLogs = CloudWatchLogsClient.prototype.send;
+    S3Client.prototype.send = async function send(command) {
+        if (command.constructor.name === 'PutObjectCommand') {
+            puts.push(command.input);
+            objects.set(command.input.Key, command.input.Body);
+            return {};
+        }
+        const body = objects.get(command.input.Key);
+        if (body === undefined) throw new Error('NoSuchKey');
+        return { Body: { transformToString: async () => body, transformToByteArray: async () => Buffer.from(body) } };
+    };
+    CloudWatchLogsClient.prototype.send = async function send(command) {
+        if (command.constructor.name === 'StartQueryCommand') {
+            queries.push(command.input.queryString);
+            return { queryId: String(queries.length) };
+        }
+        if (hold) return { status: 'Running' };
+        const text = queries[Number(command.input.queryId) - 1];
+        return {
+            status: 'Complete',
+            results: text.includes('stats count')
+                ? asRows([{ traceId: TRACE, spans: 2, first: T0 - 1000000000n, last: T0 + 6000000000n }])
+                : asRows(spans),
+        };
+    };
+    const response = () => ({
+        statusCode: 200, headers: {}, body: undefined, headersSent: false,
+        status(code) { this.statusCode = code; return this; },
+        json(body) { this.body = body; return this; },
+        setHeader(key, value) { this.headers[key] = value; },
+        send(body) { this.body = body; return this; },
+    });
+    const get = async path => {
+        const res = response();
+        await routes.get(path)({ user: { sub: 'alice-sub' }, params: { reportId: 'rep6' } }, res);
+        return res;
+    };
+    try {
+        const viewer = get('GET /api/reports/:reportId/agent-trace');          // the card asks, and waits
+        const started = Date.now();
+        const download = await get('GET /api/reports/:reportId/download');     // a download asks while that is running
+        assert.ok(Date.now() - started < 3000, 'the download gave up waiting at its ceiling');
+        assert.ok(String(download.body).includes('took too long'), 'and said why');
+        assert.ok(String(download.body).includes('before ') && String(download.body).includes(' after'), 'the rest of the report is intact');
+        assert.equal(queries.length, 1, 'the download joined the query already running');
+
+        hold = false;                                                           // the trace arrives
+        const finished = await viewer;
+        assert.equal(finished.body.complete, true);
+        assert.equal(queries.length, 2, 'one query for the traces, one for the spans, for both callers');
+        assert.equal(puts.length, 1, 'stored once, so the next request is instant');
+        const next = await get('GET /api/reports/:reportId/agent-trace');
+        assert.equal(next.body.stored, true);
+        assert.equal(queries.length, 2);
+    } finally {
+        hold = false;
+        delete process.env.AGENT_TRACE_DOWNLOAD_WAIT_MS;
+        S3Client.prototype.send = originalS3;
+        CloudWatchLogsClient.prototype.send = originalLogs;
+    }
+});
+
+test('the per-turn tool selection is absent, a cleaned list, or rejected', () => {
+    assert.equal(parseEnabledTools(undefined), null);
+    assert.equal(parseEnabledTools(null), null);
+    assert.deepEqual(parseEnabledTools(['full-text', 'table', 'full-text']), ['full-text', 'table']);
+    // An agent with no tools cannot run, so an empty selection is refused.
+    assert.equal(parseEnabledTools([]), false);
+    assert.equal(parseEnabledTools('full-text'), false);
+    assert.equal(parseEnabledTools({ 0: 'full-text' }), false);
+    assert.equal(parseEnabledTools(['full-text', 3]), false);
+    assert.equal(parseEnabledTools(['bad name']), false);
+    assert.equal(parseEnabledTools(['a/b']), false);
+    assert.equal(parseEnabledTools(Array.from({ length: 201 }, (_, i) => `t${i}`)), false);
+});
+
+test('chat refuses a malformed tool selection before it opens a stream', async () => {
+    const res = await invoke('POST /api/chat', {
+        user: { sub: 'alice-sub' },
+        body: { message: 'hi', session_id: 'sess-1', enabled_tools: [] },
+    });
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.error, 'Invalid enabled_tools');
 });

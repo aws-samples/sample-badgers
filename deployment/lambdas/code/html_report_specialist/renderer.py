@@ -10,6 +10,8 @@ from xml.sax.saxutils import escape as xml_escape, quoteattr
 
 from foundation.document_keywords import roll_up, to_xml as keywords_to_xml
 
+import llm_cost
+
 
 def _e(value: Any) -> str:
     return html.escape(str(value or ""), quote=True)
@@ -18,14 +20,19 @@ def _e(value: Any) -> str:
 def _page_card(page: dict[str, Any], index: int) -> str:
     dots = "".join('<i class="dot"></i>' for _ in page["specialists"])
     native_mode = page.get("processing_mode")
-    native_page = native_mode in {"native_pdf", "native_docx", "native_xlsx"}
-    native_label = {"native_pdf": "Native PDF", "native_xlsx": "Native XLSX"}.get(
+    native_page = native_mode in {"native_pdf", "native_docx", "native_xlsx", "native_pptx"}
+    native_label = {
+        "native_pdf": "Native PDF",
+        "native_xlsx": "Native XLSX",
+        "native_pptx": "Native PPTX",
+    }.get(
         native_mode, "Native DOCX"
     )
     analyzed = int((page.get("workbook_picture_summary") or {}).get("analyzed", 0))
     note = (
         f"{analyzed} picture{'' if analyzed == 1 else 's'} analyzed"
-        if native_mode == "native_xlsx"
+        if native_mode == "native_xlsx" or (native_mode == "native_pptx" and analyzed)
+        else "no slide image" if native_mode == "native_pptx"
         else "no Vision image"
     )
     thumbnail = (
@@ -39,6 +46,42 @@ def _page_card(page: dict[str, Any], index: int) -> str:
 <div class="page-meta"><div><b>Page {_e(page['page_number'])}</b><span class="ok">{status}</span></div>
 <p>{_e(page['summary'])}</p><div class="dots">{dots}</div>
 <button data-open="{index}">Open page comparison</button></div></article>"""
+
+
+def _deck_panel_html(report: dict[str, Any]) -> str:
+    """The overview's account of a PowerPoint deck as a whole; empty for any other document."""
+    deck = report.get("deck_summary")
+    if not isinstance(deck, dict) or deck.get("kind") != "pptx":
+        return ""
+    pictures = deck.get("pictures") or {}
+    vision = deck.get("vision") or {}
+    hidden = int(deck.get("hidden_slides") or 0)
+    rows = [
+        ("Slides", f"{deck.get('slides', 0)} in the deck · {deck.get('included_slides', 0)} analyzed"),
+        ("Hidden slides", (f"{hidden} hidden · " + ("left out of the analysis" if deck.get("hidden_slides_excluded") else "read")
+                           + " (slide numbers are in each page's raw XML)") if hidden else "none"),
+        ("Speaker notes", "left out" if deck.get("notes_excluded") else "read"),
+        ("Charts read from the file", str(deck.get("charts_read_from_file", 0))),
+        ("Pictures", f"{pictures.get('described', 0)} described from their original bytes · {pictures.get('not_analyzed', 0)} not analyzed"),
+        ("Vision", f"{vision.get('model_id') or '—'} · {vision.get('calls', 0)} calls ({vision.get('calls_failed', 0)} failed) · "
+                   f"{vision.get('input_tokens', 0)} tokens in · {vision.get('output_tokens', 0)} out"),
+    ]
+    facts = "".join(f"<dt>{_e(label)}</dt><dd>{_e(value)}</dd>" for label, value in rows)
+    undescribed = "".join(
+        f"<li>{_e(item.get('name'))} (slide{'s' if len(item.get('slides') or []) != 1 else ''} "
+        f"{_e(', '.join(str(n) for n in item.get('slides') or []))}) — {_e(item.get('reason') or 'no reason recorded')}</li>"
+        for item in pictures.get("not_analyzed_items") or []
+    )
+    template = "".join(
+        f"<li><b>{_e(item.get('source'))}</b> {_e(item.get('text'))}</li>" for item in deck.get("template_text") or []
+    )
+    return (
+        '<article class="card audit-card"><h2>PowerPoint deck</h2>'
+        f"<dl>{facts}</dl>"
+        + (f"<h3>Pictures not analyzed</h3><ul>{undescribed}</ul>" if undescribed else "")
+        + (f"<h3>Text on the masters and layouts (listed once)</h3><ul>{template}</ul>" if template else "")
+        + "</article>"
+    )
 
 
 def _tree(page: dict[str, Any]) -> str:
@@ -162,15 +205,193 @@ def _keyword_lines(keywords: dict[str, Any]) -> list[str]:
     return lines
 
 
-def render_report(report: dict[str, Any]) -> str:
-    """Render a complete offline HTML document from a validated report model."""
-    pages = report["pages"]
-    cards = "".join(_page_card(page, index) for index, page in enumerate(pages))
-    audit_rows = "".join(
-        f"""<div class="audit-row"><b>P{_e(page['page_number'])}</b><span>{len(page['specialists'])} specialists · {len(page['elements'])} elements · page spine retained</span><button data-open="{index}">View →</button></div>"""
-        for index, page in enumerate(pages)
+def _secs(value: Any) -> str:
+    """A duration in seconds as the reader wants it: 9.6 s, or 2 m 05 s."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return "—"
+    if value < 60:
+        return f"{value:.1f} s"
+    minutes, seconds = divmod(int(round(value)), 60)
+    return f"{minutes} m {seconds:02d} s"
+
+
+def _num(value: Any) -> str:
+    return f"{int(value):,}" if isinstance(value, (int, float)) and not isinstance(value, bool) else "—"
+
+
+_KIND_LABELS = {
+    "native": "Python (no model)",
+    "model": "Model specialists",
+    "assembly": "Report assembly",
+    "vision": "Vision (Bedrock)",
+    "storage": "Storage",
+    "other": "Other",
+}
+
+
+def _tile(label: str, value: str) -> str:
+    return f'<div class="stat"><label>{_e(label)}</label><b>{_e(value)}</b></div>'
+
+
+def _workbook_profile_html(page_number: Any, profile: dict[str, Any]) -> str:
+    """One workbook's (or one deck's) split between native extraction and Vision, with the calls and tokens."""
+    deck = profile.get("specialist") == "pptx_processor"
+    native = profile.get("native") if isinstance(profile.get("native"), dict) else {}
+    vision = profile.get("vision") if isinstance(profile.get("vision"), dict) else {}
+    totals = vision.get("totals") if isinstance(vision.get("totals"), dict) else {}
+    by_kind = profile.get("seconds_by_kind") if isinstance(profile.get("seconds_by_kind"), dict) else {}
+    tokens_note = "" if totals.get("tokens_complete", True) else " (a call returned no usage, so this is a floor)"
+    tiles = "".join(
+        [
+            _tile("Total", _secs(profile.get("total_seconds"))),
+            _tile("Python", _secs(by_kind.get("native"))),
+            _tile("Vision", _secs(by_kind.get("vision"))),
+            _tile("Calls", _num(totals.get("calls"))),
+            _tile("Tokens in", _num(totals.get("input_tokens"))),
+            _tile("Tokens out", _num(totals.get("output_tokens"))),
+        ]
     )
+    native_rows = "".join(
+        f"<dt>{_e(key.replace('_', ' '))}</dt><dd>{_e(_num(value))}</dd>"
+        for key, value in native.items()
+    )
+    phase_rows = "".join(
+        f"<tr><td>{_e(phase.get('name'))}</td><td>{_e(_KIND_LABELS.get(str(phase.get('kind')), phase.get('kind')))}</td>"
+        f"<td>{_e(_secs(phase.get('seconds')))}</td></tr>"
+        for phase in profile.get("phases", [])
+        if isinstance(phase, dict)
+    )
+    call_rows = "".join(
+        f"<tr><td>{_e(call.get('object_id'))}</td><td>{_e(call.get('sheet_name'))}</td><td>{_e(call.get('status'))}</td>"
+        f"<td>{_e(_secs(call.get('seconds')))}</td><td>{_e(_num(call.get('input_tokens')))}</td>"
+        f"<td>{_e(_num(call.get('output_tokens')))}</td></tr>"
+        for call in vision.get("calls", [])
+        if isinstance(call, dict)
+    )
+    return (
+        f'<article class="card audit-card"><h2>{"PowerPoint processing — whole deck (shown with page " + str(page_number) + ")" if deck else "Workbook processing — page " + str(page_number)}</h2>'
+        f'<div class="stats">{tiles}</div>'
+        f'<p class="muted">Model {_e(vision.get("model_id") or "—")} · configuration release '
+        f'{_e(profile.get("config_release") or "—")} · {_e(totals.get("calls_complete", 0))} of '
+        f'{_e(totals.get("calls", 0))} Vision calls completed · longest call {_e(_secs(totals.get("call_seconds_longest")))}'
+        f'{_e(tokens_note)}. Total excludes the final writes of the analysis files.</p>'
+        f'<h3>Read natively (Python, no model)</h3><dl>{native_rows}</dl>'
+        f'<h3>Phases</h3><table class="tbl"><tr><th>Phase</th><th>Kind</th><th>Time</th></tr>{phase_rows}</table>'
+        f'<h3>Vision calls</h3><table class="tbl"><tr><th>Picture</th><th>{"Slide" if deck else "Sheet"}</th><th>Status</th>'
+        f"<th>Time</th><th>In</th><th>Out</th></tr>{call_rows}</table></article>"
+    )
+
+
+# The agent's own timeline cannot be in the report as built: the agent is still running when the
+# report is made. The app puts it here when the report is downloaded.
+AGENT_TRACE_MARKER = "<!--BADGERS_AGENT_TRACE-->"
+
+
+def _run_profile_html(report: dict[str, Any], prices: Any = None) -> str:
+    """The audit view's account of the run: a timeline, time by kind of work, and the workbook split."""
+    run = report.get("run_profile") if isinstance(report.get("run_profile"), dict) else {}
+    steps = [step for step in run.get("steps", []) if isinstance(step, dict)]
+    workbook = [
+        (page.get("page_number"), page["processing_profile"])
+        for page in report.get("pages", [])
+        if isinstance(page.get("processing_profile"), dict) and page["processing_profile"]
+    ]
+    if not steps and not workbook:
+        return AGENT_TRACE_MARKER + (
+            '<article class="card audit-card"><h2>Run profile</h2>'
+            '<p class="muted">This report was built before run profiling existed, so it has no timeline.</p></article>'
+        )
+    wall = run.get("wall_seconds")
+    scale = float(wall) if isinstance(wall, (int, float)) and wall > 0 else None
+    by_kind = run.get("seconds_by_kind") if isinstance(run.get("seconds_by_kind"), dict) else {}
+    tiles = _tile("Wall time", _secs(wall)) + "".join(
+        _tile(_KIND_LABELS.get(kind, kind), _secs(seconds)) for kind, seconds in by_kind.items()
+    ) + _tile("Between steps", _secs(run.get("between_steps_seconds")))
+    model = run.get("model_totals") if isinstance(run.get("model_totals"), dict) else {}
+    if model.get("calls"):
+        floor = " or more" if model.get("tokens_incomplete") else ""
+        tiles += (
+            _tile("Specialist model calls", _num(model.get("calls")))
+            + _tile("Tokens in" + floor, _num(model.get("input_tokens")))
+            + _tile("Tokens out" + floor, _num(model.get("output_tokens")))
+        )
+    step_costs = [llm_cost.step_cost(step.get("usage"), prices) for step in steps]
+    specialist_cost = llm_cost.merge(step_costs)
+    if steps:
+        tiles += _tile("Specialist LLM Cost", llm_cost.format_cost(specialist_cost))
+    rows = []
+    for step, cost in zip(steps, step_costs):
+        offset = step.get("offset_seconds") or 0
+        seconds = step.get("seconds") or 0
+        left = min(max(offset / scale * 100, 0), 100) if scale else 0
+        width = min(max(seconds / scale * 100, 0.8), 100 - left) if scale else 0
+        kind = str(step.get("kind") or "other")
+        css_kind = kind if kind in _KIND_LABELS else "other"
+        usage = step.get("usage") if isinstance(step.get("usage"), dict) else {}
+        rows.append(
+            f"<tr><td>{_e(step.get('specialist'))}</td><td>{_e(_KIND_LABELS.get(kind, kind))}</td>"
+            f"<td>+{_e(_secs(offset))}</td><td>{_e(_secs(seconds))}</td>"
+            f"<td>{_e(_num(usage.get('calls')) if usage else '—')}</td>"
+            f"<td>{_e(_num(usage.get('input_tokens')) if usage else '—')}</td>"
+            f"<td>{_e(_num(usage.get('output_tokens')) if usage else '—')}</td>"
+            f'<td title="{_e(llm_cost.cost_note(cost))}">{_e(llm_cost.format_cost(cost))}</td>'
+            f'<td class="tlcell"><div class="tl"><i class="{css_kind}" style="left:{left:.2f}%;width:{width:.2f}%"></i></div></td></tr>'
+        )
+    timeline = (
+        '<article class="card audit-card"><h2>Run timeline</h2>'
+        f'<div class="stats">{tiles}</div>'
+        '<p class="muted">Each step as its own job record shows it; steps can overlap. Kinds are assigned by step name. '
+        '"Between steps" is wall time outside every recorded step: the orchestrating agent ran then, and its model calls '
+        'and tokens are not itemized here. LLM Cost is an estimate: recorded tokens times list price per million tokens; '
+        'a step that calls no model is $0.00, and a "+" means a model had no price or a call returned no usage.</p>'
+        '<table class="tbl"><tr><th>Step</th><th>Kind</th><th>Start</th><th>Time</th><th>Calls</th><th>In</th><th>Out</th><th>LLM Cost</th><th></th></tr>'
+        f'{"".join(rows)}</table></article>'
+        if steps
+        else ""
+    )
+    return AGENT_TRACE_MARKER + timeline + "".join(_workbook_profile_html(number, profile) for number, profile in workbook)
+
+
+def render_report(report: dict[str, Any], prices: Any = None) -> str:
+    """Render a complete offline HTML document from a validated report model.
+
+    ``prices`` are per-million-token model prices for the LLM Cost figures; None shows them as unknown.
+    """
+    pages = report["pages"]
+    deck_panel = _deck_panel_html(report)
+    cards = "".join(_page_card(page, index) for index, page in enumerate(pages))
+    page_costs = [llm_cost.merge([llm_cost.audit_cost(record, prices) for record in page["audit"]]) for page in pages]
+    # Each recorded step once, however many pages list it; what no page lists is document-level work.
+    seen_records: set[tuple[Any, ...]] = set()
+    paged_records = []
+    for page in pages:
+        for record in page["audit"]:
+            key = (record.get("specialist"), record.get("started_at"), record.get("result_s3_key"))
+            if key not in seen_records:
+                seen_records.add(key)
+                paged_records.append(record)
+    run_steps = [s for s in (report.get("run_profile") or {}).get("steps", []) if isinstance(s, dict)]
+    paged_total = llm_cost.merge([llm_cost.audit_cost(record, prices) for record in paged_records])
+    run_total = llm_cost.merge([llm_cost.step_cost(step.get("usage"), prices) for step in run_steps])
+    unpaged = None
+    if run_steps and paged_total is not None and run_total is not None:
+        unpaged = llm_cost.Cost(
+            usd=max(run_total.usd - paged_total.usd, 0.0),
+            unpriced_models=list(run_total.unpriced_models),
+            approximate=run_total.approximate,
+            tokens_incomplete=run_total.tokens_incomplete,
+        )
+    audit_rows = "".join(
+        f"""<div class="audit-row"><b>P{_e(page['page_number'])}</b><span>{len(page['specialists'])} specialists · {len(page['elements'])} elements · page spine retained · <span title="{_e(llm_cost.cost_note(cost))}">LLM Cost {_e(llm_cost.format_cost(cost))}</span></span><button data-open="{index}">View →</button></div>"""
+        for index, (page, cost) in enumerate(zip(pages, page_costs))
+    )
+    if unpaged is not None:
+        audit_rows += (
+            '<div class="audit-row"><b>Doc</b><span title="' + _e(llm_cost.cost_note(unpaged)) + '">Not tied to a page '
+            "(intake, report build, deck-wide steps) · LLM Cost " + _e(llm_cost.format_cost(unpaged)) + "</span><span></span></div>"
+        )
     document_spine = report.get("document_index") or build_document_index(report)
+    run_profile_html = _run_profile_html(report, prices)
     client_pages = [
         {
             "page_number": page["page_number"],
@@ -184,9 +405,17 @@ def render_report(report: dict[str, Any]) -> str:
             "inspections": page.get("inspections", []),
             "workbook_pictures": page.get("workbook_pictures", []),
             "workbook_picture_summary": page.get("workbook_picture_summary", {}),
-            "audit": page["audit"],
+            # The recorded usage is large; the reader only needs each step's cost as text.
+            "audit": [
+                {**{k: v for k, v in record.items() if k != "usage"},
+                 "cost_text": llm_cost.format_cost(llm_cost.audit_cost(record, prices)),
+                 "cost_note": llm_cost.cost_note(llm_cost.audit_cost(record, prices))}
+                for record in page["audit"]
+            ],
+            "page_cost_text": llm_cost.format_cost(page_cost),
+            "page_cost_note": llm_cost.cost_note(page_cost),
         }
-        for page in pages
+        for page, page_cost in zip(pages, page_costs)
     ]
     page_json = json.dumps(client_pages, ensure_ascii=False)
     safe_page_json = (
@@ -205,6 +434,7 @@ def render_report(report: dict[str, Any]) -> str:
 .modal-head button{padding:4px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface2);cursor:pointer}
 .modal-body{margin:0;padding:16px;overflow:auto;font:12.5px/1.55 var(--mono);white-space:pre;color:var(--text);background:var(--surface2)}
 .modal-body.wrap{white-space:pre-wrap;word-break:break-word}
+.tbl{width:100%;border-collapse:collapse;font-size:10px;margin:6px 0 10px}.tbl th,.tbl td{padding:4px 6px;border-top:1px solid var(--border);text-align:left}.tbl th{color:var(--muted);font-weight:600;border-top:0}.tlcell{width:34%}.tl{position:relative;height:9px;background:var(--surface2);border-radius:5px}.tl i{position:absolute;top:0;height:9px;border-radius:5px;background:var(--accent)}.tl i.native{background:#00802f}.tl i.assembly,.tl i.tool{background:#8a6500}.audit-card h3{font-size:11px;margin:12px 0 4px}
 .tk-tag{color:#0b5cad}.tk-attr{color:#8a4b00}.tk-str{color:#0a7a3b}.tk-com{color:#7a7f87;font-style:italic}.tk-cdata{color:#7b3fb3}.tk-key{color:#0b5cad}.tk-num{color:#b3261e}.tk-lit{color:#7b3fb3}
 """
     script = r"""
@@ -215,7 +445,7 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 const dims=v=>Array.isArray(v)&&v.length===2?`${esc(v[0])}×${esc(v[1])} px`:'—';
 function show(id){$$('.view').forEach(v=>v.classList.remove('active'));$('#'+id).classList.add('active');$$('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===id))}
-function setImageMode(mode){const p=pages[index],inspection=(p.inspections||[])[selectedInspection],image=$('#page-image'),notice=$('#native-page-notice'),native=['native_pdf','native_docx','native_xlsx'].includes(p.processing_mode);let src='',alt='',context='durable report copy';if(native&&mode==='page'){image.hidden=true;notice.hidden=false;notice.textContent=p.processing_mode==='native_xlsx'?pictureNotice(p):'Native extraction retained this page’s semantic structure. Vision was not invoked.';$('#image-context').textContent=`${({native_pdf:'Native PDF',native_xlsx:'Native XLSX'})[p.processing_mode]||'Native DOCX'} extraction — ${p.processing_mode==='native_xlsx'?'pictures analyzed in the workbook step':'Vision not invoked'}`;$$('[data-image-mode]').forEach(b=>b.classList.toggle('active',b.dataset.imageMode==='page'));return}notice.hidden=true;image.hidden=false;if(mode==='enhanced'&&p.enhanced_image_data){src=`data:image/jpeg;base64,${p.enhanced_image_data}`;alt=`Enhanced page ${p.page_number}`}else if(mode==='inspection'&&inspection?.crop_data){src=`data:image/png;base64,${inspection.crop_data}`;alt=`Inspected crop ${inspection.region_id||''}`;context=inspection.region_id||'inspection crop'}else{mode='page';src=`data:image/jpeg;base64,${p.image_data}`;alt=`Analysis image for page ${p.page_number}`}imageMode=mode;image.src=src;image.alt=alt;$('#image-context').textContent=context;$$('[data-image-mode]').forEach(b=>b.classList.toggle('active',b.dataset.imageMode===mode))}
+function setImageMode(mode){const p=pages[index],inspection=(p.inspections||[])[selectedInspection],image=$('#page-image'),notice=$('#native-page-notice'),native=['native_pdf','native_docx','native_xlsx','native_pptx'].includes(p.processing_mode);let src='',alt='',context='durable report copy';if(native&&mode==='page'){image.hidden=true;notice.hidden=false;notice.textContent=p.processing_mode==='native_xlsx'?pictureNotice(p):p.processing_mode==='native_pptx'?pictureNotice(p):'Native extraction retained this page’s semantic structure. Vision was not invoked.';$('#image-context').textContent=`${({native_pdf:'Native PDF',native_xlsx:'Native XLSX',native_pptx:'Native PPTX'})[p.processing_mode]||'Native DOCX'} extraction — ${p.processing_mode==='native_xlsx'?'pictures analyzed in the workbook step':p.processing_mode==='native_pptx'?((p.workbook_pictures||[]).length?'pictures described from their original bytes in the planning step':'no pictures to describe'):'Vision not invoked'}`;$$('[data-image-mode]').forEach(b=>b.classList.toggle('active',b.dataset.imageMode==='page'));return}notice.hidden=true;image.hidden=false;if(mode==='enhanced'&&p.enhanced_image_data){src=`data:image/jpeg;base64,${p.enhanced_image_data}`;alt=`Enhanced page ${p.page_number}`}else if(mode==='inspection'&&inspection?.crop_data){src=`data:image/png;base64,${inspection.crop_data}`;alt=`Inspected crop ${inspection.region_id||''}`;context=inspection.region_id||'inspection crop'}else{mode='page';src=`data:image/jpeg;base64,${p.image_data}`;alt=`Analysis image for page ${p.page_number}`}imageMode=mode;image.src=src;image.alt=alt;$('#image-context').textContent=context;$$('[data-image-mode]').forEach(b=>b.classList.toggle('active',b.dataset.imageMode===mode))}
 function inspectionMarkup(p){const inspections=p.inspections||[];if(!inspections.length)return '<p class="muted">No region inspections were recorded for this page.</p>';return inspections.map((r,i)=>{const image=r.crop_data?`<img src="data:image/png;base64,${r.crop_data}" alt="Inspected crop ${esc(r.region_id||i+1)}">`:`<span>${esc(r.error||'Crop unavailable')}</span>`;const reading=r.reading?`<p><strong>Blind reading</strong>${esc(r.reading)}</p>`:'';const concern=r.concern?`<p><strong>Original concern</strong>${esc(r.concern)}</p>`:'';const notes=(Array.isArray(r.notes)?r.notes:[]).map(n=>`<small class="inspection-note">${esc(n)}</small>`).join('');return `<button class="inspection-card" data-inspection="${i}" ${r.crop_data?'':'disabled'}><div class="inspection-thumb">${image}</div><div class="inspection-body"><div class="inspection-title"><b>${esc(r.region_id||('Region '+(i+1)))}</b><em>${esc(r.confidence||(r.error?'ERROR':'UNRATED'))}${r.capped?' · CAPPED':''}</em></div>${reading}${concern}<dl><dt>Source</dt><dd>${dims(r.source_px_size)}</dd><dt>Output</dt><dd>${dims(r.output_px_size)}</dd><dt>Scale</dt><dd>${r.scale_factor==null?'—':`${esc(r.scale_factor)}×`} · ${esc(r.detail||'—')}</dd><dt>Flagged by</dt><dd>${esc(r.flagged_by||'—')}</dd></dl>${notes}</div></button>`}).join('')}
 const hlEsc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 function hlJson(src){return hlEsc(src).replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,(m,s,colon)=>s?`<span class="${colon?'tk-key':'tk-str'}">${s}</span>${colon||''}`:/^[tfn]/.test(m)?`<span class="tk-lit">${m}</span>`:`<span class="tk-num">${m}</span>`)}
@@ -225,11 +455,12 @@ function hlAuto(text){if(text.length>1500000)return hlEsc(text);const f=text.tri
 let modalText='',modalName='';
 function openOutput(i){const s=pages[index].specialists[i];if(!s||!s.output_text)return;modalText=s.output_text;modalName=(s.name||'specialist')+'-page-'+pages[index].page_number+(modalText.trim()[0]==='{'||modalText.trim()[0]==='['?'.json':'.xml');$('#out-title').textContent=(s.name||'specialist')+' · page '+pages[index].page_number;$('#out-meta').textContent=(s.output_bytes||modalText.length)+' bytes · '+(s.s3_uri||'');$('#out-body').innerHTML=hlAuto(modalText);$('#out-modal').hidden=false}
 function closeOutput(){$('#out-modal').hidden=true}
+function badges(e){const a=e.attrs;if(!a)return'';const b=[];if(a.bbox){const v=a.bbox.split(',').map(Number);if(v.length===4&&v.every(Number.isFinite))b.push(`at ${v[0].toFixed(2)}, ${v[1].toFixed(2)} · ${v[2].toFixed(2)}×${v[3].toFixed(2)}`)}if(a.visible_share&&Number(a.visible_share)<1)b.push(`${Math.round(Number(a.visible_share)*100)}% visible`);if(a.classification)b.push(a.classification+(a.confidence_percent?` ${a.confidence_percent}%`:''));if(a.requires_human_review==='true')b.push('review');if(a.chart_read==='incomplete')b.push('chart not fully read');return b.length?` <span class="muted">${b.map(esc).join(' · ')}</span>`:''}
 function pictureLink(p,id){const i=(p.workbook_pictures||[]).findIndex(q=>q.element_id&&q.element_id===id);return i<0?'':` <button class="spec-view" data-pic="${i}">view picture</button>`}
-function pictureNotice(p){const s=p.workbook_picture_summary||{},n=(p.workbook_pictures||[]).length,skipped=s.not_analyzed||[];return `Native XLSX extraction. ${n} embedded picture${n===1?'':'s'} analyzed by the workbook step`+(skipped.length?`; ${skipped.length} not analyzed (${skipped.map(x=>x.object_id).join(', ')})`:'')+(s.native_charts?`; ${s.native_charts} chart${s.native_charts===1?'':'s'} read natively rather than as pictures`:'')+'. Open the Pictures tab to see each picture next to its description.'}
-function picturesRender(p){const list=p.workbook_pictures||[],tab=$('[data-tab="pictures"]'),box=$('#pictures'),isXlsx=p.processing_mode==='native_xlsx';tab.hidden=!isXlsx;tab.textContent=`Pictures (${list.length})`;if(!isXlsx){box.innerHTML='';return}const s=p.workbook_picture_summary||{};const skipped=(s.not_analyzed||[]).map(x=>`<p class="muted"><strong>Not analyzed</strong>${esc(x.object_id)} (${esc(x.kind)}) — ${esc(x.reason||x.status)}</p>`).join('');const err=s.error?`<p class="muted"><strong>Pictures unavailable</strong>${esc(s.error)}</p>`:'';box.innerHTML=(list.length?list.map((q,i)=>`<button class="inspection-card" data-picture="${i}"><div class="inspection-thumb"><img src="data:${esc(q.content_type)};base64,${q.image_data}" alt="Picture ${esc(q.object_id)}"></div><div class="inspection-body"><div class="inspection-title"><b>${esc(q.object_id)}</b><em>${esc(q.confidence_grade)} · ${esc(q.confidence_percent)}%</em></div><p><strong>Where</strong>${esc(q.sheet_name)} ${esc(q.grid_span||'')} · ${esc(q.relation||'')}${q.element_id?` · spine block ${esc(q.element_id)}`:''}</p><p><strong>What it shows</strong>${esc(q.visual_summary)}</p><p><strong>Relationship to cells</strong>${esc(q.relationship_to_covered_cells)}</p>${(q.visible_text||[]).length?`<p><strong>Visible text</strong>${esc(q.visible_text.join(' · '))}</p>`:''}<small class="inspection-note">${esc(q.classification)}${q.requires_human_review?' · needs human review':''}</small></div></button>`).join(''):'<p class="muted">No pictures were analyzed for this workbook.</p>')+skipped+err;$$('[data-picture]').forEach(b=>b.onclick=()=>showPicture(Number(b.dataset.picture)))}
-function showPicture(i){const p=pages[index],q=(p.workbook_pictures||[])[i];if(!q)return;const image=$('#page-image');$('#native-page-notice').hidden=true;image.hidden=false;image.src=`data:${q.content_type};base64,${q.image_data}`;image.alt=`Picture ${q.object_id}`;$('#image-context').textContent=`${q.object_id} · ${q.sheet_name} ${q.grid_span||''}`;$$('[data-picture]').forEach(c=>c.classList.toggle('selected',Number(c.dataset.picture)===i))}
-function render(){const p=pages[index],native=['native_pdf','native_docx','native_xlsx'].includes(p.processing_mode),nativeLabel=({native_pdf:'Native PDF',native_xlsx:'Native XLSX'})[p.processing_mode]||'Native DOCX';selectedInspection=-1;$('#counter').textContent=`Page ${p.page_number} of ${pages.length}`;$('#prev').disabled=index===0;$('#next').disabled=index===pages.length-1;$('#page-summary').innerHTML=`<b>Page ${esc(p.page_number)} synthesis</b><br>${esc(p.summary)}`;$('#tree').innerHTML=p.elements.map(e=>`<div class="node" style="margin-left:${Math.min(e.depth||0,5)*16}px"><span class="tag">${esc(e.tag)}</span>${esc(e.text)}<small>${esc(e.id)}</small>${pictureLink(p,e.id)}</div>`).join('');$('#xml').textContent=p.xml;$('#results').innerHTML=p.specialists.map((s,n)=>{const view=s.output_text?`<button class="spec-view" data-spec="${n}">View XML</button>`:`<small class="muted">${s.output_status&&s.output_status!=='copied'?'output not retained ('+esc(s.output_status)+')':''}</small>`;return `<div class="result"><b>${esc(s.name||s)}</b><i>✓ COMPLETE</i> ${view}<br><small class="muted">${esc(s.s3_uri||'artifact retained')}</small></div>`}).join('');$$('.spec-view[data-spec]').forEach(b=>b.onclick=()=>openOutput(Number(b.dataset.spec)));$$('[data-pic]').forEach(b=>b.onclick=()=>showPicture(Number(b.dataset.pic)));$('#page-audit').innerHTML=(p.audit||[]).map(a=>{const tries=a.attempts||[];const detail=tries.length>1?tries.map((t,n)=>`<br><small class="muted">Attempt ${n+1}: ${esc(t.status)} · ${esc(t.started_at)} → ${esc(t.completed_at)}${t.error?' · '+esc(t.error):''}</small>`).join(''):`<br><small class="muted">${esc(a.started_at)} → ${esc(a.completed_at)}${a.error?' · '+esc(a.error):''}</small>`;return `<div class="result"><b>${esc(a.specialist)}</b><i>${esc(a.status)}${tries.length>1?' after '+tries.length+' attempts':''}</i>${detail}</div>`}).join('')||'<p class="muted">No job timing records available.</p>';$('#inspections').innerHTML=inspectionMarkup(p);picturesRender(p);$('[data-tab="inspections"]').textContent=`Inspections (${(p.inspections||[]).length})`;$('[data-image-mode="page"]').textContent=native?nativeLabel:'Page';$('[data-image-mode="enhanced"]').hidden=native||!p.enhanced_image_data;$('[data-image-mode="inspection"]').hidden=true;$$('[data-inspection]').forEach(b=>b.onclick=()=>{selectedInspection=Number(b.dataset.inspection);$$('[data-inspection]').forEach(card=>card.classList.toggle('selected',card===b));$('[data-image-mode="inspection"]').hidden=false;setImageMode('inspection')});setImageMode('page')}
+function pictureNotice(p){const s=p.workbook_picture_summary||{},n=(p.workbook_pictures||[]).length,skipped=s.not_analyzed||[];if(p.processing_mode==='native_pptx')return `Native PPTX extraction. ${n} picture${n===1?'':'s'} described from the original image bytes during planning`+(s.hidden?'; this slide is hidden':'')+(skipped.length?`; ${skipped.length} not analyzed (${skipped.map(x=>`${x.object_id}: ${x.reason||x.status}`).join('; ')})`:'')+(s.native_charts?`; ${s.native_charts} chart${s.native_charts===1?'':'s'} read natively`:'')+((s.slide_flags||[]).length?`; flagged: ${s.slide_flags.join(', ')}`:'')+'. '+(n?'Open the Pictures tab to see each picture next to its description.':'No slide image was created.');return `Native XLSX extraction. ${n} embedded picture${n===1?'':'s'} analyzed by the workbook step`+(skipped.length?`; ${skipped.length} not analyzed (${skipped.map(x=>x.object_id).join(', ')})`:'')+(s.native_charts?`; ${s.native_charts} chart${s.native_charts===1?'':'s'} read natively rather than as pictures`:'')+'. Open the Pictures tab to see each picture next to its description.'}
+function picturesRender(p){const list=p.workbook_pictures||[],tab=$('[data-tab="pictures"]'),box=$('#pictures'),isPptx=p.processing_mode==='native_pptx',isXlsx=p.processing_mode==='native_xlsx'||isPptx;tab.hidden=!isXlsx;tab.textContent=`Pictures (${list.length})`;if(!isXlsx){box.innerHTML='';return}const s=p.workbook_picture_summary||{};const skipped=(s.not_analyzed||[]).map(x=>`<p class="muted"><strong>Not analyzed</strong>${esc(x.object_id)} (${esc(x.kind)}) — ${esc(x.reason||x.status)}</p>`).join('');const err=s.error?`<p class="muted"><strong>Pictures unavailable</strong>${esc(s.error)}</p>`:'';box.innerHTML=(list.length?list.map((q,i)=>`<button class="inspection-card" data-picture="${i}"><div class="inspection-thumb">${q.image_data?`<img src="data:${esc(q.content_type)};base64,${q.image_data}" alt="Picture ${esc(q.object_id)}">`:'<span>No image shown</span>'}</div><div class="inspection-body"><div class="inspection-title"><b>${esc(q.object_id)}</b><em>${q.status==='not_analyzed'?'NOT DESCRIBED':`${esc(q.confidence_grade)} · ${esc(q.confidence_percent)}%`}</em></div><p><strong>Where</strong>${esc(q.sheet_name)} ${esc(isPptx?(q.position||''):(q.grid_span||''))} · ${esc(q.relation||'')}${q.element_id?` · spine block ${esc(q.element_id)}`:''}${isPptx&&q.visible_share!=null?` · ${Math.round(q.visible_share*100)}% visible`:''}</p>${q.status==='not_analyzed'?`<p><strong>Not described</strong>${esc(q.reason||'no reason recorded')}</p>`:`<p><strong>What it shows</strong>${esc(q.visual_summary)}</p>`}${isPptx?`<p><strong>Author alt text</strong>${q.alt_text?esc(q.alt_text)+(q.alt_text_is_filename?' (a file name)':'')+' — '+esc(q.alt_text_assessment||'not assessed')+(q.alt_text_note?': '+esc(q.alt_text_note):''):'none'}</p>${(q.shared_with_slides||[]).length?`<p><strong>Also on</strong>slide${q.shared_with_slides.length===1?'':'s'} ${esc(q.shared_with_slides.join(', '))} (described once)</p>`:''}${q.image_note?`<p><strong>Image</strong>${esc(q.image_note)}</p>`:''}`:`<p><strong>Relationship to cells</strong>${esc(q.relationship_to_covered_cells)}</p>`}${(q.visible_text||[]).length?`<p><strong>Visible text</strong>${esc(q.visible_text.join(' · '))}</p>`:''}<small class="inspection-note">${esc(q.classification)}${q.requires_human_review?' · needs human review':''}</small></div></button>`).join(''):`<p class="muted">No pictures were analyzed ${isPptx?'on this slide':'for this workbook'}.</p>`)+skipped+err;$$('[data-picture]').forEach(b=>b.onclick=()=>showPicture(Number(b.dataset.picture)))}
+function showPicture(i){const p=pages[index],q=(p.workbook_pictures||[])[i];if(!q||!q.image_data)return;const image=$('#page-image');$('#native-page-notice').hidden=true;image.hidden=false;image.src=`data:${q.content_type};base64,${q.image_data}`;image.alt=`Picture ${q.object_id}`;$('#image-context').textContent=`${q.object_id} · ${q.sheet_name} ${q.grid_span||''}`;$$('[data-picture]').forEach(c=>c.classList.toggle('selected',Number(c.dataset.picture)===i))}
+function render(){const p=pages[index],native=['native_pdf','native_docx','native_xlsx','native_pptx'].includes(p.processing_mode),nativeLabel=({native_pdf:'Native PDF',native_xlsx:'Native XLSX',native_pptx:'Native PPTX'})[p.processing_mode]||'Native DOCX';selectedInspection=-1;$('#counter').textContent=`Page ${p.page_number} of ${pages.length}`;$('#prev').disabled=index===0;$('#next').disabled=index===pages.length-1;$('#page-summary').innerHTML=`<b>Page ${esc(p.page_number)} synthesis</b><br>${esc(p.summary)}`;$('#tree').innerHTML=p.elements.map(e=>`<div class="node" style="margin-left:${Math.min(e.depth||0,5)*16}px"><span class="tag">${esc(e.tag)}</span>${esc(e.text)}<small>${esc(e.id)}</small>${badges(e)}${pictureLink(p,e.id)}</div>`).join('');$('#xml').textContent=p.xml;$('#results').innerHTML=p.specialists.map((s,n)=>{const view=s.output_text?`<button class="spec-view" data-spec="${n}">View XML</button>`:`<small class="muted">${s.output_status&&s.output_status!=='copied'?'output not retained ('+esc(s.output_status)+')':''}</small>`;return `<div class="result"><b>${esc(s.name||s)}</b><i>✓ COMPLETE</i> ${view}<br><small class="muted">${esc(s.s3_uri||'artifact retained')}</small></div>`}).join('');$$('.spec-view[data-spec]').forEach(b=>b.onclick=()=>openOutput(Number(b.dataset.spec)));$$('[data-pic]').forEach(b=>b.onclick=()=>showPicture(Number(b.dataset.pic)));$('#page-audit').innerHTML=((p.audit||[]).length?`<div class="callout" title="${esc(p.page_cost_note||'')}"><b>Page ${esc(p.page_number)} LLM Cost</b>: ${esc(p.page_cost_text||'—')} <small class="muted">estimated from recorded tokens and list prices; steps that call no model are $0.00</small></div>`:'')+(p.audit||[]).map(a=>{const tries=a.attempts||[];const detail=tries.length>1?tries.map((t,n)=>`<br><small class="muted">Attempt ${n+1}: ${esc(t.status)} · ${esc(t.started_at)} → ${esc(t.completed_at)}${t.error?' · '+esc(t.error):''}</small>`).join(''):`<br><small class="muted">${esc(a.started_at)} → ${esc(a.completed_at)}${a.error?' · '+esc(a.error):''}</small>`;return `<div class="result"><b>${esc(a.specialist)}</b><i>${esc(a.status)}${tries.length>1?' after '+tries.length+' attempts':''}</i><br><small class="muted" title="${esc(a.cost_note||'')}">LLM Cost ${esc(a.cost_text||'—')}</small>${detail}</div>`}).join('')||'<p class="muted">No job timing records available.</p>';$('#inspections').innerHTML=inspectionMarkup(p);picturesRender(p);$('[data-tab="inspections"]').textContent=`Inspections (${(p.inspections||[]).length})`;$('[data-image-mode="page"]').textContent=native?nativeLabel:'Page';$('[data-image-mode="enhanced"]').hidden=native||!p.enhanced_image_data;$('[data-image-mode="inspection"]').hidden=true;$$('[data-inspection]').forEach(b=>b.onclick=()=>{selectedInspection=Number(b.dataset.inspection);$$('[data-inspection]').forEach(card=>card.classList.toggle('selected',card===b));$('[data-image-mode="inspection"]').hidden=false;setImageMode('inspection')});setImageMode('page')}
 function openPage(i){index=Math.max(0,Math.min(pages.length-1,i));show('reader');render()}
 $$('[data-open]').forEach(b=>b.onclick=()=>openPage(+b.dataset.open));
 $$('[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));
@@ -247,7 +478,7 @@ render();
 """
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{_e(report['title'])} — BADGERS</title><style>{css}</style></head><body>
 <header class="top"><div class="logo">B</div><div class="title"><b>BADGERS Analysis Report</b><span>{_e(report['title'])} · {_e(report['created_at'])}</span></div><div class="modes"><button class="active" data-mode="analysis">Analysis</button><button data-mode="audit">Audit Trail</button></div></header><div class="shell"><nav class="rail"><button class="active" data-view="overview">⌂<br>Index</button><button data-view="reader">◫<br>Reader</button><button onclick="print()">⇩<br>Export</button></nav><main>
-<section class="view active" id="overview"><div class="hero"><article class="card summary"><span class="muted">DOCUMENT ANALYSIS</span><h1>{_e(report['title'])}</h1><p>{_e(report['summary'])}</p><div class="chips"><span class="chip">{len(pages)} pages</span><span class="chip">{report['specialist_count']} specialists</span><span class="chip">{report['element_count']} elements</span><span class="chip">Page spines retained</span></div></article><article class="card stats"><div class="stat"><label>Pages</label><b>{len(pages)}</b></div><div class="stat"><label>Invocations</label><b>{report['invocation_count']}</b></div><div class="stat"><label>Complete</label><b>{report['complete_count']}</b></div><div class="stat"><label>Failed</label><b>{report['failed_count']}</b></div><div class="stat"><label>Retried</label><b>{report.get('retried_count', 0)}</b></div></article></div><h2 class="section-title">Document pages</h2><div class="page-grid">{cards}</div></section>
+<section class="view active" id="overview"><div class="hero"><article class="card summary"><span class="muted">DOCUMENT ANALYSIS</span><h1>{_e(report['title'])}</h1><p>{_e(report['summary'])}</p><div class="chips"><span class="chip">{len(pages)} pages</span><span class="chip">{report['specialist_count']} specialists</span><span class="chip">{report['element_count']} elements</span><span class="chip">Page spines retained</span></div></article><article class="card stats"><div class="stat"><label>Pages</label><b>{len(pages)}</b></div><div class="stat"><label>Invocations</label><b>{report['invocation_count']}</b></div><div class="stat"><label>Complete</label><b>{report['complete_count']}</b></div><div class="stat"><label>Failed</label><b>{report['failed_count']}</b></div><div class="stat"><label>Retried</label><b>{report.get('retried_count', 0)}</b></div></article></div>{deck_panel}<h2 class="section-title">Document pages</h2><div class="page-grid">{cards}</div></section>
 <section class="view" id="reader"><div class="reader-nav"><button data-view="overview">⌂ Index</button><button id="prev">← Previous</button><strong id="counter"></strong><button id="next">Next →</button></div><div class="split"><article class="card pane"><div class="pane-head"><b>Analysis image</b><span id="image-context">durable report copy</span></div><div class="tabs image-tabs"><button class="active" data-image-mode="page">Page</button><button data-image-mode="enhanced">Enhanced</button><button data-image-mode="inspection" hidden>Inspection</button></div><div class="canvas"><img id="page-image"><div id="native-page-notice" class="native-page-notice" hidden>Native extraction retained this page’s semantic structure. Vision was not invoked.</div></div></article><article class="card pane"><div class="tabs"><button class="active" data-tab="rendered">Rendered Spine</button><button data-tab="inspections">Inspections</button><button data-tab="pictures" hidden>Pictures</button><button data-tab="xml">Raw XML</button><button data-tab="results">Specialists</button><button data-tab="audit">Audit</button></div><div class="tab-panel active" id="tab-rendered"><div class="callout" id="page-summary"></div><div class="tree" id="tree"></div></div><div class="tab-panel" id="tab-inspections"><div class="inspection-grid" id="inspections"></div></div><div class="tab-panel" id="tab-pictures"><div class="inspection-grid" id="pictures"></div></div><div class="tab-panel" id="tab-xml"><pre class="code" id="xml"></pre></div><div class="tab-panel" id="tab-results"><div id="results"></div></div><div class="tab-panel" id="tab-audit"><div id="page-audit"></div></div></article></div></section>
-<section class="view" id="audit"><div class="audit-grid"><div><article class="card audit-card"><h2>Per-page breakdown</h2>{audit_rows}</article><article class="card audit-card"><h2>Document-wide correlated index</h2><pre class="code">{_e(document_spine)}</pre></article></div><aside><article class="card audit-card"><h2>Run identity</h2><dl><dt>User</dt><dd>{_e(report['user_name'])}</dd><dt>Session</dt><dd>{_e(report['session_id'])}</dd><dt>Job</dt><dd>{_e(report['report_id'])}</dd><dt>Document</dt><dd>{_e(report['doc_id'])}</dd><dt>Generated</dt><dd>{_e(report['created_at'])}</dd></dl></article></aside></div></section>
+<section class="view" id="audit"><div class="audit-grid"><div>{run_profile_html}<article class="card audit-card"><h2>Per-page breakdown</h2>{audit_rows}</article><article class="card audit-card"><h2>Document-wide correlated index</h2><pre class="code">{_e(document_spine)}</pre></article></div><aside><article class="card audit-card"><h2>Run identity</h2><dl><dt>User</dt><dd>{_e(report['user_name'])}</dd><dt>Session</dt><dd>{_e(report['session_id'])}</dd><dt>Job</dt><dd>{_e(report['report_id'])}</dd><dt>Document</dt><dd>{_e(report['doc_id'])}</dd><dt>Generated</dt><dd>{_e(report['created_at'])}</dd></dl></article></aside></div></section>
 </main></div><div class="modal" id="out-modal" hidden><div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="out-title"><div class="modal-head"><b id="out-title"></b><button id="out-wrap">Wrap</button><button id="out-copy">Copy</button><button id="out-save">Download</button><button id="out-close">Close</button></div><small class="muted" id="out-meta" style="padding:6px 16px"></small><pre class="modal-body" id="out-body"></pre></div></div><script id="report-data" type="application/json">{safe_page_json}</script><script>{script}</script></body></html>"""

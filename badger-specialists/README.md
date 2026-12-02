@@ -102,7 +102,11 @@ deployment workflow automatically creates or updates the ECR dependency,
 builds the selected image, and updates the Lambda stack under the same
 deployment ID. The optional `xlsx_processor` is a normal direct-specialist
 tool: it combines safe native inspection and any eligible embedded-raster
-Vision enrichment into one canonical result.
+Vision enrichment into one canonical result. `pptx_processor` reads each slide's objects (text, tables, charts,
+SmartArt, shapes and connectors) natively and describes every visible picture from its original bytes with
+bounded, parallel Vision calls, so it needs a model like the XLSX processor (see the model mapping in the
+[Deployment README](../deployment/DEPLOYMENT_README.md)); by manifest setting it leaves hidden slides and speaker
+notes out entirely.
 
 Step 3's configuration SHA is an immutable private deployment artifact, not a
 Git product version. Source releases are Git tags; see the [Release

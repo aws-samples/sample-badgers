@@ -21,6 +21,7 @@ from defusedxml.ElementTree import fromstring as _defused_fromstring
 
 from foundation import job_state
 from foundation.document_keywords import parse_keyword_result, roll_up
+import llm_cost
 from renderer import build_document_index, render_report
 
 logger = logging.getLogger()
@@ -183,6 +184,8 @@ def lambda_handler(
         }
         normalized_pages = _validate_pages(pages)
         report_pages: list[dict[str, Any]] = []
+        pptx_analyses: dict[str, dict[str, Any] | None] = {}  # one read of a deck's analysis serves every slide
+        pptx_profile_shown = False
         aggregate_bytes = 0
         inline_bytes = 0
         # A result is copied into the report only when this user's job records name it,
@@ -201,7 +204,10 @@ def lambda_handler(
             native_docx = processing_mode == "native_docx"
             native_pdf = processing_mode == "native_pdf"
             native_xlsx = processing_mode == "native_xlsx"
-            native_only = native_docx or native_pdf or native_xlsx
+            native_pptx = processing_mode == "native_pptx"
+            native_only = native_docx or native_pdf or native_xlsx or native_pptx
+            # The spine's own source_image names the document for these; no page image exists.
+            spine_names_source = native_pdf or native_xlsx or native_pptx
             if native_pdf:
                 native_record = next(
                     (
@@ -229,8 +235,19 @@ def lambda_handler(
                     raise ValueError(
                         f"Page {page_number} native XLSX content tree does not belong to this job"
                     )
+            if native_pptx:
+                # Each native slide spine is a COMPLETE pptx_processor record of this job.
+                if not any(
+                    record.get("specialist") == "pptx_processor"
+                    and record.get("status") == "COMPLETE"
+                    and record.get("result_s3_key") == correlation_uri
+                    for record in job_records
+                ):
+                    raise ValueError(
+                        f"Page {page_number} native PPTX slide does not belong to this job"
+                    )
             correlation_record = correlation_records.get(correlation_uri)
-            if native_pdf or native_xlsx:
+            if native_pdf or native_xlsx or native_pptx:
                 pass
             elif native_docx:
                 if not _is_owned_native_docx_page(
@@ -369,12 +386,20 @@ def lambda_handler(
                 ContentType="application/xml; charset=utf-8",
                 CacheControl="private, max-age=3600",
             )
-            audit = _page_audit(
-                job_records,
-                parsed["source_image"] if (native_pdf or native_xlsx) else image_uri,
-                correlation_uri,
-                parsed["specialists"],
-            )
+            if native_pptx:
+                # Every slide of a deck shares the deck's image identifier, so match on this slide's own
+                # result (its spine) and the plan, not on the identifier.
+                audit = _page_audit(
+                    job_records, "", correlation_uri, [],
+                    only_results={correlation_uri, f"{correlation_uri.rsplit('/', 1)[0]}/slide_plan.json"},
+                )
+            else:
+                audit = _page_audit(
+                    job_records,
+                    parsed["source_image"] if spine_names_source else image_uri,
+                    correlation_uri,
+                    parsed["specialists"],
+                )
             keywords = _page_keywords(s3, audit, output_bucket)
             page_specialists, aggregate_bytes, inline_bytes = _copy_specialist_outputs(
                 s3,
@@ -388,7 +413,16 @@ def lambda_handler(
             )
             workbook_pictures: list[dict[str, Any]] = []
             workbook_picture_summary: dict[str, Any] = {}
+            workbook_processing: dict[str, Any] = {}
             if native_xlsx:
+                # One read of the (large) analysis record serves both the profile and the pictures.
+                workbook_analysis = _read_workbook_analysis(
+                    s3, correlation_uri=correlation_uri, output_bucket=output_bucket
+                )
+                workbook_processing = _workbook_processing_profile(
+                    s3, correlation_uri=correlation_uri, output_bucket=output_bucket,
+                    analysis=workbook_analysis,
+                )
                 workbook_pictures, workbook_picture_summary, aggregate_bytes = _workbook_pictures(
                     s3,
                     correlation_uri=correlation_uri,
@@ -396,13 +430,36 @@ def lambda_handler(
                     report_prefix=report_prefix,
                     page_token=page_token,
                     aggregate_bytes=aggregate_bytes,
+                    analysis=workbook_analysis,
                 )
+            if native_pptx:
+                pptx_analysis = _read_pptx_analysis(
+                    s3, correlation_uri=correlation_uri, output_bucket=output_bucket, cache=pptx_analyses
+                )
+                workbook_pictures, workbook_picture_summary, aggregate_bytes = _pptx_pictures(
+                    s3,
+                    analysis=pptx_analysis,
+                    correlation_uri=correlation_uri,
+                    slide_number=int(page_number),
+                    output_bucket=output_bucket,
+                    report_prefix=report_prefix,
+                    page_token=page_token,
+                    aggregate_bytes=aggregate_bytes,
+                )
+                # The run is one deck, so its profile is shown once, with the first slide.
+                profile = (pptx_analysis or {}).get("processing_profile")
+                if isinstance(profile, dict) and profile and not pptx_profile_shown:
+                    workbook_processing = _bounded(profile)
+                    pptx_profile_shown = True
             report_pages.append(
                 {
                     "page_number": page_number,
                     "processing_mode": processing_mode,
                     "workbook_pictures": workbook_pictures,
                     "workbook_picture_summary": workbook_picture_summary,
+                    # What the workbook step did natively versus with Vision, with times and
+                    # tokens; empty for any page whose step did not record one.
+                    "processing_profile": workbook_processing,
                     "summary": parsed["summary"],
                     "specialists": page_specialists,
                     "elements": parsed["elements"],
@@ -415,7 +472,7 @@ def lambda_handler(
                     "inspections": inspections,
                     "spine_key": spine_key,
                     "correlation_specialist_uri": correlation_uri,
-                    "source_image_path": parsed["source_image"] if (native_pdf or native_xlsx) else image_uri,
+                    "source_image_path": parsed["source_image"] if spine_names_source else image_uri,
                     "image_data": image_base64,
                     "enhanced_image_data": enhanced_image_data,
                     "xml": correlation_xml,
@@ -433,6 +490,7 @@ def lambda_handler(
         )
         element_count = sum(len(page["elements"]) for page in report_pages)
         counts = _execution_counts(job_records)
+        run_profile = _run_profile(job_records, created_at)
         title = document_title or source_document_path.rstrip("/").rsplit("/", 1)[-1]
         summary = (
             f"BADGERS analyzed {len(report_pages)} pages using {len(specialists)} "
@@ -455,12 +513,18 @@ def lambda_handler(
             "specialists": specialists,
             "element_count": element_count,
             **counts,
+            "run_profile": run_profile,
             "pages": report_pages,
         }
+        deck_analysis = next((record for record in pptx_analyses.values() if record), None)
+        if deck_analysis:
+            report_model["deck_summary"] = _pptx_deck_summary(deck_analysis)
         report_model["document_keywords"] = roll_up(report_pages)
         report_model["document_package_uri"] = str(job_row.get("document_package_uri") or "")
         report_model["document_index"] = build_document_index(report_model)
-        html_report = render_report(report_model)
+        # Prices come from the deployment's model registry; if they cannot be read the report
+        # still builds and shows model-calling steps' costs as unknown.
+        html_report = render_report(report_model, prices=llm_cost.load_prices(s3))
         html_key = f"{report_prefix}/report.html"
         manifest_key = f"{report_prefix}/manifest.json"
         manifest = _manifest(report_model, html_key, manifest_key)
@@ -538,13 +602,15 @@ def _validate_pages(pages: list[dict[str, Any]]) -> list[dict[str, str]]:
             "native_pdf",
             "native_docx",
             "native_xlsx",
+            "native_pptx",
             "textract_ocr",
             "hybrid",
             "vision_ai",
         }:
             raise ValueError(f"Page entry {index} has an invalid processing_mode")
         if not correlation_uri or (
-            processing_mode not in {"native_pdf", "native_docx", "native_xlsx"}
+            processing_mode
+            not in {"native_pdf", "native_docx", "native_xlsx", "native_pptx"}
             and not image_uri
         ):
             raise ValueError(f"Page entry {index} is missing required artifact URIs")
@@ -621,6 +687,7 @@ def _workbook_pictures(
     report_prefix: str,
     page_token: str,
     aggregate_bytes: int,
+    analysis: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], int]:
     """The pictures the workbook step analyzed, with their descriptions, for the report.
 
@@ -634,14 +701,15 @@ def _workbook_pictures(
     try:
         bucket, key = _parse_s3_uri(correlation_uri)
         prefix = key.rsplit("/", 1)[0]
-        analysis = json.loads(
-            _get_text(
-                s3,
-                f"s3://{bucket}/{prefix}/workbook-analysis.json",
-                output_bucket,
-                max_bytes=_MAX_WORKBOOK_ANALYSIS_BYTES,
+        if analysis is None:  # the caller reads the record once and shares it
+            analysis = json.loads(
+                _get_text(
+                    s3,
+                    f"s3://{bucket}/{prefix}/workbook-analysis.json",
+                    output_bucket,
+                    max_bytes=_MAX_WORKBOOK_ANALYSIS_BYTES,
+                )
             )
-        )
         visual = analysis.get("visual_analysis") if isinstance(analysis, dict) else None
         if not isinstance(visual, dict):
             return pictures, summary, aggregate_bytes
@@ -714,6 +782,238 @@ def _workbook_pictures(
         logger.warning("Workbook pictures omitted from the report: %s", error)
         summary["error"] = str(error)[:300]
     return pictures, summary, aggregate_bytes
+
+
+_PPTX_CARD_NOTE = "Described from the picture's original image bytes during planning."
+
+
+def _read_pptx_analysis(
+    s3: Any, *, correlation_uri: str, output_bucket: str, cache: dict[str, dict[str, Any] | None]
+) -> dict[str, Any] | None:
+    """The deck's analysis record (pictures, per-slide facts, profile), read once; None if unreadable."""
+    try:
+        bucket, key = _parse_s3_uri(correlation_uri)
+        analysis_uri = f"s3://{bucket}/{key.rsplit('/', 1)[0]}/pptx-analysis.json"
+        if analysis_uri not in cache:
+            record = json.loads(_get_text(s3, analysis_uri, output_bucket, max_bytes=_MAX_WORKBOOK_ANALYSIS_BYTES))
+            cache[analysis_uri] = record if isinstance(record, dict) else None
+        return cache[analysis_uri]
+    except Exception as error:  # noqa: BLE001 - supplementary; the report must still be produced
+        logger.warning("PPTX analysis record unreadable for the report: %s", error)
+        return None
+
+
+def _pptx_pictures(
+    s3: Any,
+    *,
+    analysis: dict[str, Any] | None,
+    correlation_uri: str,
+    slide_number: int,
+    output_bucket: str,
+    report_prefix: str,
+    page_token: str,
+    aggregate_bytes: int,
+) -> tuple[list[dict[str, Any]], dict[str, Any], int]:
+    """The pictures on one slide that were described from their original bytes, for the report.
+
+    Same contract as the workbook's pictures: each picture is copied into the report beside what
+    Vision said about it, only the deck's own stored pictures are read, and any failure leaves the
+    slide without pictures and says why instead of losing the report.
+    """
+    pictures: list[dict[str, Any]] = []
+    summary: dict[str, Any] = {"analyzed": 0, "not_analyzed": [], "native_charts": 0}
+    if not analysis:
+        return pictures, summary, aggregate_bytes
+    try:
+        _, key = _parse_s3_uri(correlation_uri)
+        prefix = key.rsplit("/", 1)[0]
+        slide = next((row for row in analysis.get("slides") or []
+                      if isinstance(row, dict) and row.get("slide_number") == slide_number), {})
+        evidence = slide.get("evidence") if isinstance(slide.get("evidence"), dict) else {}
+        unreadable_charts = sum(1 for item in slide.get("vision_objects") or [] if isinstance(item, dict) and item.get("kind") == "chart")
+        summary["native_charts"] = max(int((evidence.get("objects") or {}).get("chart", 0)) - unreadable_charts, 0)
+        summary["hidden"] = bool(slide.get("hidden"))
+        summary["slide_flags"] = [str(flag)[:120] for flag in (slide.get("flagged") or [])[:12]]
+        summary["topology"] = str(slide.get("topology") or "")[:30]
+        for row in slide.get("pictures") or []:
+            if isinstance(row, dict) and row.get("status") not in {"analyzed", "decorative"}:
+                summary["not_analyzed"].append({
+                    "object_id": str(row.get("name") or row.get("shape_id") or "")[:120], "kind": "picture",
+                    "status": str(row.get("status", ""))[:40],
+                    "reason": str(row.get("reason") or str(row.get("status", "")).replace("_", " "))[:300],
+                })
+        for number, item in enumerate(analysis.get("pictures") or [], start=1):
+            if not isinstance(item, dict):
+                continue
+            here = [o for o in item.get("occurrences") or [] if isinstance(o, dict) and o.get("slide") == slide_number]
+            if not here:
+                continue
+            body, extension, content_type, encoded = b"", "", "", ""
+            picture_uri = str(item.get("picture_uri") or "")
+            if picture_uri:
+                picture_bucket, picture_key = _parse_s3_uri(picture_uri)
+                if picture_bucket != output_bucket or not picture_key.startswith(f"{prefix}/pictures/"):
+                    continue  # not one of this deck's own pictures
+                extension = picture_key.rsplit(".", 1)[-1].lower()
+                content_type = _PICTURE_TYPES.get(extension, "")
+                if content_type:  # a vector picture (EMF, WMF, SVG) is kept but not shown as an image
+                    body = bytes(s3.get_object(Bucket=picture_bucket, Key=picture_key)["Body"].read(_MAX_WORKBOOK_PICTURE_BYTES + 1))
+                    if not body or len(body) > _MAX_WORKBOOK_PICTURE_BYTES:
+                        body, content_type = b"", ""
+                    else:
+                        encoded = base64.b64encode(body).decode("ascii")
+            for occurrence in here:
+                if encoded and aggregate_bytes + len(encoded) > _MAX_AGGREGATE_BYTES:
+                    break
+                aggregate_bytes += len(encoded)
+                report_key = ""
+                if encoded:
+                    report_key = f"{report_prefix}/pages/page-{page_token}-picture-{len(pictures) + 1}.{extension}"
+                    s3.put_object(Bucket=output_bucket, Key=report_key, Body=body, ContentType=content_type,
+                                  CacheControl="private, max-age=3600")
+                bbox = [float(v) for v in (occurrence.get("bbox") or [])[:4]]
+                pictures.append({
+                    "object_id": str(occurrence.get("name") or item.get("object_id") or "")[:120],
+                    "object_kind": "picture",
+                    "sheet_name": f"Slide {slide_number}",
+                    "slide": slide_number,
+                    "element_id": str(occurrence.get("element_id", ""))[:200],
+                    "grid_span": "",
+                    "position": (f"x {bbox[0]:.2f} · y {bbox[1]:.2f} · {bbox[2]:.2f} × {bbox[3]:.2f} of the slide"
+                                 if len(bbox) == 4 else ""),
+                    "visible_share": occurrence.get("visible_share"),
+                    "relation": "picture on slide",
+                    "classification": str(item.get("classification", ""))[:40],
+                    "visual_summary": str(item.get("visual_summary", ""))[:2000],
+                    "relationship_to_covered_cells": "",
+                    "visible_text": [str(text)[:500] for text in (item.get("visible_text") or [])[:30]],
+                    "alt_text": str(occurrence.get("alt_text", ""))[:500],
+                    "alt_text_is_filename": bool(occurrence.get("alt_text_is_filename")),
+                    "alt_text_assessment": str(item.get("alt_text_assessment", ""))[:20],
+                    "alt_text_note": str(item.get("alt_text_note", ""))[:500],
+                    "confidence_percent": item.get("confidence_percent"),
+                    "confidence_grade": str(item.get("confidence_grade", ""))[:2],
+                    "requires_human_review": bool(item.get("requires_human_review")),
+                    "image_note": str(item.get("image_note", ""))[:300],
+                    "status": str(item.get("status") or "analyzed")[:20],
+                    "reason": str(item.get("reason", ""))[:300],
+                    "shared_with_slides": sorted({o.get("slide") for o in item.get("occurrences") or [] if isinstance(o, dict)} - {slide_number}),
+                    "content_type": content_type,
+                    "image_key": report_key,
+                    "image_data": encoded,
+                })
+        summary["analyzed"] = sum(1 for picture in pictures if picture["status"] == "analyzed")
+    except Exception as error:  # noqa: BLE001 - supplementary; the report must still be produced
+        logger.warning("PPTX pictures omitted from the report: %s", error)
+        summary["error"] = str(error)[:300]
+    return pictures, summary, aggregate_bytes
+
+
+def _pptx_deck_summary(analysis: dict[str, Any] | None) -> dict[str, Any]:
+    """What the overview says about a PowerPoint deck as a whole; {} when there is no analysis record."""
+    if not analysis:
+        return {}
+    deck = analysis.get("deck") if isinstance(analysis.get("deck"), dict) else {}
+    pictures = [p for p in analysis.get("pictures") or [] if isinstance(p, dict)]
+    undescribed = [p for p in pictures if p.get("status", "analyzed") != "analyzed"]
+    profile = analysis.get("processing_profile") if isinstance(analysis.get("processing_profile"), dict) else {}
+    vision = profile.get("vision") if isinstance(profile.get("vision"), dict) else {}
+    totals = vision.get("totals") if isinstance(vision.get("totals"), dict) else {}
+    native = profile.get("native") if isinstance(profile.get("native"), dict) else {}
+    settings = analysis.get("settings") if isinstance(analysis.get("settings"), dict) else {}
+    return {
+        "kind": "pptx",
+        "slides": int(deck.get("slide_count") or 0),
+        "included_slides": int(deck.get("included_slides") or 0),
+        "hidden_slides": int(deck.get("hidden_slides") or 0),
+        "hidden_slides_excluded": bool(deck.get("hidden_excluded")),
+        "notes_excluded": bool(deck.get("notes_excluded")),
+        "settings": {str(k)[:40]: bool(v) for k, v in list(settings.items())[:10]},
+        "charts_read_from_file": int(native.get("charts_read_from_file") or 0),
+        "pictures": {
+            "described": len(pictures) - len(undescribed),
+            "not_analyzed": len(undescribed),
+            "not_analyzed_items": [
+                {
+                    "name": str((p.get("occurrences") or [{}])[0].get("name") or p.get("object_id") or "")[:120],
+                    "slides": sorted({o.get("slide") for o in p.get("occurrences") or [] if isinstance(o, dict)})[:10],
+                    "reason": str(p.get("reason", ""))[:300],
+                }
+                for p in undescribed[:20]
+            ],
+        },
+        "vision": {
+            "model_id": str(vision.get("model_id", ""))[:120], "calls": int(totals.get("calls") or 0),
+            "calls_failed": int(totals.get("calls_failed") or 0), "input_tokens": int(totals.get("input_tokens") or 0),
+            "output_tokens": int(totals.get("output_tokens") or 0), "wall_seconds": vision.get("wall_seconds"),
+        },
+        "template_text": [
+            {"source": str(t.get("source", ""))[:20], "text": str(t.get("text", ""))[:300]}
+            for t in (analysis.get("template_text") or [])[:12] if isinstance(t, dict)
+        ],
+    }
+
+
+def _bounded(value: Any, *, depth: int = 0) -> Any:
+    """A copy of ``value`` with string, list and nesting sizes capped, for display only."""
+    if depth > 6:
+        return None
+    if isinstance(value, dict):
+        return {str(key)[:80]: _bounded(item, depth=depth + 1) for key, item in list(value.items())[:60]}
+    if isinstance(value, list):
+        return [_bounded(item, depth=depth + 1) for item in value[:60]]
+    if isinstance(value, str):
+        return value[:500]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return str(value)[:200]
+
+
+def _read_workbook_analysis(
+    s3: Any, *, correlation_uri: str, output_bucket: str
+) -> dict[str, Any] | None:
+    """The workbook's analysis record, read once for the pictures and the profile; None if unreadable."""
+    try:
+        bucket, key = _parse_s3_uri(correlation_uri)
+        analysis = json.loads(
+            _get_text(
+                s3,
+                f"s3://{bucket}/{key.rsplit('/', 1)[0]}/workbook-analysis.json",
+                output_bucket,
+                max_bytes=_MAX_WORKBOOK_ANALYSIS_BYTES,
+            )
+        )
+        return analysis if isinstance(analysis, dict) else None
+    except Exception as error:  # noqa: BLE001 - supplementary; the report must still be produced
+        logger.warning("Workbook analysis record unreadable for the report: %s", error)
+        return None
+
+
+def _workbook_processing_profile(
+    s3: Any, *, correlation_uri: str, output_bucket: str, analysis: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """The workbook step's own account of its run (phases, Vision calls, tokens), if it kept one.
+
+    It sits in the workbook's analysis record beside the content tree. Supplementary: a
+    workbook analyzed before the profile existed, or any read failure, gives an empty profile
+    and never loses the report.
+    """
+    try:
+        if analysis is None:
+            bucket, key = _parse_s3_uri(correlation_uri)
+            analysis = json.loads(
+                _get_text(
+                    s3,
+                    f"s3://{bucket}/{key.rsplit('/', 1)[0]}/workbook-analysis.json",
+                    output_bucket,
+                    max_bytes=_MAX_WORKBOOK_ANALYSIS_BYTES,
+                )
+            )
+        profile = analysis.get("processing_profile") if isinstance(analysis, dict) else None
+        return _bounded(profile) if isinstance(profile, dict) else {}
+    except Exception as error:  # noqa: BLE001 - supplementary; the report must still be produced
+        logger.warning("Workbook processing profile omitted from the report: %s", error)
+        return {}
 
 
 def _get_png(s3: Any, uri: str, expected_bucket: str) -> tuple[str, bytes]:
@@ -901,6 +1201,12 @@ def _get_image(s3: Any, uri: str, expected_bucket: str) -> tuple[str, bytes]:
     return base64.b64encode(body).decode("ascii"), body
 
 
+_ELEMENT_BADGES = (
+    "bbox", "z_order", "visible_share", "provenance", "container", "vision", "classification",
+    "confidence_percent", "requires_human_review", "alt_text_assessment", "chart_read",
+)
+
+
 def _parse_spine(xml_text: str) -> dict[str, Any]:
     upper = xml_text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
@@ -948,16 +1254,24 @@ def _parse_spine(xml_text: str) -> dict[str, Any]:
                 text = (
                     child_text(child, "text") or child_text(child, "alt_text") or ""
                 ).strip()
-                elements.append(
-                    {
-                        "id": child.attrib.get("id", ""),
-                        "tag": child.attrib.get("tag", "P"),
-                        "order": child.attrib.get("order", ""),
-                        "page": child.attrib.get("page", root.attrib.get("page", "")),
-                        "text": text,
-                        "depth": depth,
-                    }
-                )
+                entry = {
+                    "id": child.attrib.get("id", ""),
+                    "tag": child.attrib.get("tag", "P"),
+                    "order": child.attrib.get("order", ""),
+                    "page": child.attrib.get("page", root.attrib.get("page", "")),
+                    "text": text,
+                    "depth": depth,
+                }
+                # What the processor knew about the element (where it is, how much of it shows, what it was read
+                # from, what Vision made of a picture). Only these, only when present, bounded.
+                badges = {
+                    name: child.attrib[name][:60]
+                    for name in _ELEMENT_BADGES
+                    if name in child.attrib and child.attrib[name] != ""
+                }
+                if badges:
+                    entry["attrs"] = badges
+                elements.append(entry)
                 walk(child, depth + 1)
             elif local_name(child) == "sect":
                 walk(child, depth + 1)
@@ -1007,10 +1321,14 @@ def _page_audit(
     image_uri: str,
     correlation_uri: str,
     specialists: list[dict[str, str]],
-) -> list[dict[str, str]]:
+    *,
+    only_results: set[str] | None = None,
+) -> list[dict[str, Any]]:
     image_id = job_state.image_identifier(image_uri)
     result_uris = {item.get("s3_uri", "") for item in specialists}
     result_uris.add(correlation_uri)
+    if only_results is not None:
+        result_uris, image_id = set(only_results), None
     return [
         {
             "specialist": str(record.get("specialist") or ""),
@@ -1020,11 +1338,132 @@ def _page_audit(
             "result_s3_key": str(record.get("result_s3_key") or ""),
             "error": str(record.get("error") or ""),
             "attempts": _attempts_for(record),
+            # The model calls this step made, so the page's LLM cost can be added up.
+            "usage": _step_usage(record),
         }
         for record in records
-        if record.get("image_identifier") == image_id
+        if (image_id is not None and record.get("image_identifier") == image_id)
         or record.get("result_s3_key") in result_uris
     ]
+
+
+# What each step is, judged by its name, for the run profile. "native" steps are Python extraction
+# (a workbook step also calls Vision for its pictures; its own profile separates that). "model"
+# steps call a Bedrock model. "assembly" steps build the report and document package.
+_NATIVE_STEPS = {"xlsx_processor", "docx_processor", "pptx_processor", "native_pdf_processor"}
+_ASSEMBLY_STEPS = {"document_finalizer", "html_report_specialist"}
+_MODEL_STEPS = {"region_inspector", "classify_pdf_content"}
+
+
+def _step_kind(name: str) -> str:
+    if name in _NATIVE_STEPS:
+        return "native"
+    if name in _ASSEMBLY_STEPS:
+        return "assembly"
+    if name in _MODEL_STEPS or name.endswith("_specialist"):
+        return "model"
+    return "other"
+
+
+def _parse_time(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _step_usage(record: dict[str, Any]) -> dict[str, Any]:
+    """The model calls a step recorded on its own job row (``usage_json``); {} if it made none."""
+    try:
+        usage = json.loads(str(record.get("usage_json") or "null"))
+    except ValueError:
+        return {}
+    return _bounded(usage) if isinstance(usage, dict) else {}
+
+
+def _run_profile(job_records: list[dict[str, Any]], finished_at: str) -> dict[str, Any]:
+    """When each step of the job started and finished, and the time by kind of work.
+
+    Read from the job records the steps wrote themselves. The report's own step is still
+    running while it is built, so it is shown as ending now.
+    """
+    finish = _parse_time(finished_at)
+    started_run: datetime | None = None
+    rows: list[tuple[datetime, dict[str, Any]]] = []
+    for record in job_records:
+        started = _parse_time(record.get("started_at"))
+        if record.get("subtask_id") == "orchestrator":
+            started_run = started or started_run
+            continue
+        if started is None:
+            continue
+        completed = _parse_time(record.get("completed_at"))
+        name = str(record.get("specialist") or record.get("subtask_id") or "")
+        end = completed or finish or started
+        rows.append(
+            (
+                started,
+                {
+                    "specialist": name,
+                    "kind": _step_kind(name),
+                    "status": str(record.get("status") or ""),
+                    "started_at": started.isoformat(),
+                    "completed_at": end.isoformat(),
+                    "seconds": round(max((end - started).total_seconds(), 0.0), 2),
+                    "attempts": len(_attempts_for(record)),
+                    "running_when_reported": completed is None,
+                    "usage": _step_usage(record),
+                },
+            )
+        )
+    rows.sort(key=lambda row: row[0])
+    origin = started_run or (rows[0][0] if rows else None)
+    steps = []
+    for started, step in rows:
+        step["offset_seconds"] = round(max((started - origin).total_seconds(), 0.0), 2) if origin else 0.0
+        steps.append(step)
+    seconds_by_kind: dict[str, float] = {}
+    for step in steps:
+        seconds_by_kind[step["kind"]] = round(seconds_by_kind.get(step["kind"], 0.0) + step["seconds"], 2)
+    wall = round(max((finish - origin).total_seconds(), 0.0), 2) if origin and finish else None
+    usages = [step["usage"] for step in steps if step.get("usage")]
+    model_totals = {
+        "calls": sum(int(usage.get("calls") or 0) for usage in usages),
+        "calls_failed": sum(int(usage.get("calls_failed") or 0) for usage in usages),
+        "input_tokens": sum(int(usage.get("input_tokens") or 0) for usage in usages),
+        "output_tokens": sum(int(usage.get("output_tokens") or 0) for usage in usages),
+        "seconds": round(sum(float(usage.get("seconds") or 0) for usage in usages), 2),
+        # True when some call returned no usage, so the token totals are a floor.
+        "tokens_incomplete": any(int(usage.get("calls_without_usage") or 0) for usage in usages),
+    }
+    # Time inside at least one recorded step (overlaps counted once). The rest of the wall time
+    # passed between steps while the orchestrating agent ran, which no step record itemizes.
+    covered = 0.0
+    open_from: datetime | None = None  # the stretch being merged: where it began and where it ends
+    open_to: datetime | None = None
+    for started, step in rows:
+        end = _parse_time(step["completed_at"]) or started
+        if open_from is None or open_to is None or started > open_to:
+            if open_from is not None and open_to is not None:
+                covered += (open_to - open_from).total_seconds()
+            open_from, open_to = started, end
+        elif end > open_to:
+            open_to = end
+    if open_from is not None and open_to is not None:
+        covered += (open_to - open_from).total_seconds()
+    return {
+        "schema_version": "badgers-run-profile/v1",
+        "started_at": origin.isoformat() if origin else "",
+        "completed_at": finish.isoformat() if finish else "",
+        "wall_seconds": wall,
+        "step_seconds_sum": round(sum(step["seconds"] for step in steps), 2),
+        "model_totals": model_totals,
+        "covered_seconds": round(covered, 2),
+        "between_steps_seconds": round(max(wall - covered, 0.0), 2) if wall is not None else None,
+        "seconds_by_kind": seconds_by_kind,
+        "steps": steps,
+    }
 
 
 def _execution_counts(job_records: list[dict[str, Any]]) -> dict[str, int]:

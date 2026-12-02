@@ -16,6 +16,7 @@ import posixpath
 import re
 import zipfile
 from collections.abc import Callable
+from datetime import datetime, timezone
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from io import BytesIO
 from pathlib import Path
@@ -449,8 +450,12 @@ def analyze_workbook_visuals(
     first_error: VisualAnalysisError | None = None
     durations: list[float] = []
 
+    vision_started_at = datetime.now(timezone.utc).isoformat()
+    vision_started = time.monotonic()
+
     def run(item: dict[str, Any]) -> tuple[dict[str, Any] | None, VisualAnalysisError | None, float]:
         started = time.monotonic()
+        started_at = datetime.now(timezone.utc).isoformat()
         try:
             result = invoke_visual_analysis(
                 system_prompt=system_prompt,
@@ -464,7 +469,15 @@ def analyze_workbook_visuals(
                 call_timeout_seconds=call_timeout_seconds,
                 max_attempts=max_attempts,
             )
-            return result, None, time.monotonic() - started
+            took = time.monotonic() - started
+            if isinstance(result, dict):
+                metrics = result.setdefault("call_metrics", {})
+                metrics.update(
+                    started_at=started_at,
+                    completed_at=datetime.now(timezone.utc).isoformat(),
+                    seconds=round(took, 2),
+                )
+            return result, None, took
         except VisualAnalysisError as error:
             return None, error, time.monotonic() - started
 
@@ -502,6 +515,7 @@ def analyze_workbook_visuals(
                     "status": "analysis_failed",
                     "reason": str(error),
                     "error": error.as_dict(),
+                    "seconds": round(took, 2),
                 }
     analyses = [results[index] for index in sorted(results)]
     failures = [failure_by_index[index] for index in sorted(failure_by_index)]
@@ -529,6 +543,9 @@ def analyze_workbook_visuals(
         "max_objects": max_objects,
         "concurrency": workers,
         "longest_call_seconds": round(max(durations), 2) if durations else None,
+        "started_at": vision_started_at,
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "wall_seconds": round(time.monotonic() - vision_started, 2),
         "time_budget_reached": bool(time_skipped),
         "processing_guarantees": {
             "workbook_execution": "not_performed",
@@ -756,13 +773,25 @@ def invoke_visual_analysis(
         "object_id": str(visual_object.get("object_id", "")),
     }
     try:
-        return parse_visual_response(
+        parsed = parse_visual_response(
             text,
             visual_object=visual_object,
             expected_object_id=str(visual_object.get("object_id", "")),
             expected_kind=str(visual_object.get("kind", "")),
             sheet_name=sheet_name,
         )
+        # What the call cost, kept with the answer so the report can audit it. Bedrock's own
+        # figures: nothing here is estimated.
+        parsed["call_metrics"] = {
+            "input_tokens": usage.get("inputTokens"),
+            "output_tokens": usage.get("outputTokens"),
+            "total_tokens": usage.get("totalTokens"),
+            "stop_reason": stop_reason,
+            "request_id": request_id,
+            "retry_attempts": (response.get("ResponseMetadata") or {}).get("RetryAttempts", 0),
+            "model_latency_ms": (response.get("metrics") or {}).get("latencyMs"),
+        }
+        return parsed
     except VisualAnalysisError as error:
         if stop_reason not in _UNUSABLE_STOP_REASONS:
             raise VisualAnalysisError(

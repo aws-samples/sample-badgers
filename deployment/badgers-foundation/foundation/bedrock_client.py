@@ -18,6 +18,11 @@ from functools import lru_cache
 import boto3
 from botocore.exceptions import ClientError
 
+try:
+    from . import call_log
+except ImportError:  # loaded outside the package (a stand-alone test)
+    call_log = None
+
 print("BEDROCK_CLIENT MODULE LOADING - TOP OF FILE")
 
 
@@ -273,6 +278,18 @@ def apply_inference_limits(
     return max_tokens, temperature
 
 
+def _utc_now() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _record_call(model_id, seconds, usage, **fields) -> None:
+    """Hand one model call to the audit record. Never raises."""
+    if call_log is not None:
+        call_log.record(model_id=model_id, seconds=seconds, usage=usage, source="bedrock_client", **fields)
+
+
 class BedrockClient:
     """Manages Bedrock client creation and invocation."""
 
@@ -444,15 +461,31 @@ class BedrockClient:
                     "current_adaptive_thinking: %s", current_adaptive_thinking
                 )
 
-                result = self._invoke_single_model(
-                    client,
-                    current_model_id,
-                    payload,
-                    max_retries,
-                    current_extended_thinking,
-                    current_budget_tokens,
-                    current_adaptive_thinking,
-                    current_effort,
+                call_started = time.monotonic()
+                call_started_at = _utc_now()
+                try:
+                    result = self._invoke_single_model(
+                        client,
+                        current_model_id,
+                        payload,
+                        max_retries,
+                        current_extended_thinking,
+                        current_budget_tokens,
+                        current_adaptive_thinking,
+                        current_effort,
+                    )
+                except BedrockError as call_error:
+                    # Every call is audited, including the ones a fallback model replaces.
+                    _record_call(
+                        current_model_id, time.monotonic() - call_started, None,
+                        started_at=call_started_at, status="failed", error=str(call_error),
+                        fallback_index=chain_index,
+                    )
+                    raise
+                _record_call(
+                    current_model_id, time.monotonic() - call_started,
+                    result.get("usage") if isinstance(result, dict) else None,
+                    started_at=call_started_at, fallback_index=chain_index,
                 )
                 return result
             except BedrockError as e:

@@ -28,12 +28,18 @@ working unchanged in deployments (or local runs) without job tracking.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import time
 from datetime import datetime, timezone
 from typing import Any
+
+try:
+    from . import call_log
+except ImportError:  # loaded outside the package (a stand-alone test)
+    call_log = None
 
 logger = logging.getLogger(__name__)
 
@@ -121,6 +127,8 @@ def mark_running(
     and result describe the latest attempt, and the previous attempt's end time and error are
     cleared from the row (they stay in its `attempts` entry).
     """
+    if call_log is not None:
+        call_log.reset()  # a reused container must not carry the last attempt's calls over
     if not (enabled() and job_id and subtask):
         return
 
@@ -177,6 +185,32 @@ def _attempt_index(job_id: str, subtask: str) -> int | None:
     return count - 1 if count > 0 else None
 
 
+_MAX_USAGE_JSON = 60000
+
+
+def _usage_json() -> str:
+    """The model calls recorded since this attempt started, as a JSON string; "" if none.
+
+    Stored as text because DynamoDB rejects Python floats. Always drains, so the next
+    attempt starts clean even if the write below is refused.
+    """
+    if call_log is None:
+        return ""
+    try:
+        usage = call_log.drain()
+        if not usage:
+            return ""
+        text = json.dumps(usage, separators=(",", ":"))
+        if len(text) > _MAX_USAGE_JSON:  # keep the totals, drop the detail
+            usage["detail"] = []
+            usage["truncated"] = True
+            text = json.dumps(usage, separators=(",", ":"))
+        return text
+    except Exception as error:  # noqa: BLE001 - auditing must never fail a specialist
+        logger.debug("job_state: usage summary skipped: %s", error)
+        return ""
+
+
 def _finish(job_id: str, subtask: str, status: str, **fields: str) -> None:
     """Set the row's status and end time, and close the current attempt with the same values.
 
@@ -196,6 +230,11 @@ def _finish(job_id: str, subtask: str, status: str, **fields: str) -> None:
     if "result_s3_key" in fields:
         values[":k"] = fields["result_s3_key"]
         row_sets.append("result_s3_key = :k")
+    usage_json = _usage_json()
+    if usage_json:
+        # What this attempt's model calls cost, for the report's audit trail.
+        values[":u"] = usage_json
+        row_sets.append("usage_json = :u")
 
     key = {"job_id": job_id, "subtask_id": subtask}
     index = _attempt_index(job_id, subtask)

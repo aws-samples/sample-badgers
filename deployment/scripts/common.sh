@@ -377,6 +377,8 @@ list_deployments() {
   [ -d "${dir}" ] || return 0
   for f in "${dir}"/*.json; do
     [ -f "${f}" ] || continue
+    # preflight.sh writes {ID}.preflight.json beside the state; it is a report, not a deployment.
+    case "${f}" in *.preflight.json) continue ;; esac
     id="$(basename "${f}" .json)"
     echo "${id} $(deployment_progress "${f}")"
   done | sort -k4,4 -r

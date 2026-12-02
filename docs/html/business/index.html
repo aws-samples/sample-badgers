@@ -2355,7 +2355,7 @@
         icon: "▣",
         label: "PowerPoint decks and board materials",
         title: "Preserve slide objects and relationships instead of flattening every deck into text.",
-        value: "The native PPTX processor plans a deck from its OOXML slide objects and selectively renders only slides that require visual interpretation. When visual relationships matter, BADGERS can add evidence-backed spatial and structural enrichment while preserving the native slide spine as canonical.",
+        value: "The native PPTX processor reads a deck from its OOXML slide objects: text, tables, charts and their values, SmartArt, shapes and the connectors between them. Each visible picture is described from its original image, not from a screenshot of the slide, and only what still needs a visual look is rendered. Hidden slides and speaker notes can be left out by configuration, and the report shows a deck's pictures and processing the way it shows a workbook's. The native slide spine stays canonical.",
         product: "Full for analysts reviewing decks and reports; Headless when presentation analysis is part of an existing knowledge, diligence, or workflow product.",
         question: "Which slide-level facts matter: speaker-ready summaries, decision points, tables, diagrams, cross-slide themes, or visual relationships?",
         output: "<code>deck: Q4 operating review</code><br><code>slides: 26 · charts: 9 · tables: 4</code><br><code>decision: approve regional hiring plan</code><br><code>slide_17: diagram relationship retained</code>",

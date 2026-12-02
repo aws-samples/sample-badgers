@@ -13,7 +13,8 @@ from typing import Any
 import boto3
 
 from artifact_location import TEMPORARY, choose_prefix
-from foundation import job_state, operation_state
+from foundation import call_log, job_state, operation_state
+from processing_profile import PhaseTimer, audit_calls, build_processing_profile, log_line
 from visual_analysis import (
     VisualAnalysisError,
     analyze_workbook_visuals,
@@ -184,10 +185,14 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             session_id=session_id,
         )
 
-        payload = _get_document_data(document_path)
-        inspection = inspect_xlsx(payload)
-        prepared_visuals, skipped_visuals = prepare_visual_analysis(payload, inspection)
+        timer = PhaseTimer()
+        with timer.phase("read_workbook", "native"):
+            payload = _get_document_data(document_path)
+        with timer.phase("native_extraction", "native"):
+            inspection = inspect_xlsx(payload)
+            prepared_visuals, skipped_visuals = prepare_visual_analysis(payload, inspection)
         if prepared_visuals:
+            vision_phase = timer.begin("vision", "vision")
             try:
                 system_prompt, model_config = load_deployed_visual_configuration(
                     CONFIG_BUCKET, specialist
@@ -223,6 +228,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                     },
                 }
                 inspection["warnings"].append("vision_analysis_unavailable")
+            timer.end(vision_phase)
         else:
             visual_analysis = {
                 "schema_version": "badgers-xlsx-visual-analysis/v1",
@@ -267,7 +273,26 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 },
             }
         )
-        _store_analyzed_pictures(boto3.client("s3"), payload, inspection, visual_analysis, prefix)
+        with timer.phase("store_pictures", "storage"):
+            _store_analyzed_pictures(boto3.client("s3"), payload, inspection, visual_analysis, prefix)
+        # The audit profile: what was done natively, what went to Vision, the time and the
+        # tokens. Stored with the analysis for the report, and logged as one JSON line so
+        # CloudWatch Logs Insights can query it.
+        try:
+            inspection["processing_profile"] = build_processing_profile(
+                timer,
+                inspection,
+                visual_analysis,
+                specialist=specialist,
+                request_id=str(getattr(context, "aws_request_id", "") or ""),
+                config_prefix=os.environ.get("CONFIG_PREFIX", ""),
+            )
+            logger.info("%s", json.dumps(log_line(inspection["processing_profile"]), sort_keys=True))
+            for call in audit_calls(inspection["processing_profile"]):
+                call_log.record(**call)  # stored on this step's job row when it is marked complete
+        except Exception as error:  # noqa: BLE001 - the audit profile must never fail the analysis
+            logger.warning("Processing profile omitted: %s", error)
+            inspection["warnings"].append("processing_profile_unavailable")
         workbook_analysis_uri = _put_json(
             boto3.client("s3"), OUTPUT_BUCKET, f"{prefix}/workbook-analysis.json", inspection
         )

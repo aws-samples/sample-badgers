@@ -56,6 +56,68 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   parallel within a time budget; native charts are read as data, not pictures), and the
   analyzed pictures are stored under `pictures/` beside `workbook-analysis.json` so the report's
   Pictures tab can show them. The report's "Vision not invoked" text applies to PDF/DOCX only.
+- **DOCX native charts; LibreOffice on Lambda.** `docx_processor` reads a native Word chart's type, title and series
+  (categories and values) from `word/charts/chartN.xml` and emits them as text plus a `chart` enrichment, so a page
+  whose only visual is a fully read chart routes `native_docx` with no page image; a chart it cannot read in full
+  still goes to Vision, and embedded pictures are still sent as page renders. Any container that runs LibreOffice
+  must put HOME, the XDG folders and `-env:UserInstallation` under `/tmp` (the PPTX processor failed on a read-only
+  HOME before it did).
+- **PPTX reading and routing.** `pptx_processor` reads each slide into objects in slide coordinates (`pptx_scene.py`:
+  group transforms, one stacking order, background/furniture/content, visible share) and reads charts, SmartArt,
+  equations, tables and connectors natively. A slide is scored only by what is present and unreadable (not by wording,
+  picture area or missing notes). Every visible picture is described from its original bytes with parallel Bedrock
+  calls (`pptx_vision.py`; limits in `manifests/pptx_processor.json`, prompts in `prompts/pptx_processor/`,
+  `PPTX_VISION_MODEL`), so a slide whose pictures were described stays `native_pptx` with no page image. Only what
+  Vision could not describe, an unreadable chart or SmartArt, or an illustration makes a slide `hybrid`; `render`
+  then returns a crop (`crop: false` for the whole slide) with alt text as `picture_hints`.
+- **PPTX configuration and artifacts.** `exclude_hidden_slides` and `exclude_slide_notes` in the manifest (both true)
+  leave hidden slides unread, without a spine, and skip notes; the plan's `deck` block and each spine record the
+  counts. Artifacts (spines, plan, `pptx-analysis.json`, every visible picture's original bytes, the profile) are written
+  under `documents/{owner}/{job}/pptx/{digest}/`, or the operation prefix. `pptx_processor` has a model, so it is part of
+  the model mapping (`./deploy.sh models map resolve` then `confirm` when step 3 says the mapping does not cover it).
+- **Reports for PPTX.** `native_pptx` is a `processing_mode` the report and finalizer accept (the enums in both schemas
+  and manifests must list it). The report shows a deck's pictures, notice and profile through the workbook fields
+  (`workbook_pictures`, `workbook_picture_summary`, `processing_profile`), adds `deck_summary` to the overview and
+  `attrs` badges to elements; the downloaded file's embedded script keeps its own copy of the native modes. Not built:
+  feeding the scene graph to `pptx_gestalt_specialist`, grid/swimlane detection (adjustments log O58, O62).
+- **Every run carries an audit profile.** The xlsx step times its own phases (`processing_profile.py`:
+  Python versus Vision versus storage), keeps each Vision call's seconds and Bedrock-reported
+  tokens (`call_metrics`), stores the profile in `workbook-analysis.json` and logs it as one JSON
+  line. `html_report_specialist` adds a report-wide `run_profile` (each step's start and end from
+  the job rows, and the "between steps" time the orchestrating agent ran, which is not itemized)
+  and the Audit Trail view and offline report show both. A new module in the xlsx container
+  must be added to the Dockerfile's `COPY` line; a test checks it.
+- **Every specialist's model calls are audited.** `foundation/call_log.py` records each
+  `BedrockClient.invoke_model` call (model, seconds, Bedrock's tokens, fallbacks); `job_state` clears it
+  at `mark_running` and stores the summary on the job row as `usage_json` at `mark_complete` or
+  `mark_failed`, so no handler needs code. `run_profile.steps[].usage` and `model_totals` carry it into
+  the report. A specialist that calls Bedrock another way must call `call_log.record` itself (the xlsx
+  step does). The orchestrating agent is not a specialist: its model turns and tool calls are rebuilt
+  by `ui/server/agentTrace.js` from the `aws/spans` trace (Logs Insights, allowlisted fields only,
+  never prompts) at `GET /api/reports/:id/agent-trace`, stored as `agent-trace.json` in the report folder
+  once complete, and injected into the downloaded report at the `AGENT_TRACE_MARKER`.
+- **LLM Cost is an estimate computed at read time, never stored.** Recorded tokens times the registry's
+  `price_in`/`price_out` (per million tokens), per model. `call_log.summary()` adds `by_model` (exact tokens per model
+  across every call) and `_page_audit` carries each step's `usage`, so a page's cost is the sum of its audit rows. The
+  maths lives twice and must agree: `ui/server/llmCost.js` (Reports page, and the agent timeline added to the download)
+  and `html_report_specialist/llm_cost.py` (the report built in the Lambda, which reads
+  `config/model_registry.json` itself). A step that calls no model is `$0.00`; a model with no price is listed as unpriced
+  and the figure gets a "+", never counted as free; a report from before usage was stored shows "—". `GET
+  /api/model-prices` returns every registry model whatever its status, because `/api/models` offers only active,
+  deployed ones and an old report may have used a retired model. Cache and batch discounts are not modelled.
+- **The chat agent's tools can be narrowed per turn.** The Tools list in `Chat.jsx` lists the deployed Gateway targets
+  with checkboxes (the unchecked set is kept in the browser). `POST /api/chat` forwards `enabled_tools` (target names;
+  null means all, an empty list is a 400). `runtime/agent/tool_selection.py` filters the cached Gateway list per turn
+  by target (the part of the MCP tool name before the first underscore) and appends a `<tool_override>` block to the
+  system prompt, which says it outranks the workflow, lists the available and unavailable tools, and tells the agent to
+  skip any step that needs an unavailable tool without treating it as an error. The cached list and the Gateway session
+  are untouched. The prompt's workflow text is not edited; the override is the runtime's. This is a testing aid, not a
+  security boundary.
+- **Workbook artifacts are durable.** `workbook-analysis.json`, the content tree and `pictures/` go to
+  `documents/{owner}/{job}/xlsx/{digest}/` (the folder Delete job clears), not `temp/`, which the
+  bucket empties after a day. The owner key and safe job id must match `document_finalizer`,
+  `html_report_specialist` and `ui/server/routes/core.js`. The result's `artifact_location` says
+  `durable`, `operation` or `temporary`.
 - **Branch status.** `release/6.0.0-beta` work is a private candidate; the
   customer release is a Git tag (see `RELEASE_GUIDE.md`).
 
