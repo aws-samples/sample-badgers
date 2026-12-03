@@ -304,7 +304,9 @@ def _run_profile_html(report: dict[str, Any], prices: Any = None) -> str:
     wall = run.get("wall_seconds")
     scale = float(wall) if isinstance(wall, (int, float)) and wall > 0 else None
     by_kind = run.get("seconds_by_kind") if isinstance(run.get("seconds_by_kind"), dict) else {}
-    tiles = _tile("Wall time", _secs(wall)) + "".join(
+    tiles = _tile("Active time", _secs(wall)) + (
+        _tile("Idle time left out", _secs(run.get("idle_seconds"))) if run.get("idle_seconds") else ""
+    ) + "".join(
         _tile(_KIND_LABELS.get(kind, kind), _secs(seconds)) for kind, seconds in by_kind.items()
     ) + _tile("Between steps", _secs(run.get("between_steps_seconds")))
     model = run.get("model_totals") if isinstance(run.get("model_totals"), dict) else {}
@@ -434,7 +436,7 @@ def render_report(report: dict[str, Any], prices: Any = None) -> str:
 .modal-head button{padding:4px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface2);cursor:pointer}
 .modal-body{margin:0;padding:16px;overflow:auto;font:12.5px/1.55 var(--mono);white-space:pre;color:var(--text);background:var(--surface2)}
 .modal-body.wrap{white-space:pre-wrap;word-break:break-word}
-.tbl{width:100%;border-collapse:collapse;font-size:10px;margin:6px 0 10px}.tbl th,.tbl td{padding:4px 6px;border-top:1px solid var(--border);text-align:left}.tbl th{color:var(--muted);font-weight:600;border-top:0}.tlcell{width:34%}.tl{position:relative;height:9px;background:var(--surface2);border-radius:5px}.tl i{position:absolute;top:0;height:9px;border-radius:5px;background:var(--accent)}.tl i.native{background:#00802f}.tl i.assembly,.tl i.tool{background:#8a6500}.audit-card h3{font-size:11px;margin:12px 0 4px}
+.tbl{width:100%;border-collapse:collapse;font-size:10px;margin:6px 0 10px}.tbl th,.tbl td{padding:4px 6px;border-top:1px solid var(--border);text-align:left}.tbl th{color:var(--muted);font-weight:600;border-top:0}.tlcell{width:34%}.tl{position:relative;height:9px;background:var(--surface2);border-radius:5px}.tl i{position:absolute;top:0;height:9px;border-radius:5px;background:var(--accent)}.tl i.native{background:#00802f}.tl i.assembly,.tl i.tool{background:#8a6500}.audit-card h3{font-size:11px;margin:12px 0 4px}.tlv{margin:10px 0 6px;font-size:10px}.tlv-lane{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:8px;padding:2px 0}.tlv-label{color:var(--muted);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tlv-track{position:relative;height:16px;background:var(--surface2);border-radius:4px}.tlv-track i{position:absolute;top:2px;height:12px;border-radius:3px;background:var(--accent);opacity:.85;min-width:3px}.tlv-track i.native{background:#00802f}.tlv-track i.turn{background:#8a6500}.tlv-track i:hover{opacity:1;outline:1px solid var(--muted)}.tlv-idle{position:absolute;top:-1px;bottom:-1px;border-left:2px dashed var(--muted);opacity:.7}.tlv-phases .tlv-track{height:22px;background:transparent}.tlv-phases i{top:0;height:20px;padding:0 6px;background:var(--soft);border:1px solid #cfc5f5;color:var(--text);font-style:normal;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:1}.tlv-axis .tlv-track{height:16px;background:transparent}.tlv-axis .tlv-track span{position:absolute;transform:translateX(-50%);color:var(--muted);white-space:nowrap}.tlv-axis .tlv-track span:first-child{transform:none}.tlv-axis .tlv-track span:last-child{transform:translateX(-100%)}
 .tk-tag{color:#0b5cad}.tk-attr{color:#8a4b00}.tk-str{color:#0a7a3b}.tk-com{color:#7a7f87;font-style:italic}.tk-cdata{color:#7b3fb3}.tk-key{color:#0b5cad}.tk-num{color:#b3261e}.tk-lit{color:#7b3fb3}
 """
     script = r"""

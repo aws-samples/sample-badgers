@@ -43,6 +43,12 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
   usage was never stored. No step 3.
 - Chat tool selection (`tool_selection.py`, `enabled_tools`): 6 (runtime image), then 7 and 8. No step 3 or 5; the
   Gateway and the prompt are unchanged.
+- Chat run survives a browser disconnect (`stream_relay.py`, turn lock, `TURN_TIMEOUT_MINUTES`) and the idle/turn
+  timeouts (`RUNTIME_IDLE_TIMEOUT_MINUTES`, `RUNTIME_TURN_TIMEOUT_MINUTES`, read at synth): 6, then 7 and 8 for the
+  "Connection lost" notice. Rebuild the layer first if it is stale. The disconnect behaviour is unproven until a long run
+  is started, the tab closed and the job rows and report checked.
+- Run timeline (idle gaps, every message's trace): 4 for the report Lambda's clock, then 7 and 8; the Reports page
+  recomputes the clock for older reports.
 - UI-only edit: 7, then 8.
 - New specialist: 3, 4, 5 (and 2 if infra/IAM changed).
 - Container Lambda `Inactive` / `ImageDeleted` (gateway says "not ready or has a resource conflict"): the

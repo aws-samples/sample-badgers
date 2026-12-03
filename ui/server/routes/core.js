@@ -598,7 +598,8 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             }, WS_TIMEOUT_MIN * 60 * 1000);
 
             let ended = false;
-            const finish = () => { if (ended) return; ended = true; clearTimeout(wsTimeout); clearInterval(heartbeat); send('done', ''); res.end(); };
+            let sawText = false; let textBlockEnded = false;
+            const finish =() => { if (ended) return; ended = true; clearTimeout(wsTimeout); clearInterval(heartbeat); send('done', ''); res.end(); };
 
             ws.on('open', () => {
                 send('status', 'Thinking...');
@@ -621,7 +622,14 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                     if (data.event && typeof data.event === 'object') {
                         const delta = data.event?.contentBlockDelta?.delta;
                         if (delta?.reasoningContent?.text) { send('thinking', delta.reasoningContent.text); return; }
-                        if (delta?.text) { send('text', delta.text); return; }
+                        if (delta?.text) {
+                            // The first text of a new block after earlier text starts a
+                            // new paragraph: consecutive agent turns otherwise run together.
+                            send('text', (textBlockEnded ? '\n\n' : '') + delta.text);
+                            textBlockEnded = false; sawText = true;
+                            return;
+                        }
+                        if (data.event?.contentBlockStop && sawText) textBlockEnded = true;
                         return;
                     }
                     if (data.reasoningText) return;
@@ -652,8 +660,9 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                 // Recorded because an abandoned request and a clean finish were
                 // previously indistinguishable in the log: both simply stopped. `ended`
                 // is set only once the agent reported completion, so reaching here
-                // without it means the browser went away mid-run — the agent then dies
-                // on its next send with a WebSocketDisconnect whose str() is empty.
+                // without it means the browser went away mid-run. The runtime keeps
+                // the run going without a client (agent/stream_relay.py); only the
+                // live stream is lost.
                 if (!ended) log(`[client-gone] ${new Date().toISOString()} browser closed the stream before the run finished`);
                 if (ws.readyState === WebSocket.OPEN) ws.close();
             });
@@ -749,14 +758,21 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
 
     async function agentTraceFor(manifest, prefix) {
         const storedKey = `${prefix}agent-trace.json`;
+        let stale = null;
         try {
-            return { ...(await s3GetJson(OUTPUT_BUCKET, storedKey)), stored: true };
+            const stored = { ...(await s3GetJson(OUTPUT_BUCKET, storedKey)), stored: true };
+            // Version 2 covers every message of the job. An older stored trace read one message only, so
+            // it is read again; if the trace log no longer has it, the old one is better than nothing.
+            if (stored.trace_version >= 2) return stored;
+            stale = stored;
         } catch { /* not stored yet */ }
         const cached = agentTraceCache.get(storedKey);
         if (cached && Date.now() - cached.at < AGENT_TRACE_CACHE_MS) return cached.trace;
         // Two requests at once (the viewer's card and a download) share one set of queries.
         if (agentTraceInflight.has(storedKey)) return agentTraceInflight.get(storedKey);
-        const work = readAgentTrace(manifest, storedKey).finally(() => agentTraceInflight.delete(storedKey));
+        const work = readAgentTrace(manifest, storedKey)
+            .then(trace => (stale && trace.available === false ? { ...stale, partial: true } : trace))
+            .finally(() => agentTraceInflight.delete(storedKey));
         agentTraceInflight.set(storedKey, work);
         return work;
     }
@@ -764,13 +780,19 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
     async function readAgentTrace(manifest, storedKey) {
         let trace;
         try {
-            const jobStartMs = Date.parse((manifest.run_profile || {}).started_at || '');
+            // The run starts at its earliest step. A report built before this was fixed recorded the
+            // start of the last message's job row instead, which is later than the work.
+            const stepStarts = ((manifest.run_profile || {}).steps || []).map(step => Date.parse(step.started_at || '')).filter(Number.isFinite);
+            const recordedStart = Date.parse((manifest.run_profile || {}).started_at || '');
+            const jobStartMs = Math.min(...stepStarts, ...(Number.isFinite(recordedStart) ? [recordedStart] : []));
             const createdMs = Date.parse(manifest.created_at || '') || Date.now();
+            const jobEndMs = Date.parse((manifest.run_profile || {}).completed_at || '') || createdMs;
             trace = await loadAgentTrace(cwQuery, {
                 sessionId: String(manifest.session_id || ''),
                 windowStartMs: (Number.isFinite(jobStartMs) ? jobStartMs : createdMs) - 15 * 60 * 1000,
                 windowEndMs: createdMs + 30 * 60 * 1000,
                 jobStartMs,
+                jobEndMs,
             });
         } catch (e) {
             console.warn(`[agent-trace] could not read the trace for ${storedKey}: ${e.message}`);
@@ -919,7 +941,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             );
             // Prices for the LLM Cost figures; the download still works without them.
             const prices = await listModelPrices().then(value => value.models).catch(() => null);
-            const costs = { prices, steps: manifest.run_profile?.steps || [] };
+            const costs = { prices, steps: manifest.run_profile?.steps || [], manifest };
             await sendReportObject(res, manifest.html_key, 'text/html; charset=utf-8', `${manifest.report_id}.html`,
                 html => injectAgentTrace(html, trace, costs));
         } catch (e) {

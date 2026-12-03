@@ -113,6 +113,16 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   skip any step that needs an unavailable tool without treating it as an error. The cached list and the Gateway session
   are untouched. The prompt's workflow text is not edited; the override is the runtime's. This is a testing aid, not a
   security boundary.
+- **A chat run outlives the browser.** `runtime/agent/stream_relay.py` keeps consuming the agent's events after a send to the
+  browser fails, so the specialists, finalizer and report still happen; a turn lock runs one turn at a time, each turn is
+  registered with `add_async_task` and reported `HEALTHY_BUSY` by `ping_handler` (a custom ping handler overrides the
+  SDK's task tracking), and `TURN_TIMEOUT_MINUTES` caps a turn. `RUNTIME_IDLE_TIMEOUT_MINUTES` (default 30) sets the
+  runtime's `idleRuntimeSessionTimeout`. Unproven on a deployed runtime: the AgentCore docs do not say the handler
+  continues after a client disconnect. `Chat.jsx` shows a "Connection lost" notice; `core.js` breaks paragraphs between
+  agent turns.
+- **The run timeline is honest about idle time.** The report builder's run clock starts at the earliest step and removes
+  gaps over five minutes; `ui/server/timeline.js` builds the lanes/phases model (re-exported by `src/timeline.js`) and
+  `ui/server/agentTrace.js` merges every chat message's trace of the job (`trace_version` 2).
 - **Workbook artifacts are durable.** `workbook-analysis.json`, the content tree and `pictures/` go to
   `documents/{owner}/{job}/xlsx/{digest}/` (the folder Delete job clears), not `temp/`, which the
   bucket empties after a day. The owner key and safe job id must match `document_finalizer`,

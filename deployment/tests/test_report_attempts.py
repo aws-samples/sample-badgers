@@ -419,3 +419,39 @@ def test_a_page_audit_from_before_usage_was_stored_is_unknown_not_free(report) -
     old = [{"specialist": "full_text_specialist", "status": "COMPLETE", "started_at": "a", "completed_at": "b"}]
     html = renderer.render_report(_cost_report(old), prices=PRICES)
     assert "LLM Cost —" in html
+
+
+# ── Run profile clock ────────────────────────────────────────────────────────
+
+
+def _step(name, start, end, subtask=None):
+    return {"subtask_id": subtask or f"{name}#page_001", "specialist": name, "status": "COMPLETE",
+            "started_at": f"2026-12-02T{start}+00:00", "completed_at": f"2026-12-02T{end}+00:00"}
+
+
+def test_the_run_starts_at_its_earliest_step_and_an_idle_gap_is_not_work(report) -> None:
+    """A later turn rewrote the job row's start; the 46 minute wait between turns is not counted."""
+    records = [
+        {"subtask_id": "orchestrator", "specialist": "orchestrator", "status": "PENDING",
+         "started_at": "2026-12-02T15:39:33+00:00"},
+        _step("classify_pdf_content", "14:47:13", "14:48:12"),
+        _step("full_text_specialist", "14:48:30", "14:48:42"),
+        _step("document_finalizer", "15:39:37", "15:39:41", "document_finalizer#doc"),
+    ]
+    profile = report._run_profile(records, "2026-12-02T15:40:03+00:00")
+    assert profile["started_at"].startswith("2026-12-02T14:47:13")  # not 15:39:33
+    first, middle, last = profile["steps"]
+    assert first["offset_seconds"] == 0.0 and middle["offset_seconds"] == 77.0
+    assert profile["idle_seconds"] > 2700 and len(profile["idle_gaps"]) == 1
+    assert profile["elapsed_seconds"] == 3170.0  # the real first-to-last time is kept
+    # The gap is out of the clock: about 1 m 29 s of the first stretch plus the last 26 s.
+    assert 100 < profile["wall_seconds"] < 130
+    assert last["offset_seconds"] == pytest.approx(profile["wall_seconds"] - 26.0, abs=1.0)
+    assert profile["between_steps_seconds"] >= 0
+
+
+def test_a_run_with_no_idle_gap_keeps_its_clock(report) -> None:
+    records = [_step("full_text_specialist", "10:00:00", "10:00:30"), _step("elements_specialist", "10:00:05", "10:00:40")]
+    profile = report._run_profile(records, "2026-12-02T10:00:45+00:00")
+    assert profile["idle_seconds"] == 0 and profile["idle_gaps"] == []
+    assert profile["wall_seconds"] == 45.0 and profile["elapsed_seconds"] == 45.0

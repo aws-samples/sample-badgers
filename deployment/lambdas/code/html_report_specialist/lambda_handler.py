@@ -1382,6 +1382,24 @@ def _step_usage(record: dict[str, Any]) -> dict[str, Any]:
     return _bounded(usage) if isinstance(usage, dict) else {}
 
 
+# A stretch with no step running for longer than this is idle (the user left, or sent another message
+# later), not work. It is taken out of the run's clock so a two-turn session does not read as an hour.
+_IDLE_GAP_SECONDS = 300
+
+
+def _merge_stretches(rows: list[tuple[datetime, dict[str, Any]]]) -> list[tuple[datetime, datetime]]:
+    """Times covered by at least one step, overlaps merged, oldest first."""
+    stretches: list[tuple[datetime, datetime]] = []
+    for started, step in rows:
+        end = _parse_time(step["completed_at"]) or started
+        if stretches and started <= stretches[-1][1]:
+            if end > stretches[-1][1]:
+                stretches[-1] = (stretches[-1][0], end)
+        else:
+            stretches.append((started, end))
+    return stretches
+
+
 def _run_profile(job_records: list[dict[str, Any]], finished_at: str) -> dict[str, Any]:
     """When each step of the job started and finished, and the time by kind of work.
 
@@ -1418,15 +1436,32 @@ def _run_profile(job_records: list[dict[str, Any]], finished_at: str) -> dict[st
             )
         )
     rows.sort(key=lambda row: row[0])
-    origin = started_run or (rows[0][0] if rows else None)
+    # The run starts at its earliest step. The job-level row can be written by a later turn, which
+    # made every earlier step read as "+0.0 s" and the whole run as the length of that last turn.
+    origin = min(started_run, rows[0][0]) if (started_run and rows) else (started_run or (rows[0][0] if rows else None))
+    stretches = _merge_stretches(rows)
+    idle_gaps = [
+        (previous[1], following[0])
+        for previous, following in zip(stretches, stretches[1:])
+        if (following[0] - previous[1]).total_seconds() > _IDLE_GAP_SECONDS
+    ]
+
+    def idle_before(moment: datetime) -> float:
+        return sum((end - start).total_seconds() for start, end in idle_gaps if end <= moment)
+
     steps = []
     for started, step in rows:
-        step["offset_seconds"] = round(max((started - origin).total_seconds(), 0.0), 2) if origin else 0.0
+        real = max((started - origin).total_seconds(), 0.0) if origin else 0.0
+        step["offset_seconds"] = round(max(real - idle_before(started), 0.0), 2)
         steps.append(step)
     seconds_by_kind: dict[str, float] = {}
     for step in steps:
         seconds_by_kind[step["kind"]] = round(seconds_by_kind.get(step["kind"], 0.0) + step["seconds"], 2)
-    wall = round(max((finish - origin).total_seconds(), 0.0), 2) if origin and finish else None
+    elapsed = round(max((finish - origin).total_seconds(), 0.0), 2) if origin and finish else None
+    idle_seconds = round(sum((end - start).total_seconds() for start, end in idle_gaps), 2)
+    # Wall time is the run's clock with the idle gaps removed: the time something was working or the
+    # agent was deciding. `elapsed_seconds` keeps the real first-to-last time.
+    wall = round(max(elapsed - idle_seconds, 0.0), 2) if elapsed is not None else None
     usages = [step["usage"] for step in steps if step.get("usage")]
     model_totals = {
         "calls": sum(int(usage.get("calls") or 0) for usage in usages),
@@ -1439,23 +1474,20 @@ def _run_profile(job_records: list[dict[str, Any]], finished_at: str) -> dict[st
     }
     # Time inside at least one recorded step (overlaps counted once). The rest of the wall time
     # passed between steps while the orchestrating agent ran, which no step record itemizes.
-    covered = 0.0
-    open_from: datetime | None = None  # the stretch being merged: where it began and where it ends
-    open_to: datetime | None = None
-    for started, step in rows:
-        end = _parse_time(step["completed_at"]) or started
-        if open_from is None or open_to is None or started > open_to:
-            if open_from is not None and open_to is not None:
-                covered += (open_to - open_from).total_seconds()
-            open_from, open_to = started, end
-        elif end > open_to:
-            open_to = end
-    if open_from is not None and open_to is not None:
-        covered += (open_to - open_from).total_seconds()
+    covered = sum((end - start).total_seconds() for start, end in stretches)
     return {
         "schema_version": "badgers-run-profile/v1",
         "started_at": origin.isoformat() if origin else "",
         "completed_at": finish.isoformat() if finish else "",
+        "elapsed_seconds": elapsed,
+        "idle_seconds": idle_seconds,
+        "idle_gaps": [
+            {
+                "after_offset_seconds": round(max((start - origin).total_seconds() - idle_before(start), 0.0), 2) if origin else 0.0,
+                "seconds": round((end - start).total_seconds(), 2),
+            }
+            for start, end in idle_gaps
+        ],
         "wall_seconds": wall,
         "step_seconds_sum": round(sum(step["seconds"] for step in steps), 2),
         "model_totals": model_totals,

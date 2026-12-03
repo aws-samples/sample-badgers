@@ -12,5 +12,5 @@
 - The report Lambda's modules beside its handler (`renderer.py`, `llm_cost.py`) ship in its ZIP. LLM Cost maths exists
   twice, `html_report_specialist/llm_cost.py` and `ui/server/llmCost.js`; change both and their tests together. The
   runtime agent's `agent/tool_selection.py` is imported by name from `main-websocket.py` and stays free of Strands and AWS
-  imports so it can be tested alone.
+  imports so it can be tested alone. `agent/stream_relay.py` (it keeps a run going after its client disconnects) follows the same rule.
 - Add focused tests under `deployment/tests/` for new helpers and error paths.

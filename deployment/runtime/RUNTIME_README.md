@@ -80,6 +80,7 @@ Set by Runtime stack:
 | `COGNITO_CREDENTIALS_SECRET_ARN` | Secrets Manager ARN for OAuth credentials |
 | `AGENTCORE_MEMORY_ID`            | Memory ID for session persistence         |
 | `WEBSOCKET_ENABLED`              | `true` for Full; `false` for Headless     |
+| `TURN_TIMEOUT_MINUTES`           | Cap on one agent turn, default 60 (deploy setting `RUNTIME_TURN_TIMEOUT_MINUTES`) |
 | `CONFIG_BUCKET_NAME` / `CONFIG_PREFIX` | SHA-pinned configuration release location |
 | `WORKFLOW_STATE_MACHINE_ARN`     | Private Headless operation runner, when enabled |
 | `HEADLESS_AUTH_MODE` / `HEADLESS_AUTHORIZED_CLIENT_ID` | Headless JWT validation configuration |
@@ -118,6 +119,21 @@ as an error (the prompt's stop-on-error rule does not apply to a tool that does 
 deployed tool returns an `error` event instead of starting an agent with no tools. The Gateway session and cached list are
 not touched, and the workflow text in `agent_system_prompt.xml` is not edited. Names that are not deployed are ignored.
 This is a testing aid, not an access control.
+
+## Runs that outlive the browser
+
+The browser's stream can drop at any time. `websocket_handler` passes the agent's events through
+`agent/stream_relay.py` (`relay_events`): a failed `send_json` is logged once as `[client-gone]` and the events keep being
+consumed, so the specialists, finalizer and report still happen; the handler then ends. Agent errors still propagate.
+One turn runs at a time (`_turn_lock`); a message that arrives while a detached run is working gets a status event and
+waits. Each turn is registered with `app.add_async_task("agent_turn")` and completed in a `finally`, and `ping_handler`
+reports `HEALTHY_BUSY` for the turn flag or any registered task (a custom ping handler overrides the SDK's own task
+tracking). AgentCore resets the idle timer on WebSocket message activity, so with no client the `HEALTHY_BUSY` ping is
+what keeps the session alive. `asyncio.wait_for` caps a turn at `TURN_TIMEOUT_MINUTES`, so a hung call cannot hold the
+session busy until `maxLifetime` (8 hours). After a finished run the session idles for the runtime's
+`idleRuntimeSessionTimeout` (30 minutes unless `RUNTIME_IDLE_TIMEOUT_MINUTES` says otherwise) and AgentCore stops it.
+The AgentCore documentation does not state that the handler continues after a client disconnect; verify it on a
+deployed runtime. `stream_relay.py` stays free of Strands and AWS imports so it can be tested alone.
 
 ## Build Options
 

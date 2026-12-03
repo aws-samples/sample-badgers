@@ -1490,3 +1490,103 @@ pre.eval-result-output {
     padding: 14px;
     color: #cfc9e8;
 }
+
+/* The run timeline: a lane per page on one clock, idle waits marked. */
+.tlv {
+    margin: 10px 0 6px;
+    font-size: 11px;
+}
+
+.tlv-lane {
+    display: grid;
+    grid-template-columns: 138px 1fr;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 0;
+}
+
+.tlv-label {
+    color: var(--text-dim);
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tlv-track {
+    position: relative;
+    height: 16px;
+    background: var(--surface-2, rgba(128, 128, 128, .12));
+    border-radius: 4px;
+}
+
+.tlv-track i {
+    position: absolute;
+    top: 2px;
+    height: 12px;
+    border-radius: 3px;
+    background: var(--accent);
+    opacity: .85;
+    min-width: 3px;
+}
+
+.tlv-track i.native {
+    background: var(--green);
+}
+
+.tlv-track i.turn {
+    background: #8a6500;
+}
+
+.tlv-track i:hover {
+    opacity: 1;
+    outline: 1px solid var(--text-dim);
+}
+
+.tlv-idle {
+    position: absolute;
+    top: -1px;
+    bottom: -1px;
+    border-left: 2px dashed var(--text-dim);
+    opacity: .7;
+}
+
+.tlv-phases .tlv-track {
+    height: 22px;
+    background: transparent;
+}
+
+.tlv-phases i {
+    top: 0;
+    height: 20px;
+    padding: 0 6px;
+    background: var(--accent-subtle, rgba(66, 0, 219, .1));
+    border: 1px solid var(--accent-border, rgba(66, 0, 219, .3));
+    color: var(--text);
+    font-style: normal;
+    line-height: 18px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 1;
+}
+
+.tlv-axis .tlv-track {
+    height: 16px;
+    background: transparent;
+}
+
+.tlv-axis .tlv-track span {
+    position: absolute;
+    transform: translateX(-50%);
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+
+.tlv-axis .tlv-track span:first-child {
+    transform: none;
+}
+
+.tlv-axis .tlv-track span:last-child {
+    transform: translateX(-100%);
+}

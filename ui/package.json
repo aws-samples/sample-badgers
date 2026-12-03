@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "server": "node server/index.js",
-    "test": "node --test server/routes/core.test.js server/pathSafety.test.js server/agentTrace.test.js server/llmCost.test.js"
+    "test": "node --test server/routes/core.test.js server/pathSafety.test.js server/agentTrace.test.js server/llmCost.test.js server/timeline.test.js"
   },
   "dependencies": {
     "@assistant-ui/core": "^0.3.7",
