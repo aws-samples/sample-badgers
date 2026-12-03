@@ -30,6 +30,12 @@ from stacks import (
     WorkflowRunnerStack,
     ObservabilityStack,
 )
+from stacks.agentcore_runtime_websocket_stack import (
+    DEFAULT_IDLE_SESSION_TIMEOUT_MINUTES,
+    DEFAULT_TURN_TIMEOUT_MINUTES,
+    MAX_IDLE_SESSION_TIMEOUT_MINUTES,
+    bounded_minutes,
+)
 
 warnings.filterwarnings("ignore", module="typeguard")
 
@@ -453,6 +459,20 @@ if CAPABILITIES.get("agent_runtime", False):
         jobs_table=dynamodb_stack.jobs_table,
         image_tag=os.environ.get("RUNTIME_IMAGE_TAG") or "websocket",
         websocket_enabled=CAPABILITIES.get("websocket_transport", False),
+        idle_session_timeout_minutes=bounded_minutes(
+            os.environ.get("RUNTIME_IDLE_TIMEOUT_MINUTES"),
+            DEFAULT_IDLE_SESSION_TIMEOUT_MINUTES,
+            1,
+            MAX_IDLE_SESSION_TIMEOUT_MINUTES,
+            "RUNTIME_IDLE_TIMEOUT_MINUTES",
+        ),
+        turn_timeout_minutes=bounded_minutes(
+            os.environ.get("RUNTIME_TURN_TIMEOUT_MINUTES"),
+            DEFAULT_TURN_TIMEOUT_MINUTES,
+            1,
+            480,
+            "RUNTIME_TURN_TIMEOUT_MINUTES",
+        ),
         config_prefix=CONFIG_PREFIX,
         routing_workflows_by_type=ROUTING_WORKFLOWS_BY_TYPE,
         workflow_state_machine_arn=(

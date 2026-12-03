@@ -632,8 +632,19 @@ function ChatInner({ onNewSession }) {
         let text = ''
         let reasoning = ''
 
+        // The stream ended without the server's 'done' event when the connection
+        // dropped (sleep, network change). The agent keeps running server-side, so
+        // say so instead of leaving the reply looking finished.
+        let finished = false
+        let lost = false
+
         while (true) {
-          const { done, value } = await reader.read()
+          let chunk
+          try { chunk = await reader.read() } catch (e) {
+            if (abortSignal?.aborted) throw e
+            lost = true; break
+          }
+          const { done, value } = chunk
           if (done) break
           buffer += decoder.decode(value, { stream: true })
           const lines = buffer.split('\n')
@@ -650,7 +661,7 @@ function ChatInner({ onNewSession }) {
               // server sends, and 'job' is what drives the analyzer pills.
               else if (evt.type === 'status') setActivity(evt.text)
               else if (evt.type === 'job' && evt.job_id) setJobId(evt.job_id)
-              else if (evt.type === 'done') setActivity(null)
+              else if (evt.type === 'done') { finished = true; setActivity(null) }
             } catch {}
           }
 
@@ -658,6 +669,14 @@ function ChatInner({ onNewSession }) {
           if (reasoning) content.push({ type: 'reasoning', text: reasoning })
           if (text.trim()) content.push({ type: 'text', text })
           if (content.length) yield { content }
+        }
+
+        if (!finished || lost) {
+          text += `${text ? '\n\n' : ''}⚠️ Connection lost before the reply finished. The agent keeps working on the server — send "did you finish?" to see where it got to.`
+          const content = []
+          if (reasoning) content.push({ type: 'reasoning', text: reasoning })
+          content.push({ type: 'text', text })
+          yield { content }
         }
       } finally {
         // Covers abort and thrown errors too, so the indicator can't stick on.

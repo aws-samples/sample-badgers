@@ -32,6 +32,29 @@ if TYPE_CHECKING:
     from .inference_profiles_stack import InferenceProfilesStack
 
 
+DEFAULT_IDLE_SESSION_TIMEOUT_MINUTES = 30
+DEFAULT_TURN_TIMEOUT_MINUTES = 60
+# AgentCore accepts 60 s to 8 h for idleRuntimeSessionTimeout on a microVM runtime.
+MAX_IDLE_SESSION_TIMEOUT_MINUTES = 480
+
+
+def bounded_minutes(value: object, default: int, low: int, high: int, name: str) -> int:
+    """Parse a minutes setting from the deploy environment, failing at synth.
+
+    An empty or missing value gives the default; anything else must be a whole
+    number in [low, high] so a typo cannot reach CloudFormation as a 400 later.
+    """
+    if value is None or str(value).strip() == "":
+        return default
+    try:
+        minutes = int(str(value).strip())
+    except ValueError:
+        raise ValueError(f"{name} must be a whole number of minutes, got {value!r}")
+    if not low <= minutes <= high:
+        raise ValueError(f"{name} must be between {low} and {high} minutes, got {minutes}")
+    return minutes
+
+
 class AgentCoreRuntimeWebSocketStack(Stack):
     """Stack for AgentCore Runtime agent with WebSocket support."""
 
@@ -60,9 +83,16 @@ class AgentCoreRuntimeWebSocketStack(Stack):
         workflow_state_machine_arn: str | None = None,
         headless_jwt_discovery_url: str | None = None,
         headless_jwt_client_id: str | None = None,
+        idle_session_timeout_minutes: int = DEFAULT_IDLE_SESSION_TIMEOUT_MINUTES,
+        turn_timeout_minutes: int = DEFAULT_TURN_TIMEOUT_MINUTES,
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
+
+        # How long a session with no work lingers before AgentCore stops it, and
+        # the cap on one agent turn (the runtime's own watchdog).
+        self.idle_session_timeout_minutes = idle_session_timeout_minutes
+        self.turn_timeout_minutes = turn_timeout_minutes
 
         self.deployment_id = deployment_id
         self.deployment_tags = deployment_tags
@@ -494,6 +524,8 @@ class AgentCoreRuntimeWebSocketStack(Stack):
             # The Full product exposes the browser adapter. Headless invokes the
             # same entrypoint over HTTP and does not register WebSocket routes.
             "WEBSOCKET_ENABLED": str(self.websocket_enabled).lower(),
+            # Per-turn watchdog; see stream_relay / main-websocket.py.
+            "TURN_TIMEOUT_MINUTES": str(self.turn_timeout_minutes),
         }
         if self.memory_id:
             environment_variables["AGENTCORE_MEMORY_ID"] = self.memory_id
@@ -560,6 +592,11 @@ class AgentCoreRuntimeWebSocketStack(Stack):
             environment_variables=environment_variables,
             authorizer_configuration=authorizer_configuration,
             request_header_configuration=request_header_configuration,
+            # Set explicitly so the idle window is a deploy setting, not the
+            # service default. maxLifetime is left at the 8 h default.
+            lifecycle_configuration=agentcore.CfnRuntime.LifecycleConfigurationProperty(
+                idle_runtime_session_timeout=self.idle_session_timeout_minutes * 60
+            ),
         )
 
         runtime.node.add_dependency(self.agent_role)

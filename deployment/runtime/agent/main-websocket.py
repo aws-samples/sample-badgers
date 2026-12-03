@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, AsyncIterator, Iterator, Optional
 
+import stream_relay  # sibling module; keeps a run going after the client disconnects
 import tool_selection  # sibling module; agent/ is sys.path[0] when run as a script
 from bedrock_agentcore.runtime import BedrockAgentCoreApp, PingStatus
 from bedrock_agentcore.memory.integrations.strands.config import AgentCoreMemoryConfig
@@ -105,11 +106,22 @@ class ProcessingState:
 
 _processing_state = ProcessingState()
 
+# One agent turn at a time in this runtime. A run keeps going after its browser
+# disconnects (stream_relay), so a returning user's next message can arrive while
+# it is still working; it waits here rather than starting a second agent.
+_turn_lock = asyncio.Lock()
+
+# Upper bound on one agent turn. The turn is registered as an async task, which
+# keeps the session busy; without a bound a hung call would hold it until maxLifetime.
+_TURN_TIMEOUT_SECONDS = int(os.environ.get("TURN_TIMEOUT_MINUTES", "60")) * 60
+
 
 @app.ping
 def ping_handler() -> PingStatus:
     """Custom ping handler to signal HEALTHY_BUSY during long-running operations."""
-    if _processing_state.processing:
+    # A custom handler takes precedence over the SDK's own task tracking, so it
+    # must report tasks registered with add_async_task as well as the turn flag.
+    if _processing_state.processing or app.get_async_task_info()["active_count"]:
         return PingStatus.HEALTHY_BUSY
     return PingStatus.HEALTHY
 
@@ -121,9 +133,13 @@ def processing_context(session_id: str) -> Iterator[None]:
     _processing_state.session_id = session_id
     _processing_state.started_at = datetime.utcnow().isoformat()
     log(f"Processing started for session: {session_id}")
+    # AWS's documented way to keep a session alive while work continues with no
+    # open request or client: register the turn as an async task for the whole run.
+    task_id = app.add_async_task("agent_turn", {"session_id": session_id})
     try:
         yield
     finally:
+        app.complete_async_task(task_id)
         _processing_state.processing = False
         _processing_state.session_id = None
         _processing_state.started_at = None
@@ -1499,7 +1515,19 @@ async def websocket_handler(websocket, context) -> None:
 
             log(f"Session: {session_id}, Query: {query[:100]}...")
 
-            with processing_context(session_id):
+            # One turn at a time per runtime. A user who comes back while the
+            # previous (detached) run is still going waits here instead of starting
+            # a second agent on the same session.
+            if _turn_lock.locked():
+                await stream_relay.send_quietly(
+                    websocket.send_json,
+                    {
+                        "type": "status",
+                        "message": "Previous request is still running; waiting for it to finish...",
+                    },
+                )
+            async with _turn_lock:
+              with processing_context(session_id):
                 try:
                     gateway_url = os.environ.get("GATEWAY_URL")
                     if not gateway_url:
@@ -1512,31 +1540,59 @@ async def websocket_handler(websocket, context) -> None:
                         {"type": "status", "message": "Connecting to Gateway..."}
                     )
 
-                    # Stream events from agent
-                    async for event in stream_agent_events(
-                        gateway_url=gateway_url,
-                        query=query,
-                        session_id=session_id,
-                        actor_id=actor_id,
-                        user_name=user_name,
-                        runtime_session_id=runtime_session_id,
-                        doc_id=doc_id,
-                        enabled_tools=enabled_tools,
-                    ):
-                        await websocket.send_json(event)
-
+                    # Stream events from agent. A failed send (browser gone) no
+                    # longer ends the run: the events are still consumed so the
+                    # specialists, finalizer and report complete.
+                    # Bounded so a hung model or tool call cannot leave the session
+                    # reporting HealthyBusy (and so never idling out) until maxLifetime.
+                    gone = await asyncio.wait_for(stream_relay.relay_events(
+                        stream_agent_events(
+                            gateway_url=gateway_url,
+                            query=query,
+                            session_id=session_id,
+                            actor_id=actor_id,
+                            user_name=user_name,
+                            runtime_session_id=runtime_session_id,
+                            doc_id=doc_id,
+                            enabled_tools=enabled_tools,
+                        ),
+                        websocket.send_json,
+                        on_client_gone=lambda exc: log(
+                            f"[client-gone] stream closed mid-run ({exc!r}); "
+                            "continuing the run without a client",
+                            level="warning",
+                        ),
+                    ), timeout=_TURN_TIMEOUT_SECONDS)
+                    if gone:
+                        log("Run finished after the client disconnected")
+                        break
                     log("WEBSOCKET STREAMING COMPLETED")
 
+                except asyncio.TimeoutError:
+                    log(
+                        f"Turn exceeded {_TURN_TIMEOUT_SECONDS}s and was cancelled",
+                        level="error",
+                    )
+                    if not await stream_relay.send_quietly(
+                        websocket.send_json,
+                        {
+                            "type": "error",
+                            "message": "The request ran longer than the time limit and was stopped.",
+                        },
+                    ):
+                        break
                 except Exception as e:
                     log(f"Error: {e}", level="error")
                     log(traceback.format_exc(), level="error")
-                    await websocket.send_json(
+                    if not await stream_relay.send_quietly(
+                        websocket.send_json,
                         {
                             "type": "error",
                             "message": str(e),
                             "traceback": traceback.format_exc(),
-                        }
-                    )
+                        },
+                    ):
+                        break
 
     except Exception as e:
         log(f"WebSocket connection closed: {e}", level="info")

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import ShikiHighlighter from 'react-shiki'
 import CopyButton from './CopyButton'
 import { costNote, costOf, costOfUsage, formatCost, mergeCosts, priceFor } from '../llmCost.js'
+import { buildTimeline, formatClock } from '../timeline.js'
 
 // Per-million-token prices, read once per page load. null while loading or when the prices
 // cannot be read: costs then show "—" instead of a made-up figure (a step that made no model
@@ -688,7 +689,7 @@ function RunTimeline({ run, prices }) {
   const specialistCost = sumCosts(stepCosts)
   const wall = run.wall_seconds
   const scale = typeof wall === 'number' && wall > 0 ? wall : null
-  const tiles = [['Wall time', formatSeconds(wall)], ...Object.entries(run.seconds_by_kind || {}).map(([kind, seconds]) => [KIND_LABELS[kind] || kind, formatSeconds(seconds)]), ['Between steps', formatSeconds(run.between_steps_seconds)]]
+  const tiles = [['Active time', formatSeconds(wall)], ...(run.idle_seconds > 0 ? [['Idle time left out', formatSeconds(run.idle_seconds)]] : []), ...Object.entries(run.seconds_by_kind || {}).map(([kind, seconds]) => [KIND_LABELS[kind] || kind, formatSeconds(seconds)]), ['Between steps', formatSeconds(run.between_steps_seconds)]]
   const model = run.model_totals || {}
   if (model.calls) {
     const floor = model.tokens_incomplete ? ' or more' : ''
@@ -775,12 +776,11 @@ function RecheckNote({ tries, onCheck }) {
     : <p className="report-muted"><button type="button" onClick={onCheck}>Check again</button></p>
 }
 
-function AgentTimeline({ manifest }) {
+function useAgentTrace(manifest) {
   const [trace, setTrace] = useState(null)
   const [error, setError] = useState('')
   const [tries, setTries] = useState(0)   // automatic re-checks so far
   const [nonce, setNonce] = useState(0)   // bumped by the Check again button
-  const prices = useModelPrices()
   const checkAgain = () => { setError(''); setTries(0); setNonce(value => value + 1) }
 
   useEffect(() => { setTrace(null); setError(''); setTries(0) }, [manifest.report_id])
@@ -805,6 +805,48 @@ function AgentTimeline({ manifest }) {
       .catch(e => { if (!cancelled) setError(e.message) })
     return () => { cancelled = true; if (timer) clearTimeout(timer) }
   }, [manifest.report_id, tries, nonce])
+  return { trace, error, tries, checkAgain }
+}
+
+// The run on one clock: a lane per page so parallel work is side by side, the phases above, the
+// agent's own turns, and the idle wait between messages marked instead of counted.
+function TimelineCard({ manifest, trace }) {
+  const prices = useModelPrices()
+  const model = useMemo(() => buildTimeline({ manifest, trace, prices }), [manifest, trace, prices])
+  if (!model.available) return <div className="card report-audit-card"><h3>Timeline</h3><p className="report-muted">{model.reason}</p></div>
+  const s = model.summary
+  const tiles = [
+    ['Elapsed (first step to last)', formatClock(s.elapsed_seconds)],
+    ['Active time', formatClock(s.active_seconds)],
+    ['Idle time left out', formatClock(s.idle_seconds)],
+    ['Specialist work', `${formatClock(s.work_seconds)}${s.speedup > 1 ? ` (×${s.speedup} parallel)` : ''}`],
+    ['Most steps at once', String(s.peak_parallel)],
+  ]
+  return <div className="card report-audit-card">
+    <h3>Timeline</h3>
+    <ProfileTiles tiles={tiles} />
+    <div className="tlv">
+      <div className="tlv-lane tlv-phases"><span className="tlv-label">Phases</span><div className="tlv-track">{model.phases.map(phase => <i key={phase.name} title={`${phase.name}: ${phase.steps} step${phase.steps === 1 ? '' : 's'}, ${formatClock(phase.seconds)}`} style={{ left: `${phase.x0}%`, width: `${Math.max(phase.x1 - phase.x0, 0.8)}%` }}>{phase.name}</i>)}</div></div>
+      {model.lanes.map(lane => <div className="tlv-lane" key={lane.key}>
+        <span className="tlv-label">{lane.label}</span>
+        <div className="tlv-track" style={{ height: lane.rows * 14 + 2 }}>
+          {model.idle.map((gap, index) => <b key={index} className="tlv-idle" title={`${formatClock(gap.seconds)} idle, not counted`} style={{ left: `${gap.percent}%` }} />)}
+          {lane.items.map((item, index) => <i key={index} className={item.kind === 'turn' ? 'turn' : item.native ? 'native' : 'model'} title={item.tooltip} style={{ left: `${item.x0}%`, width: `${item.x1 - item.x0}%`, top: 2 + item.row * 14 }} />)}
+        </div>
+      </div>)}
+      <div className="tlv-lane tlv-axis"><span className="tlv-label" /><div className="tlv-track">{model.ticks.map(tick => <span key={tick.percent} style={{ left: `${tick.percent}%` }}>{tick.label}</span>)}</div></div>
+    </div>
+    <p className="report-muted">
+      One clock from the first step. Each row is a page, so bars side by side ran at the same time. Hover a bar for its time, model calls, tokens and LLM Cost.
+      {s.idle_seconds > 0 ? ` The dashed line marks idle time when nothing was running, such as waiting for a later message; ${formatClock(s.idle_seconds)} is left out of the clock.` : ''}
+      {!s.has_agent ? ' The agent’s own model turns are not shown until its trace has loaded.' : ''}
+    </p>
+  </div>
+}
+
+function AgentTimeline({ manifest, traceState }) {
+  const { trace, error, tries, checkAgain } = traceState
+  const prices = useModelPrices()
 
   if (error) return <div className="card report-audit-card"><h3>Agent timeline</h3><p className="report-muted">Could not load the agent timeline: {error}</p><p className="report-muted"><button type="button" onClick={checkAgain}>Check again</button></p></div>
   if (!trace) return <div className="card report-audit-card"><h3>Agent timeline</h3><p className="report-muted report-waiting"><Spinner /> Reading the agent’s trace. This can take about 10 seconds the first time; the result is saved, so opening it again is instant.</p></div>
@@ -861,6 +903,7 @@ function AgentTimeline({ manifest }) {
     <p className="report-muted">
       The orchestrating agent ({trace.model_id || 'model'}) rebuilt from its own trace: each model turn with the tokens Bedrock reported, and each tool call with the specialist step that ran inside it. Whole run adds the specialists’ own model calls.
       {trace.complete ? '' : ' This trace may still be arriving, so later turns could be missing.'}
+      {trace.unverified ? ' One message’s own agent record did not report its token total, so its model calls could not be cross-checked against it.' : ''}
     </p>
     <p className="report-muted">
       LLM Cost is an estimate: recorded tokens times list price per million tokens, per model. A step that calls no model is $0.00. A “+” means a model had no price or a call returned no usage, so the figure is a floor. Cache and discount pricing are not modelled.
@@ -904,6 +947,7 @@ function RunProfile({ manifest }) {
 
 function AuditTrail({ manifest, documentSpine, openPage }) {
   const prices = useModelPrices()
+  const traceState = useAgentTrace(manifest)
   // Each recorded step counted once, however many pages list it. What no page lists (document-level
   // work such as intake, the report build or a deck-wide vision pass) is the run's total minus that.
   const seenAudit = new Set()
@@ -918,5 +962,5 @@ function AuditTrail({ manifest, documentSpine, openPage }) {
   const unpaged = pagedTotal && runTotal && (manifest.run_profile?.steps || []).length
     ? { ...runTotal, usd: Math.max(runTotal.usd - pagedTotal.usd, 0) }
     : null
-  return <div className="report-audit-grid"><div><div className="card report-audit-card"><h3>Overall execution</h3><div className="report-audit-stats"><Metric label="Invocations" value={manifest.invocation_count} /><Metric label="Complete" value={manifest.complete_count} /><Metric label="Failed" value={manifest.failed_count} /><Metric label="Retried" value={manifest.retried_count} /><Metric label="Page Spines" value={manifest.page_count} /></div></div><AgentTimeline manifest={manifest} /><RunProfile manifest={manifest} /><div className="card report-audit-card"><h3>Per-page breakdown</h3>{(manifest.pages || []).map((page, index) => <div className="report-audit-row" key={page.page_number}><b>P{page.page_number}</b><span>{page.specialists?.length || 0} specialists · {page.elements?.length || 0} elements · canonical page spine retained · <span title={costNote(pageCost(page, prices))}>LLM Cost {formatCost(pageCost(page, prices))}</span></span><button onClick={() => openPage(index)}>View →</button></div>)}{unpaged && <div className="report-audit-row"><b>Doc</b><span title={costNote(unpaged)}>Not tied to a page (intake, report build, deck-wide steps) · LLM Cost {formatCost(unpaged)}</span></div>}</div><div className="card report-audit-card"><h3>Document-wide correlated index</h3><pre className="report-code compact">{documentSpine}</pre></div></div><aside><div className="card report-audit-card"><h3>Run identity</h3><dl><dt>User</dt><dd>{manifest.user_name}</dd><dt>Session</dt><dd>{manifest.session_id}</dd><dt>Job</dt><dd>{manifest.job_id || manifest.report_id}</dd><dt>Document</dt><dd>{manifest.doc_id || '—'}</dd><dt>Generated</dt><dd>{formatDate(manifest.created_at)}</dd></dl></div><div className="card report-audit-card"><h3>Source</h3><p className="report-muted">{manifest.source_document_path}</p><h3>Specialists</h3><div className="report-chips">{(manifest.specialists || []).map(name => <i key={name}>{name}</i>)}</div></div></aside></div>
+  return <div className="report-audit-grid"><div><div className="card report-audit-card"><h3>Overall execution</h3><div className="report-audit-stats"><Metric label="Invocations" value={manifest.invocation_count} /><Metric label="Complete" value={manifest.complete_count} /><Metric label="Failed" value={manifest.failed_count} /><Metric label="Retried" value={manifest.retried_count} /><Metric label="Page Spines" value={manifest.page_count} /></div></div><TimelineCard manifest={manifest} trace={traceState.trace} /><AgentTimeline manifest={manifest} traceState={traceState} /><RunProfile manifest={manifest} /><div className="card report-audit-card"><h3>Per-page breakdown</h3>{(manifest.pages || []).map((page, index) => <div className="report-audit-row" key={page.page_number}><b>P{page.page_number}</b><span>{page.specialists?.length || 0} specialists · {page.elements?.length || 0} elements · canonical page spine retained · <span title={costNote(pageCost(page, prices))}>LLM Cost {formatCost(pageCost(page, prices))}</span></span><button onClick={() => openPage(index)}>View →</button></div>)}{unpaged && <div className="report-audit-row"><b>Doc</b><span title={costNote(unpaged)}>Not tied to a page (intake, report build, deck-wide steps) · LLM Cost {formatCost(unpaged)}</span></div>}</div><div className="card report-audit-card"><h3>Document-wide correlated index</h3><pre className="report-code compact">{documentSpine}</pre></div></div><aside><div className="card report-audit-card"><h3>Run identity</h3><dl><dt>User</dt><dd>{manifest.user_name}</dd><dt>Session</dt><dd>{manifest.session_id}</dd><dt>Job</dt><dd>{manifest.job_id || manifest.report_id}</dd><dt>Document</dt><dd>{manifest.doc_id || '—'}</dd><dt>Generated</dt><dd>{formatDate(manifest.created_at)}</dd></dl></div><div className="card report-audit-card"><h3>Source</h3><p className="report-muted">{manifest.source_document_path}</p><h3>Specialists</h3><div className="report-chips">{(manifest.specialists || []).map(name => <i key={name}>{name}</i>)}</div></div></aside></div>
 }

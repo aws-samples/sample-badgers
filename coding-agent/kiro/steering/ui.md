@@ -10,6 +10,6 @@ fileMatchPattern: ["ui/src/**", "ui/server/**"]
 - Run `npm test` and `npm run build` from `ui/` before committing.
 - Do not commit `ui/dist/` or `node_modules/`. Include screenshots in PRs for visual changes.
 - Server code must not import from `ui/src/`: the image ships `server/` and `dist/` only. Put shared helpers in `server/`
-  and re-export them from `src/` (see `llmCost.js`).
+  and re-export them from `src/` (see `llmCost.js`; the run timeline is `timeline.js` the same way).
 - New test files must be added to the `npm test` list in `ui/package.json`.
 - See the `badgers-ui-change` skill.

@@ -295,6 +295,25 @@ discounts are not modelled. The same maths is in `server/llmCost.js` (page and t
 and `html_report_specialist/llm_cost.py` (the report built in the Lambda); keep them in step. `server/` holds the shared
 helper because the image ships `server/` and `dist/` only; `src/llmCost.js` re-exports it.
 
+### Run timeline and agent trace
+
+The Reports page opens with a timeline card and the downloaded report carries the same card as HTML. The run clock
+starts at the earliest step and any gap over five minutes with no step running is removed and marked ("Idle time left
+out"), so a job that waited for a user shows its active time, not wall time. `server/timeline.js` (re-exported by
+`src/timeline.js`) builds one model from the steps, the page each ran for, the agent's model turns and the idle gaps:
+lanes (agent, whole-document steps, one per page) with overlapping steps stacked into rows, phases, a compressed axis, and
+summary numbers (elapsed, active, idle, specialist work with its parallel speed-up, most steps at once). Whole-document
+steps (classify, the native processors, finalizer, report) are not attributed to a page.
+
+`server/agentTrace.js` reads **every** trace of the job from `aws/spans`, not one: it keeps traces overlapping the job
+window (three minutes before the first step to a minute after the report), ignores traces under four spans, merges them on
+the same idle-free clock, and sums their token totals. A trace whose own agent span carries no token totals is accepted
+after ten minutes and marked unverified. Stored traces carry `trace_version: 2`; an older stored trace is recomputed.
+
+Chat notes: a stream that ends without the server's `done` event shows "Connection lost before the reply finished" and
+the run continues on the server; consecutive agent turns are separated by a paragraph break (`core.js` starts a new
+paragraph at the first text of a new content block).
+
 `save` and `deploy` work from a developer checkout (`npm run dev`): they write to
 `deployment/custom_specialists/` and run CDK. In the ECS container neither the `deployment/`
 tree nor CDK exists — `ui/Dockerfile` copies `server/`, `dist/`, and `config/` — so there the
