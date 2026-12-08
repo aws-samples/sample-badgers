@@ -21,5 +21,11 @@ paths:
 - Never edit `.deploy-state/`. Each deployment ID belongs to one profile.
 - Add tests for profile resolution, release staging and error paths
   (`test_profile_resolver.py`, `test_deployment_script_regressions.py`).
+- Headless now owns three runtime roles: the authenticated public runtime plus
+  private no-tool supervisor and details runtimes. Keep their IAM permissions
+  directional: the runner may invoke private runtimes; neither private runtime
+  is an external entry point. Local OCR and visual supervision stay opt-in
+  packs. A selected container causes ECR build/push work at deployment, but
+  local synth is never authorization to publish it.
 - Shell scripts run under bash; keep them POSIX-friendly and quote paths.
 - Never commit `cdk.out`, `layer.zip`, credentials or scan reports.

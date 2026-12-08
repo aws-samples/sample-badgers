@@ -51,6 +51,18 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
   recomputes the clock for older reports.
 - UI-only edit: 7, then 8.
 - New specialist: 3, 4, 5 (and 2 if infra/IAM changed).
+- Evidence-led Headless supervision (runner, contracts, sentinel, supervisor,
+  details runtime, or agentic-native DOCX/PPTX): usually 1 when the foundation
+  changed, 2 for stacks/IAM, 3 for release-pinned contracts/manifests/prompts,
+  4 for specialists/containers, and 6 for the public, supervisor, and details
+  runtimes. Do not claim the deployed path works until its AWS acceptance test
+  has run against a designated fixture.
+- Optional `local_ocr_evidence`: 3 for its staged pack/schema/manifest, 4 to
+  build and publish its selected container image, and 2 only when its Lambda or
+  IAM definition changes. It is not a default profile cost. The image contains
+  pinned Tesseract data and must retain TSV `configs/` beside
+  `TESSDATA_PREFIX`; validate the deployed Lambda separately from a local
+  Docker build.
 - Container Lambda `Inactive` / `ImageDeleted` (gateway says "not ready or has a resource conflict"): the
   pinned image left ECR. Run 2 first (ECR lifecycle policy), then 4 (rebuild, push, re-pin). Pushing first
   re-exposes the images to the old policy. Same deployment ID; no new one is needed.

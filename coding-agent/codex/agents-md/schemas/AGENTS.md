@@ -8,4 +8,9 @@
 - Contracts under `s3_files/contracts/` are versioned (`-v1`); additive changes only, otherwise add a new version.
 - Changes take effect only through a new configuration release (deploy step 3) plus redeploying consumers.
   Say so in the PR; do not run it unprompted.
+- Evidence contracts for sentinel, supervisor, details delegation, local OCR,
+  and native-page adapters are not prompts. Keep them bounded and
+  noncanonical, and change their schemas, manifests/capability mappings,
+  runner validation, and contract tests together. A native DOCX/PPTX spine or
+  PDF/image correlation result remains the canonical output.
 - See the `badgers-edit-prompts` skill.

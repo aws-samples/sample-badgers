@@ -16,4 +16,9 @@ paths:
   Say so in the PR; do not run it unprompted.
 - A manifest setting that leaves content out (`exclude_hidden_slides`, `exclude_slide_notes`) is validated as a
   boolean and fails closed: an unreadable manifest or a bad value stops the run rather than including the content.
+- Evidence contracts for sentinel, supervisor, details delegation, local OCR,
+  and native-page adapters are not prompts. Keep them bounded and
+  noncanonical, and change their schemas, manifests/capability mappings,
+  runner validation, and contract tests together. A native DOCX/PPTX spine or
+  PDF/image correlation result remains the canonical output.
 - See the `badgers-edit-prompts` skill.

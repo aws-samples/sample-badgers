@@ -10,7 +10,9 @@ documents into structured, reviewable output using vision-enabled models and lay
 Three products share one codebase and deployment engine:
 
 - **Full**: agent runtime, MCP Gateway, default specialists, React UI, session memory.
-- **Headless**: authenticated agent API, curated PDF/image packs, durable workflow runner, operation ledger. No UI.
+- **Headless**: authenticated document API, curated native/visual packs, durable
+  runner, operation ledger, and private sentinel → supervisor → constrained
+  details routing. No UI.
 - **Specialists**: selected Lambda specialist packs invoked directly. No agent, Gateway, or UI.
 
 The branch `release/6.0.0-beta` is a private candidate; customer releases are Git tags (see `RELEASE_GUIDE.md`).

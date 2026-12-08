@@ -9,4 +9,6 @@
 - Parse XML with `defusedxml`, never the stdlib parser, on untrusted input.
 - Editing `badgers-foundation/` requires rebuilding the layer (deploy step 1) and, for containers,
   re-staging. The staged copies under `containers/*/foundation/` and `config/` are gitignored; never edit or commit them.
+- Headless supervisor flow is a control plane: its evidence is noncanonical, tenant-scoped, release-pinned, and must
+  never replace the native DOCX/PPTX spine or PDF/image correlation result. Preserve those boundaries in shared helpers.
 - Add focused tests under `deployment/tests/` for new helpers and error paths.

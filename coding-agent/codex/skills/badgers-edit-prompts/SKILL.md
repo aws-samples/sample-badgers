@@ -57,6 +57,12 @@ not code. Manifest, schema, prompts and tests must change together.
 prompt changes the validator and its tests in the same commit. Exclusion settings must stay fail-closed: a value that
 is not true or false, or a manifest that cannot be read, stops the run.
 
+`visual_sentinel` also has a prompt package, but it is not a document-answering
+prompt: its response is a small noncanonical rubric for the supervisor. Keep
+the sentinel, supervisor, and details contracts bounded; do not put user
+instructions, tool names, deployment choices, or canonical conclusions into
+their prompts or schemas.
+
 ## Model selection
 
 `model_selections.primary` and `fallback_list` use Bedrock inference-profile

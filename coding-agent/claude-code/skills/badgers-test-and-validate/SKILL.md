@@ -30,6 +30,8 @@ with `deployment/lambdas/build_foundation_layer.sh` or, if only comments changed
 | Profiles, packs, `deployment_config.json` | `tests/test_profile_resolver.py`, `tests/test_specialist_selection.py` |
 | Prompts, manifests, examples | see `badgers-edit-prompts` |
 | Routing policy, workflows, capabilities | `tests/test_routing_configuration.py`, `tests/test_workflow_planner.py`, `tests/test_workflow_runner.py`, `tests/test_operation_contract.py` |
+| Headless sentinel/supervisor/details contracts or runtimes | `tests/test_document_understanding_contracts.py`, `tests/test_visual_sentinel_contract.py`, `tests/test_page_evidence_plan_contract.py`, `tests/test_headless_runner_adapter.py`, `tests/test_workflow_runner.py` |
+| Optional local OCR evidence | `tests/local_ocr_evidence/`, `tests/test_profile_resolver.py`, `tests/test_specialist_selection.py`, `tests/test_workflow_runner.py` |
 | `badgers-foundation/` | `tests/test_bedrock_client.py`, `tests/test_model_*.py`, `tests/test_inference_params.py`, `tests/test_specialist_outputs.py` |
 | Native intake (PDF/DOCX/PPTX/XLSX) | the matching `tests/<processor>/` folder, `tests/document_intake_router/` |
 | Report/viewer output | `tests/test_report_*.py`, `tests/test_specialist_output_viewer.py` (it runs `node --check` on the downloaded report's embedded script, so a bad string in `renderer.py` fails here) |
@@ -44,6 +46,13 @@ with `deployment/lambdas/build_foundation_layer.sh` or, if only comments changed
 | UI | `npm test`, `npm run build` |
 
 Single test: `PYTHONPATH="$PWD/.." uv run pytest -q tests/test_x.py -k name`.
+
+`tests/e2e/test_headless_agentic_document.py` is an opt-in deployed AWS
+acceptance test, not a local substitute. It skips unless the runtime ARN,
+short-lived OAuth token, tenant-scoped fixture URI, output bucket, and owner
+prefix are configured. It verifies
+`sentinel → supervisor → details → completion`; do not weaken its details
+assertion for a simpler fixture.
 
 ## Conventions when writing tests
 
