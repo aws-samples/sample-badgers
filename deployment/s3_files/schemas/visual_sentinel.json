@@ -1,0 +1,29 @@
+[
+  {
+    "name": "visual_sentinel_tool",
+    "description": "Quickly compare one page or region with compact candidate native/OCR evidence and return an auditable validation rubric. This is not a document-analysis or tool-selection specialist.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "image_path": {"type": "string", "description": "Private S3 URI for one page or region image."},
+        "image_data": {"type": "string", "description": "Base64-encoded page or region image."},
+        "candidate_evidence": {"type": "object", "description": "Bounded native/OCR facts to compare with what is visible."},
+        "requested_claims": {"type": "array", "items": {"type": "string"}, "maxItems": 8},
+        "page_number": {"type": "integer", "minimum": 1},
+        "session_id": {"type": "string"},
+        "job_id": {"type": "string"},
+        "doc_id": {"type": "string"}
+      },
+      "anyOf": [{"required": ["image_path"]}, {"required": ["image_data"]}],
+      "required": ["session_id"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "success": {"type": "boolean"},
+        "result": {"type": "string", "description": "JSON rubric with candidate-evidence agreement and details-validation need."},
+        "result_uri": {"type": "string", "description": "Private durable result artifact URI."}
+      }
+    }
+  }
+]

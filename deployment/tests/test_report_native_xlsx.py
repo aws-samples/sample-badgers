@@ -275,7 +275,7 @@ def test_overlapping_steps_are_counted_once_when_working_out_the_gap_between_the
         ("xlsx_processor", "native"), ("native_pdf_processor", "native"),
         ("document_finalizer", "assembly"), ("html_report_specialist", "assembly"),
         ("correlation_specialist", "model"), ("full_text_specialist", "model"), ("region_inspector", "model"),
-        ("image_enhancer", "other"), ("textract_ocr", "other"),
+        ("image_enhancer", "other"),
     ],
 )
 def test_a_step_is_classified_by_name_and_unknown_names_are_not_claimed(report, name, kind) -> None:

@@ -115,9 +115,9 @@ def test_the_vision_requirement_matches_what_each_handler_does() -> None:
         name
         for name, body in _manifest_bodies().items()
         if body.get("model_selections") and (".analyze(" in _handler_source(name))
-    } | {"region_inspector", "image_enhancer"}
+    } | {"region_inspector", "image_enhancer", "docx_processor"}
     assert declared == sends_images
-    assert len(declared) == 23
+    assert len(declared) == 25
 
 
 def test_text_only_and_optional_vision_specialists_do_not_require_vision() -> None:

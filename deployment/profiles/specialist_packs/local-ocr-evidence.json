@@ -1,0 +1,20 @@
+{
+  "name": "local-ocr-evidence",
+  "display_name": "Local OCR Evidence",
+  "version": 1,
+  "description": "Optional local Tesseract text and bounding-box evidence. Results are supplementary and never canonical.",
+  "tags": [
+    "ocr",
+    "local",
+    "multilingual",
+    "supplementary-evidence"
+  ],
+  "supported_profiles": [
+    "full",
+    "headless",
+    "specialists"
+  ],
+  "specialists": [
+    "local_ocr_evidence"
+  ]
+}

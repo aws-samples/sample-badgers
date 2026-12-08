@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "badgers-details-delegation-request/v1",
+  "title": "BADGERS Details Delegation Request v1",
+  "description": "A private, bounded request from the Headless document supervisor to the existing BADGERS details runtime. It is not a public runtime request and it is never a final document representation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "operation_id",
+    "session_id",
+    "config_release_id",
+    "document_uri",
+    "page",
+    "delegation_reason",
+    "claims",
+    "tool_scope",
+    "budget"
+  ],
+  "properties": {
+    "schema_version": {"const": "badgers-details-delegation-request/v1"},
+    "operation_id": {"type": "string", "pattern": "^op_[a-f0-9]{32}$"},
+    "session_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "config_release_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "document_uri": {"$ref": "#/$defs/artifact_uri"},
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page_number", "image_uri"],
+      "properties": {
+        "page_number": {"type": "integer", "minimum": 1},
+        "image_uri": {"$ref": "#/$defs/artifact_uri"},
+        "region_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+      }
+    },
+    "delegation_reason": {
+      "type": "string",
+      "enum": [
+        "visual_semantic_required",
+        "native_and_sentinel_disagree",
+        "native_or_ocr_gap",
+        "high_visual_complexity",
+        "requested_visual_adjudication"
+      ]
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {"$ref": "#/$defs/claim"}
+    },
+    "candidate_evidence": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {"$ref": "#/$defs/candidate_evidence"}
+    },
+    "sentinel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["completed", "failed", "unavailable", "not_run"]
+        },
+        "uri": {"$ref": "#/$defs/artifact_uri"},
+        "details_validation": {
+          "type": "string",
+          "enum": ["not_required", "needed", "unavailable"]
+        }
+      }
+    },
+    "tool_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allow_image_enhancement",
+        "permitted_analysis_capabilities",
+        "preferred_analysis_capability"
+      ],
+      "properties": {
+        "allow_image_enhancement": {"type": "boolean"},
+        "permitted_analysis_capabilities": {
+          "type": "array",
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,63}$"
+          },
+          "description": "The additional analysis tools from which the details runtime may choose. This is a ceiling, not a required sequence."
+        },
+        "preferred_analysis_capability": {
+          "const": "elements_specialist",
+          "description": "Use for page/region structure and spatial grounding when included in the permitted capability set."
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deadline_at", "max_model_calls", "max_tool_invocations"],
+      "properties": {
+        "deadline_at": {"type": "string", "format": "date-time"},
+        "max_model_calls": {"type": "integer", "minimum": 1, "maximum": 8},
+        "max_tool_invocations": {"type": "integer", "minimum": 0, "maximum": 6}
+      }
+    }
+  },
+  "$defs": {
+    "artifact_uri": {
+      "type": "string",
+      "pattern": "^s3://[^/\\s]+/.+$"
+    },
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim_id", "objective", "kind"],
+      "properties": {
+        "claim_id": {"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$"},
+        "objective": {"type": "string", "minLength": 1, "maxLength": 1000},
+        "kind": {"type": "string", "enum": ["source_fact", "visual_semantic"]}
+      }
+    },
+    "candidate_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "uri"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["native", "local_ocr", "visual_sentinel"]
+        },
+        "uri": {"$ref": "#/$defs/artifact_uri"},
+        "quality": {
+          "type": "string",
+          "enum": ["complete", "uncertain", "incomplete", "unknown"]
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "tool_scope": {
+            "properties": {"allow_image_enhancement": {"const": false}},
+            "required": ["allow_image_enhancement"]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "budget": {
+            "properties": {"max_tool_invocations": {"maximum": 5}}
+          }
+        }
+      }
+    }
+  ]
+}

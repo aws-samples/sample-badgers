@@ -44,7 +44,17 @@ class OperationOwnershipError(PermissionError):
 
 _TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 _ACTIVE_STATUSES = frozenset(
-    {"accepted", "validating", "converting", "classifying", "planning", "running", "correlating", "finalizing"}
+    {
+        "accepted",
+        "validating",
+        "converting",
+        "classifying",
+        "planning",
+        "running",
+        "supervising",
+        "correlating",
+        "finalizing",
+    }
 )
 
 

@@ -24,8 +24,9 @@
             "enabled": true,
             "category": "Document Processing"
         },
-        "textract_ocr": {
+        "local_ocr_evidence": {
             "enabled": true,
+            "default_enabled": false,
             "category": "Document Processing"
         },
         "docx_structure_specialist": {
@@ -38,6 +39,11 @@
         },
         "classify_pdf_content": {
             "enabled": true,
+            "category": "Document Processing"
+        },
+        "visual_sentinel": {
+            "enabled": true,
+            "default_enabled": false,
             "category": "Document Processing"
         },
         "full_text_specialist": {

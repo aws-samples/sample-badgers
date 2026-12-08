@@ -1,0 +1,45 @@
+{
+  "tool": {
+    "name": "visual_sentinel_tool",
+    "description": "Perform one fast, rubric-only visual cross-check of a page or region against candidate native/OCR evidence. It reports coverage, visible object types, legibility risks, evidence disagreement, and whether detailed visual validation is needed. It does not interpret the document, choose downstream tools, or produce canonical claims.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "image_path": {"type": "string", "description": "Private S3 URI of one rendered page or region. Supply image_path or image_data."},
+        "image_data": {"type": "string", "description": "Base64-encoded bytes of one rendered page or region. Supply image_path or image_data."},
+        "candidate_evidence": {"type": "object", "description": "Compact native/OCR facts for comparison only; never include unrestricted document text."},
+        "requested_claims": {"type": "array", "items": {"type": "string"}, "maxItems": 8, "description": "Bounded claims or readiness objective being checked."},
+        "page_number": {"type": "integer", "minimum": 1},
+        "session_id": {"type": "string"},
+        "job_id": {"type": "string"},
+        "doc_id": {"type": "string"}
+      },
+      "anyOf": [{"required": ["image_path"]}, {"required": ["image_data"]}],
+      "required": ["session_id"]
+    }
+  },
+  "specialist": {
+    "name": "visual_sentinel",
+    "description": "Runs a small visual rubric to decide whether candidate evidence needs detailed visual adjudication.",
+    "prompt_files": [
+      "visual_sentinel_job_role.xml",
+      "visual_sentinel_rules.xml",
+      "visual_sentinel_format.xml"
+    ],
+    "analysis_text": "fast visual evidence validation",
+    "expected_output_tokens": 450,
+    "requires": ["vision"],
+    "model_selections": {
+      "primary": "us.amazon.nova-2-lite-v1:0",
+      "fallback_list": ["us.anthropic.claude-sonnet-5-5"]
+    },
+    "output_extension": "json",
+    "revision_eligible": false
+  },
+  "metadata": {
+    "version": "1.0.0",
+    "dependencies": ["boto3"],
+    "wizard_managed": false,
+    "specialist_type": "standard"
+  }
+}

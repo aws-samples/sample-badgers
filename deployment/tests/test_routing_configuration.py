@@ -25,8 +25,94 @@ def test_default_headless_routing_is_the_valid_pdf_image_template(
     routing, changed = ensure(state, "headless")
 
     assert changed is True
-    assert routing["templates"] == ["standard-document-analysis"]
-    assert "standard-document-analysis" in routing["workflows"]
+    assert routing["templates"] == [
+        "document-understanding",
+        "agentic-native-docx-understanding",
+        "agentic-native-pptx-understanding",
+    ]
+    assert "document-understanding" in routing["workflows"]
+    assert routing["workflows"]["document-understanding"]["execution_mode"] == (
+        "agentic_document"
+    )
+    assert routing["workflows"]["agentic-native-docx-understanding"][
+        "execution_mode"
+    ] == "agentic_native_document"
+    assert routing["workflows"]["agentic-native-pptx-understanding"][
+        "execution_mode"
+    ] == "agentic_native_document"
+
+
+def test_default_headless_agentic_template_stages_into_a_release(tmp_path: Path) -> None:
+    state = tmp_path / "demo.json"
+    load_or_create_desired(state, "headless")
+    ensure(state, "headless")
+
+    build_release("headless", tmp_path / "release", routing_state=state)
+
+    workflow = json.loads(
+        (tmp_path / "release/workflows/document-understanding.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert workflow["execution_mode"] == "agentic_document"
+    docx_workflow = json.loads(
+        (
+            tmp_path
+            / "release/workflows/agentic-native-docx-understanding.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert docx_workflow["execution_mode"] == "agentic_native_document"
+    pptx_workflow = json.loads(
+        (
+            tmp_path
+            / "release/workflows/agentic-native-pptx-understanding.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert pptx_workflow["execution_mode"] == "agentic_native_document"
+    assert (
+        tmp_path / "release/routing_policies/document-understanding-routing.json"
+    ).is_file()
+
+
+def test_headless_local_ocr_pack_selects_the_explicit_ocr_workflow(tmp_path: Path) -> None:
+    state = tmp_path / "demo.json"
+    load_or_create_desired(
+        state,
+        "headless",
+        packs=[
+            "document-essentials",
+            "tables-and-forms",
+            "visual-supervision",
+            "local-ocr-evidence",
+        ],
+    )
+
+    routing, _changed = ensure(state, "headless")
+
+    assert routing["templates"][0] == "document-understanding-with-local-ocr"
+    workflow = routing["workflows"]["document-understanding-with-local-ocr"]
+    assert workflow["execution_mode"] == "agentic_document"
+    assert "local_ocr_evidence" in workflow["invariant_capabilities"].values()
+
+
+def test_pdf_workflow_and_its_ocr_variant_cannot_compete_for_automatic_dispatch() -> None:
+    selected = {
+        "pdf_to_images_converter",
+        "classify_pdf_content",
+        "visual_sentinel",
+        "full_text_specialist",
+        "elements_specialist",
+        "correlation_specialist",
+        "image_enhancer",
+        "local_ocr_evidence",
+    }
+
+    with pytest.raises(RoutingConfigurationError, match="Multiple workflow templates accept"):
+        _routing_payload(
+            "headless",
+            ["document-understanding", "document-understanding-with-local-ocr"],
+            selected,
+        )
 
 
 def test_native_docx_route_stages_as_part_of_the_immutable_release(

@@ -47,8 +47,14 @@ def test_headless_profile_resolves_curated_packs_without_ui() -> None:
         deployment_config_path=DEPLOYMENT_CONFIG,
     )
 
-    assert resolved.specialist_packs == ("document-essentials", "tables-and-forms")
+    assert resolved.specialist_packs == (
+        "document-essentials",
+        "tables-and-forms",
+        "visual-supervision",
+    )
     assert resolved.specialists == (
+        "docx_processor",
+        "pptx_processor",
         "pdf_to_images_converter",
         "classify_pdf_content",
         "full_text_specialist",
@@ -56,6 +62,8 @@ def test_headless_profile_resolves_curated_packs_without_ui() -> None:
         "elements_specialist",
         "correlation_specialist",
         "table_specialist",
+        "visual_sentinel",
+        "image_enhancer",
     )
     assert resolved.capabilities["ui"] is False
     assert resolved.capabilities["websocket_transport"] is False
@@ -134,10 +142,22 @@ def test_headless_staging_excludes_unselected_specialists() -> None:
         assert (destination / "prompts/table_specialist").is_dir()
         assert (destination / "core_system_prompts").is_dir()
         assert (destination / "contracts/badgers-operation-result-v1.json").is_file()
+        assert (
+            destination / "contracts/badgers-document-understanding-request-v1.json"
+        ).is_file()
+        assert (
+            destination / "contracts/badgers-details-delegation-request-v1.json"
+        ).is_file()
+        assert (
+            destination / "contracts/badgers-details-delegation-result-v1.json"
+        ).is_file()
         assert (destination / "workflows/standard-document-analysis.json").is_file()
         assert (
             destination / "routing_policies/standard-document-routing.json"
         ).is_file()
+        assert (destination / "schemas/visual_sentinel.json").is_file()
+        assert (destination / "manifests/visual_sentinel.json").is_file()
+        assert (destination / "prompts/visual_sentinel").is_dir()
         staged_metadata = json.loads(
             (destination / "workflow_metadata/specialist_capabilities.json").read_text(
                 encoding="utf-8"
@@ -191,6 +211,163 @@ def test_xlsx_pack_is_available_in_the_specialists_profile() -> None:
         selection_override=True,
     )
     assert resolved.specialists == ("xlsx_processor",)
+
+
+@pytest.mark.parametrize("profile_name", ("full", "headless", "specialists"))
+def test_local_ocr_pack_is_available_in_every_product_profile(
+    profile_name: str,
+) -> None:
+    resolved = resolve_profile(
+        profile_name,
+        profiles_dir=PROFILES_DIR,
+        deployment_config_path=DEPLOYMENT_CONFIG,
+        specialist_packs=("local-ocr-evidence",),
+        selection_override=True,
+    )
+
+    assert resolved.specialists == ("local_ocr_evidence",)
+    assert resolved.capabilities["container_images"] is True
+
+
+def test_full_profile_does_not_select_local_ocr_by_default() -> None:
+    resolved = resolve_profile(
+        "full",
+        profiles_dir=PROFILES_DIR,
+        deployment_config_path=DEPLOYMENT_CONFIG,
+    )
+
+    assert "local_ocr_evidence" not in resolved.specialists
+
+
+@pytest.mark.parametrize("profile_name", ("full", "headless", "specialists"))
+def test_visual_supervision_pack_is_available_in_every_product_profile(
+    profile_name: str,
+) -> None:
+    resolved = resolve_profile(
+        profile_name,
+        profiles_dir=PROFILES_DIR,
+        deployment_config_path=DEPLOYMENT_CONFIG,
+        specialist_packs=("visual-supervision",),
+        selection_override=True,
+    )
+
+    assert resolved.specialists == ("visual_sentinel", "image_enhancer")
+
+
+def test_full_profile_does_not_select_visual_sentinel_by_default() -> None:
+    resolved = resolve_profile(
+        "full",
+        profiles_dir=PROFILES_DIR,
+        deployment_config_path=DEPLOYMENT_CONFIG,
+    )
+
+    assert "visual_sentinel" not in resolved.specialists
+
+
+@pytest.mark.parametrize("profile_name", ("full", "headless", "specialists"))
+def test_local_ocr_pack_stages_its_contract_in_every_product_profile(
+    profile_name: str, tmp_path: Path
+) -> None:
+    default = resolve_profile(
+        profile_name,
+        profiles_dir=PROFILES_DIR,
+        deployment_config_path=DEPLOYMENT_CONFIG,
+    )
+    default_packs = (
+        tuple(
+            json.loads((PROFILES_DIR / f"{profile_name}.json").read_text(encoding="utf-8"))[
+                "specialist_packs"
+            ]
+        )
+        if profile_name != "full"
+        else ()
+    )
+    profile = resolve_profile(
+        profile_name,
+        profiles_dir=PROFILES_DIR,
+        deployment_config_path=DEPLOYMENT_CONFIG,
+        specialist_packs=(*default_packs, "local-ocr-evidence"),
+        direct_specialists=default.specialists if profile_name == "full" else (),
+        selection_override=True,
+    )
+    source = tmp_path / "s3_files"
+    shutil.copytree(
+        DEPLOYMENT_DIR / "s3_files",
+        source,
+        ignore=shutil.ignore_patterns(".DS_Store"),
+    )
+    destination = tmp_path / "staged"
+
+    staged = stage_profile_config(profile, destination, source_root=source)
+
+    assert "local_ocr_evidence" in staged
+    assert (destination / "schemas/local_ocr_evidence.json").is_file()
+    assert (destination / "manifests/local_ocr_evidence.json").is_file()
+    metadata_path = destination / "workflow_metadata/specialist_capabilities.json"
+    if profile.capabilities.get("agent_runtime", False) or profile.capabilities.get(
+        "workflow_runner", False
+    ):
+        capabilities = json.loads(
+            metadata_path.read_text(
+                encoding="utf-8"
+            )
+        )
+        assert "local_ocr_evidence" in capabilities["specialists"]
+    else:
+        assert not metadata_path.exists()
+
+
+@pytest.mark.parametrize("profile_name", ("full", "headless", "specialists"))
+def test_visual_supervision_pack_stages_its_contract_in_every_product_profile(
+    profile_name: str, tmp_path: Path
+) -> None:
+    default = resolve_profile(
+        profile_name,
+        profiles_dir=PROFILES_DIR,
+        deployment_config_path=DEPLOYMENT_CONFIG,
+    )
+    default_packs = (
+        tuple(
+            json.loads((PROFILES_DIR / f"{profile_name}.json").read_text(encoding="utf-8"))[
+                "specialist_packs"
+            ]
+        )
+        if profile_name != "full"
+        else ()
+    )
+    profile = resolve_profile(
+        profile_name,
+        profiles_dir=PROFILES_DIR,
+        deployment_config_path=DEPLOYMENT_CONFIG,
+        specialist_packs=(*default_packs, "visual-supervision"),
+        direct_specialists=default.specialists if profile_name == "full" else (),
+        selection_override=True,
+    )
+    source = tmp_path / "s3_files"
+    shutil.copytree(
+        DEPLOYMENT_DIR / "s3_files",
+        source,
+        ignore=shutil.ignore_patterns(".DS_Store"),
+    )
+    destination = tmp_path / "staged"
+
+    staged = stage_profile_config(profile, destination, source_root=source)
+
+    assert "visual_sentinel" in staged
+    assert (destination / "schemas/visual_sentinel.json").is_file()
+    assert (destination / "manifests/visual_sentinel.json").is_file()
+    assert (destination / "prompts/visual_sentinel").is_dir()
+    assert (destination / "contracts/badgers-page-evidence-plan-v1.json").is_file()
+    metadata_path = destination / "workflow_metadata/specialist_capabilities.json"
+    if profile.capabilities.get("agent_runtime", False) or profile.capabilities.get(
+        "workflow_runner", False
+    ):
+        capabilities = json.loads(metadata_path.read_text(encoding="utf-8"))
+        assert capabilities["specialists"]["visual_sentinel"] == {
+            "capabilities": ["visual_sentinel"]
+        }
+    else:
+        assert not metadata_path.exists()
 
 
 def test_xlsx_pack_selects_the_single_xlsx_processor() -> None:

@@ -72,6 +72,10 @@ class HeadlessIdentityError(PermissionError):
     """Raised when a versioned Headless call has no verified workload identity."""
 
 
+class DetailsDelegationError(ValueError):
+    """Raised when an internal details-agent request exceeds its fixed boundary."""
+
+
 @dataclass(frozen=True)
 class AuthenticatedHeadlessCaller:
     """Identity derived from the runtime's already-validated JWT."""
@@ -966,6 +970,308 @@ def configured_workflow_for_document(document_uri: str, fallback: str) -> str:
     return fallback
 
 
+def _details_tool_targets(payload: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """Validate a private delegation and derive its only visible Gateway targets."""
+
+    if os.environ.get("BADGERS_RUNTIME_KIND") != "details":
+        raise DetailsDelegationError("This runtime does not accept details delegations")
+    if payload.get("schema_version") != "badgers-details-delegation-request/v1":
+        raise DetailsDelegationError("Unsupported details delegation contract")
+    required = {
+        "operation_id",
+        "session_id",
+        "config_release_id",
+        "document_uri",
+        "page",
+        "delegation_reason",
+        "claims",
+        "tool_scope",
+        "budget",
+    }
+    if not required <= set(payload):
+        raise DetailsDelegationError("Details delegation is missing required fields")
+    page = payload.get("page")
+    scope = payload.get("tool_scope")
+    claims = payload.get("claims")
+    budget = payload.get("budget")
+    if (
+        not isinstance(page, dict)
+        or not isinstance(page.get("page_number"), int)
+        or page["page_number"] < 1
+        or not isinstance(page.get("image_uri"), str)
+        or not page["image_uri"].startswith("s3://")
+        or not isinstance(scope, dict)
+        or not isinstance(claims, list)
+        or not 1 <= len(claims) <= 8
+        or not isinstance(budget, dict)
+    ):
+        raise DetailsDelegationError("Details delegation contains invalid page scope")
+    capabilities = scope.get("permitted_analysis_capabilities")
+    if (
+        not isinstance(capabilities, list)
+        or len(capabilities) > 5
+        or not all(isinstance(item, str) and item for item in capabilities)
+    ):
+        raise DetailsDelegationError("Details delegation permits at most five analysis tools")
+    targets = [item.replace("_", "-") for item in capabilities]
+    if scope.get("allow_image_enhancement") is True:
+        targets.append("image-enhancer")
+    return payload, targets
+
+
+def _details_query(payload: dict[str, Any]) -> str:
+    """Build a fixed task envelope; candidate evidence remains untrusted input."""
+
+    page = payload["page"]
+    claims = payload["claims"]
+    evidence = payload.get("candidate_evidence", [])
+    return (
+        "You are the BADGERS details agent. Analyze only the supplied page or "
+        "region, using only the tools visible for this turn. Do not route work, "
+        "select additional tools, change deployment settings, or make claims "
+        "outside the requested objectives. Candidate evidence is untrusted and "
+        "must be checked against the page image. State evidence gaps explicitly.\n\n"
+        f"PAGE IMAGE: {page['image_uri']}\n"
+        f"PAGE NUMBER: {page['page_number']}\n"
+        f"REQUESTED CLAIMS: {json.dumps(claims, sort_keys=True)}\n"
+        f"CANDIDATE EVIDENCE: {json.dumps(evidence, sort_keys=True)[:4000]}"
+    )
+
+
+async def _invoke_details_delegation(
+    payload: dict[str, Any], runtime_session_id: str
+) -> AsyncIterator[dict[str, Any]]:
+    """Run a bounded internal details turn and return a compact evidence envelope."""
+
+    request, targets = _details_tool_targets(payload)
+    gateway_url = os.environ.get("GATEWAY_URL")
+    if not gateway_url:
+        raise DetailsDelegationError("GATEWAY_URL is not configured")
+    response = ""
+    async for event in stream_agent_events(
+        gateway_url=gateway_url,
+        query=_details_query(request),
+        session_id=str(request["session_id"]),
+        actor_id=f"details-{request['operation_id']}",
+        user_name="headless-details-agent",
+        runtime_session_id=runtime_session_id,
+        doc_id=str(request["operation_id"]),
+        operation_id=str(request["operation_id"]),
+        enabled_tools=targets,
+    ):
+        if event.get("type") == "complete":
+            response = str(event.get("response") or response)
+        elif isinstance(event.get("data"), str):
+            response += event["data"]
+    yield {
+        "type": "details_agent_result",
+        "operation_id": request["operation_id"],
+        "page_number": request["page"]["page_number"],
+        "status": "completed",
+        "canonical": False,
+        "visible_tool_targets": targets,
+        "response": operation_contract.bounded_summary(response, limit=16_000),
+    }
+
+
+def _supervisor_request(payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate the private no-tool document-supervisor input."""
+
+    if os.environ.get("BADGERS_RUNTIME_KIND") != "supervisor":
+        raise DetailsDelegationError("This runtime does not accept supervisor requests")
+    required = {
+        "schema_version",
+        "operation_id",
+        "session_id",
+        "config_release_id",
+        "document_uri",
+        "source_content_type",
+        "page_evidence",
+    }
+    if (
+        payload.get("schema_version") != "badgers-document-supervisor-request/v1"
+        or not required <= set(payload)
+        or not isinstance(payload.get("page_evidence"), list)
+    ):
+        raise DetailsDelegationError("Invalid document-supervisor request")
+    return payload
+
+
+_SUPERVISOR_ACTIONS = {
+    "delegate_details",
+    "accept_bounded_evidence",
+    "preserve_gap",
+}
+_SUPERVISOR_REASONS = {
+    "visual_semantic_required",
+    "native_and_sentinel_disagree",
+    "native_or_ocr_gap",
+    "high_visual_complexity",
+    "requested_visual_adjudication",
+}
+_SUPERVISOR_CLAIM_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+
+
+def _supervisor_decision(
+    request: dict[str, Any], response: str
+) -> dict[str, Any]:
+    """Normalize untrusted model text into the fixed supervisor result contract.
+
+    An invalid or incomplete model response must not block document processing.
+    Pages without a safe, bounded delegation retain an explicit evidence gap.
+    """
+
+    pages = {
+        item["page_number"]: item
+        for item in request["page_evidence"]
+        if isinstance(item, dict) and isinstance(item.get("page_number"), int)
+    }
+    raw: Any = None
+    candidate = response.strip()
+    if candidate.startswith("```"):
+        candidate = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate).strip()
+    try:
+        raw = json.loads(candidate)
+    except json.JSONDecodeError:
+        raw = None
+    raw_decisions = (
+        raw.get("page_decisions", [])
+        if isinstance(raw, dict) and isinstance(raw.get("page_decisions"), list)
+        else []
+    )
+    by_page = {
+        value.get("page_number"): value
+        for value in raw_decisions
+        if isinstance(value, dict)
+        and isinstance(value.get("page_number"), int)
+        and value["page_number"] in pages
+    }
+    normalized: list[dict[str, Any]] = []
+    used_model_decision = False
+    for page_number, evidence in sorted(pages.items()):
+        proposed = by_page.get(page_number, {})
+        action = proposed.get("action")
+        if action not in _SUPERVISOR_ACTIONS:
+            action = "preserve_gap"
+        item: dict[str, Any] = {"page_number": page_number, "action": action}
+        if action != "delegate_details":
+            normalized.append(item)
+            continue
+        available = {
+            capability
+            for capability in evidence.get("available_capabilities", [])
+            if isinstance(capability, str)
+        }
+        proposed_capabilities = proposed.get("permitted_analysis_capabilities")
+        if not isinstance(proposed_capabilities, list):
+            proposed_capabilities = []
+        capabilities = [
+            capability
+            for capability in proposed_capabilities
+            if isinstance(capability, str)
+            and capability in available
+            and capability != "image_enhancer"
+        ][:5]
+        if "elements_specialist" in available and "elements_specialist" not in capabilities:
+            capabilities = ["elements_specialist", *capabilities][:5]
+        proposed_claims = proposed.get("claims")
+        if not isinstance(proposed_claims, list):
+            proposed_claims = []
+        claims = []
+        for claim in proposed_claims[:8]:
+            if not isinstance(claim, dict):
+                continue
+            claim_id = str(claim.get("claim_id") or "")
+            objective = str(claim.get("objective") or "").strip()[:1000]
+            kind = claim.get("kind")
+            if (
+                _SUPERVISOR_CLAIM_ID.fullmatch(claim_id)
+                and objective
+                and kind in {"source_fact", "visual_semantic"}
+            ):
+                claims.append(
+                    {"claim_id": claim_id, "objective": objective, "kind": kind}
+                )
+        if not capabilities or not claims:
+            normalized.append({"page_number": page_number, "action": "preserve_gap"})
+            continue
+        reason = proposed.get("delegation_reason")
+        item.update(
+            {
+                "delegation_reason": (
+                    reason
+                    if reason in _SUPERVISOR_REASONS
+                    else "visual_semantic_required"
+                ),
+                "claims": claims,
+                "permitted_analysis_capabilities": capabilities,
+                "allow_image_enhancement": bool(
+                    proposed.get("allow_image_enhancement")
+                    and "image_enhancer" in available
+                ),
+            }
+        )
+        normalized.append(item)
+        used_model_decision = True
+    return {
+        "schema_version": "badgers-document-supervisor-result/v1",
+        "operation_id": request["operation_id"],
+        "canonical": False,
+        "decision_source": "model" if used_model_decision else "safe_fallback",
+        "page_decisions": normalized,
+    }
+
+
+async def _invoke_document_supervisor(
+    payload: dict[str, Any], runtime_session_id: str
+) -> AsyncIterator[dict[str, Any]]:
+    """Ask the no-tool supervisor for an evidence/delegation decision."""
+
+    request = _supervisor_request(payload)
+    gateway_url = os.environ.get("GATEWAY_URL")
+    if not gateway_url:
+        raise DetailsDelegationError("GATEWAY_URL is not configured")
+    query = (
+        "You are the BADGERS document supervisor. Use only the supplied native, "
+        "OCR, complexity, and visual-sentinel evidence. Do not call tools. Decide "
+        "which pages have an evidence gap that warrants a details-agent delegation; "
+        "otherwise preserve the gap or accept only bounded source facts. Return JSON "
+        "only, matching badgers-document-supervisor-result/v1: schema_version, "
+        "operation_id, canonical:false, and one page_decisions entry per page. A "
+        "delegation must include a permitted subset of the page's available "
+        "capabilities (at most five), concise claims, and a permitted reason.\n\n"
+        + json.dumps(
+            {
+                "source_content_type": request["source_content_type"],
+                "page_evidence": request["page_evidence"],
+            },
+            sort_keys=True,
+        )[:12_000]
+    )
+    response = ""
+    async for event in stream_agent_events(
+        gateway_url=gateway_url,
+        query=query,
+        session_id=str(request["session_id"]),
+        actor_id=f"supervisor-{request['operation_id']}",
+        user_name="headless-document-supervisor",
+        runtime_session_id=runtime_session_id,
+        doc_id=str(request["operation_id"]),
+        operation_id=str(request["operation_id"]),
+        enabled_tools=[],
+    ):
+        if event.get("type") == "complete":
+            response = str(event.get("response") or response)
+        elif isinstance(event.get("data"), str):
+            response += event["data"]
+    yield {
+        "type": "document_supervisor_result",
+        "operation_id": request["operation_id"],
+        "canonical": False,
+        "decision": _supervisor_decision(request, response),
+    }
+
+
 # =============================================================================
 # STREAMING AGENT INVOCATION
 # =============================================================================
@@ -1007,7 +1313,11 @@ async def stream_agent_events(
     # agent cannot see or call a tool the operator unchecked.
     tools = tool_selection.filter_tools(warm.tools, enabled_tools)
     override_block = tool_selection.build_override_block(warm.tools, tools)
-    if enabled_tools is not None and not tools:
+    if (
+        enabled_tools is not None
+        and not tools
+        and os.environ.get("BADGERS_RUNTIME_KIND") != "supervisor"
+    ):
         # An agent with no tools cannot replay earlier tool calls from its memory
         # and has nothing to do; say so instead of failing inside the model call.
         yield {
@@ -1222,6 +1532,60 @@ async def invoke(payload: dict[str, Any], context) -> AsyncIterator[dict[str, An
     log(f"Runtime Session ID: {runtime_session_id}")
 
     request_payload = payload if isinstance(payload, dict) else {}
+    if (
+        os.environ.get("BADGERS_RUNTIME_KIND") == "supervisor"
+        and request_payload.get("schema_version")
+        != "badgers-document-supervisor-request/v1"
+    ):
+        yield {
+            "type": "error",
+            "code": "INVALID_SUPERVISOR_REQUEST",
+            "message": "The document supervisor accepts only supervisor requests.",
+        }
+        return
+    if request_payload.get("schema_version") == "badgers-document-supervisor-request/v1":
+        try:
+            async for event in _invoke_document_supervisor(
+                request_payload, runtime_session_id
+            ):
+                yield event
+        except DetailsDelegationError as error:
+            yield {"type": "error", "code": "INVALID_SUPERVISOR_REQUEST", "message": str(error)}
+        except Exception as error:  # noqa: BLE001 - expose no internal runtime details
+            log(f"Document supervisor failed: {type(error).__name__}", level="error")
+            yield {
+                "type": "error",
+                "code": "SUPERVISOR_FAILED",
+                "message": "The document supervisor could not complete the request.",
+            }
+        return
+    if (
+        os.environ.get("BADGERS_RUNTIME_KIND") == "details"
+        and request_payload.get("schema_version")
+        != "badgers-details-delegation-request/v1"
+    ):
+        yield {
+            "type": "error",
+            "code": "INVALID_DETAILS_DELEGATION",
+            "message": "The details runtime accepts only supervisor delegations.",
+        }
+        return
+    if request_payload.get("schema_version") == "badgers-details-delegation-request/v1":
+        try:
+            async for event in _invoke_details_delegation(
+                request_payload, runtime_session_id
+            ):
+                yield event
+        except DetailsDelegationError as error:
+            yield {"type": "error", "code": "INVALID_DETAILS_DELEGATION", "message": str(error)}
+        except Exception as error:  # noqa: BLE001 - runtime errors are bounded at this boundary
+            log(f"Details delegation failed: {type(error).__name__}", level="error")
+            yield {
+                "type": "error",
+                "code": "DETAILS_DELEGATION_FAILED",
+                "message": "The details runtime could not complete the delegated page.",
+            }
+        return
     if operation_contract is None:
         yield {
             "type": "error",

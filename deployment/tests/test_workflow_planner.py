@@ -124,6 +124,14 @@ def test_workflow_catalog_validates_against_full_and_headless_profiles() -> None
         workflow_planner.validate_release_configuration(SOURCE_ROOT, profile.specialists)
 
 
+def test_agentic_execution_mode_is_valid_when_its_profile_selects_the_capabilities() -> None:
+    workflow, _policy, _capability_index = _catalog()
+    agentic = dict(workflow)
+    agentic["execution_mode"] = "agentic_document"
+
+    workflow_planner.validate_workflow_definition(agentic)
+
+
 def test_missing_pack_capability_fails_before_execution() -> None:
     workflow, policy, capability_index = _catalog()
     capability_index = dict(capability_index)
@@ -183,6 +191,42 @@ def test_native_workflow_auto_plan_needs_no_pdf_classifier_artifact() -> None:
     )
 
     assert plan["resolved_specialists"] == ["docx_processor"]
+
+
+def test_agentic_native_docx_plan_keeps_docx_native_and_sentinel_invariants() -> None:
+    native = _routing_payload(
+        "headless",
+        ["agentic-native-docx-understanding"],
+        {
+            "docx_processor",
+            "visual_sentinel",
+            "elements_specialist",
+            "layout_specialist",
+            "table_specialist",
+            "image_enhancer",
+        },
+    )
+    workflow = native["workflows"]["agentic-native-docx-understanding"]
+    policy = native["policies"]["agentic-native-docx-routing"]
+
+    plan = workflow_planner.resolve_plan(
+        operation_id="op_" + ("a" * 32),
+        session_id="docx-105",
+        config_release_id="b" * 64,
+        workflow=workflow,
+        policy=policy,
+        capability_index={
+            "docx_conversion": "docx_processor",
+            "visual_sentinel": "visual_sentinel",
+            "elements": "elements_specialist",
+            "layout": "layout_specialist",
+            "table": "table_specialist",
+            "image_enhancement": "image_enhancer",
+        },
+        routing_mode="auto",
+    )
+
+    assert plan["resolved_specialists"] == ["docx_processor", "visual_sentinel"]
 
 
 def test_resolved_plan_replaces_initial_private_plan(

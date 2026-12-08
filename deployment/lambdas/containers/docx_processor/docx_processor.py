@@ -9,6 +9,7 @@ orchestrator skip Vision AI for simple pages without discarding native facts.
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import re
@@ -54,6 +55,16 @@ MAX_CHART_SERIES = 24
 MAX_CHART_POINTS = 500
 CHART_SUMMARY_CHARACTERS = 4_000
 LIBREOFFICE_BIN = "/usr/bin/soffice"
+IMAGE_CONTENT_TYPES = {
+    ".bmp": "image/bmp",
+    ".gif": "image/gif",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+    ".webp": "image/webp",
+}
 SEMANTIC_VISUAL_PATTERN = re.compile(
     r"\b(?:architecture|chart|diagram|equation|flowchart|graph|map|"
     r"matrix|process|schema|workflow)\b",
@@ -257,19 +268,27 @@ def _image_metadata(
         "pixel_height": 0,
         "byte_size": 0,
         "sha256": "",
+        "content_type": "",
     }
     if not target or not _safe_part_name(part_name) or part_name not in archive.namelist():
         metadata["warning"] = "missing_or_external_image_relationship"
         return metadata
     image_data = archive.read(part_name)
     metadata["byte_size"] = len(image_data)
-    metadata["sha256"] = __import__("hashlib").sha256(image_data).hexdigest()
+    metadata["sha256"] = hashlib.sha256(image_data).hexdigest()
+    metadata["content_type"] = IMAGE_CONTENT_TYPES.get(
+        PurePosixPath(part_name).suffix.lower(), ""
+    )
     try:
         from PIL import Image
 
         with Image.open(io.BytesIO(image_data)) as image:
             metadata["pixel_width"], metadata["pixel_height"] = image.size
             metadata["format"] = image.format or ""
+            metadata["content_type"] = IMAGE_CONTENT_TYPES.get(
+                f".{str(image.format or '').lower()}",
+                metadata["content_type"],
+            )
     except Exception:
         # The relationship still matters to routing. Bad/corporate image formats
         # receive a warning rather than preventing all native text extraction.
@@ -309,6 +328,112 @@ def _drawing_images(
             )
             images.append(image)
     return images
+
+
+def embedded_picture_items(
+    payload: bytes, page_plan: dict[str, Any]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return unique embedded DOCX raster pictures with page-aware context.
+
+    Word stores ordinary pasted, dragged, and ``Insert > Pictures`` images as
+    ``a:blip r:embed`` references into ``word/media``.  This function follows
+    those package relationships, so the source interaction does not affect the
+    pixels supplied to Vision. Linked images and OLE objects have no embedded
+    raster bytes to send; they are retained as explicit skipped records.
+    """
+    validate_docx_package(payload)
+    pages = page_plan.get("pages")
+    if not isinstance(pages, list):
+        raise DocxProcessingError("DOCX page plan has no pages.")
+
+    items_by_digest: dict[str, dict[str, Any]] = {}
+    skipped: list[dict[str, Any]] = []
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        for page in pages:
+            page_number = int(page.get("page") or 0)
+            blocks = page.get("native_blocks")
+            if not isinstance(blocks, list):
+                continue
+            page_text = "\n".join(
+                str(block.get("text") or "").strip()
+                for block in blocks
+                if isinstance(block, dict) and str(block.get("text") or "").strip()
+            )[:1_500]
+            for block in blocks:
+                if not isinstance(block, dict):
+                    continue
+                images = block.get("images")
+                if not isinstance(images, list):
+                    continue
+                descriptions = [
+                    str(value).strip()
+                    for value in block.get("image_descriptions", [])
+                    if isinstance(value, str) and value.strip()
+                ]
+                for image_index, image in enumerate(images, start=1):
+                    if not isinstance(image, dict):
+                        continue
+                    relationship_id = str(image.get("relationship_id") or "")
+                    part_name = str(image.get("part_name") or "")
+                    digest = str(image.get("sha256") or "")
+                    object_id = (
+                        f"docx_p{page_number:03d}_{digest[:12]}"
+                        if digest
+                        else f"docx_p{page_number:03d}_{relationship_id or image_index}"
+                    )
+                    occurrence = {
+                        "page": page_number,
+                        "source_id": str(block.get("source_id") or ""),
+                        "relationship_id": relationship_id,
+                        "part_name": part_name,
+                        "display_area_ratio": float(
+                            image.get("display_area_ratio") or 0
+                        ),
+                        "alt_text": descriptions[0] if descriptions else "",
+                    }
+                    if (
+                        image.get("warning")
+                        or not digest
+                        or not part_name
+                        or part_name not in archive.namelist()
+                    ):
+                        skipped.append(
+                            {
+                                "object_id": object_id,
+                                "page": page_number,
+                                "relationship_id": relationship_id,
+                                "reason": str(
+                                    image.get("warning")
+                                    or "embedded_image_bytes_unavailable"
+                                ),
+                            }
+                        )
+                        continue
+                    if digest in items_by_digest:
+                        items_by_digest[digest]["occurrences"].append(occurrence)
+                        items_by_digest[digest]["weight"] = max(
+                            float(items_by_digest[digest]["weight"]),
+                            occurrence["display_area_ratio"],
+                        )
+                        continue
+                    blob = archive.read(part_name)
+                    items_by_digest[digest] = {
+                        "key": digest,
+                        "object_id": object_id,
+                        "page": page_number,
+                        "page_count": len(pages),
+                        "name": PurePosixPath(part_name).name,
+                        "page_text": page_text,
+                        "alt_text": occurrence["alt_text"],
+                        "blob": blob,
+                        "content_type": str(image.get("content_type") or ""),
+                        "weight": occurrence["display_area_ratio"],
+                        "occurrences": [occurrence],
+                    }
+    return (
+        sorted(items_by_digest.values(), key=lambda item: -float(item["weight"])),
+        skipped,
+    )
 
 
 def _text_values(element: etree._Element | None) -> list[str]:
@@ -979,11 +1104,9 @@ def decide_page_route(
         and relation.get("target_id") not in native_chart_ids
     ]
 
-    # An image-only Word page is most often an inserted scan.  There is no
-    # native text spine to preserve, but it need not consume a Vision model
-    # immediately: Textract gets a bounded, low-cost OCR pass first.  Keep
-    # known semantic visuals (charts, diagrams, captions, and floated layout)
-    # on the visual path, because OCR cannot recover their relationships.
+    # An image-only Word page has no native text spine to preserve. Route it
+    # directly to Vision so text, layout, and visual relationships are
+    # evaluated by one evidence-producing workflow.
     native_text_length = len(
         " ".join(block.text.strip() for block in page_blocks if block.text.strip())
     )
@@ -1003,9 +1126,9 @@ def decide_page_route(
         and not has_known_visual_semantics
         and not native_chart_ids
     ):
-        return 15, "textract_ocr", [
+        return 15, "vision_ai", [
             "image_only_page_without_native_text",
-            "textract_ocr_first_pass",
+            "vision_required",
         ]
 
     # Columns are document structure, not proof of visual complexity. Source-order
@@ -1481,6 +1604,99 @@ def create_page_plan(
         "native_metadata": metadata,
         "pages": pages,
     }, images
+
+
+def supervisor_page_evidence(
+    page_plan: dict[str, Any],
+    source_document_uri: str,
+) -> dict[str, Any]:
+    """Build bounded non-canonical supervisor evidence from a DOCX page plan.
+
+    The referenced ``native_output_uri`` remains the canonical BADGERS page
+    spine. This record is deliberately only an index of evidence that lets a
+    later supervisor decide whether a visually risky page merits detail work.
+    It does not summarize or replace the native XML.
+    """
+
+    pages = page_plan.get("pages")
+    if not isinstance(pages, list) or not pages:
+        raise DocxProcessingError("DOCX page plan has no pages for supervisor evidence.")
+    if not isinstance(source_document_uri, str) or not source_document_uri.startswith("s3://"):
+        raise DocxProcessingError("DOCX supervisor evidence requires an S3 source document URI.")
+
+    route_map = {
+        "native_docx": "native",
+        "hybrid": "hybrid",
+        "vision_ai": "vision",
+    }
+    evidence_pages: list[dict[str, Any]] = []
+    for page in pages:
+        number = page.get("page")
+        native_uri = page.get("native_output_uri")
+        route = route_map.get(page.get("route"))
+        if (
+            not isinstance(number, int)
+            or number < 1
+            or not isinstance(native_uri, str)
+            or not native_uri.startswith("s3://")
+            or route is None
+        ):
+            raise DocxProcessingError(
+                "DOCX page plan is missing the bounded native evidence required "
+                "for supervisor routing."
+            )
+        item: dict[str, Any] = {
+            "page_number": number,
+            "canonical_native_output_uri": native_uri,
+            "processing_route": route,
+            "native_fidelity": str(page.get("native_fidelity") or "unknown"),
+            "content_tree_schema_valid": bool(page.get("content_tree_schema_valid")),
+            "deterministic_review_required": bool(
+                page.get("deterministic_review_required")
+            ),
+            "decision_reasons": [
+                reason
+                for reason in page.get("decision_reasons", [])
+                if isinstance(reason, str)
+            ][:32],
+        }
+        image_uri = page.get("image_uri")
+        if isinstance(image_uri, str) and image_uri.startswith("s3://"):
+            item["image_uri"] = image_uri
+
+        pictures = page.get("embedded_pictures", [])
+        if isinstance(pictures, list):
+            picture_uris = sorted(
+                {
+                    str(picture["picture_uri"])
+                    for picture in pictures
+                    if isinstance(picture, dict)
+                    and isinstance(picture.get("picture_uri"), str)
+                    and str(picture["picture_uri"]).startswith("s3://")
+                }
+            )
+            if picture_uris:
+                item["embedded_picture_uris"] = picture_uris[:64]
+            picture_gaps = [
+                str(picture.get("reason") or picture.get("not_stored"))
+                for picture in pictures
+                if isinstance(picture, dict)
+                and not (
+                    isinstance(picture.get("picture_uri"), str)
+                    and str(picture["picture_uri"]).startswith("s3://")
+                )
+                and isinstance(picture.get("reason") or picture.get("not_stored"), str)
+            ]
+            if picture_gaps:
+                item["embedded_picture_gaps"] = list(dict.fromkeys(picture_gaps))[:32]
+        evidence_pages.append(item)
+
+    return {
+        "schema_version": "badgers-native-page-evidence/v1",
+        "source_format": "docx",
+        "source_document_uri": source_document_uri,
+        "pages": evidence_pages,
+    }
 
 
 def serializable_page_plan(page_plan: dict[str, Any]) -> str:

@@ -66,7 +66,6 @@ SHA-pinned workflows.
 | --------------------------------------------------------------------- | --------------------------------------------------- |
 | [Amazon Bedrock AgentCore](https://aws.amazon.com/bedrock/agentcore/) | Runtime + Gateway for agent orchestration           |
 | [Amazon Bedrock](https://aws.amazon.com/bedrock/)                     | Claude foundation model access                      |
-| [Amazon Textract](https://aws.amazon.com/textract/)                   | Low-volume first-pass OCR for image-only DOCX pages |
 | [AWS Lambda](https://aws.amazon.com/lambda/)                          | Serverless specialist functions                     |
 | [Amazon S3](https://aws.amazon.com/s3/)                               | Configuration and output storage                    |
 | [Amazon DynamoDB](https://aws.amazon.com/dynamodb/)                   | Job and subtask state tracking                      |
@@ -257,12 +256,20 @@ templates with the same bulk controls), **`k`** (reusable pack library), **`p`**
 re-resolved each run, so manual pack JSON edits are detected; a change keeps
 the same deployment ID and marks its dependent configuration and service
 stages for reconciliation. Selecting a container specialist such as DOCX,
-PPTX, or XLSX automatically adds the ECR/image-build dependency. The routing
+PPTX, XLSX, or local OCR evidence automatically adds the ECR/image-build dependency. The routing
 menu can enable the standard PDF/image workflow and native DOCX/PPTX workflows
 when their required processors are selected; the paired native XLSX workflow
 is offered the same way when the Workbook Analysis pack is selected. You can also run one step directly — for example `./badgers-headless/deploy.sh 6` or
 `./badgers-full/deploy.sh resume` — while deployment identity selection remains
 interactive.
+
+`local-ocr-evidence` is intentionally a larger optional container: its first
+image carries the complete pinned `tessdata_fast` corpus plus the Tesseract TSV
+runtime configuration required to return structured evidence. A local
+pre-publication smoke test found 162 language/script packs and an approximately
+997 MB image. Selecting the pack causes the target account's ECR image stage
+to build and publish it; a successful local build does not establish that the
+target-account image push or deployed Lambda invocation succeeded.
 
 ### Preflight report
 
@@ -494,7 +501,7 @@ cd ..
 | ------------------------------- | -------------------------- | ------------------------------------------ | ------------------------------------------ |
 | `build_foundation_layer.sh`     | `layer.zip`                | Core specialist framework, AWS SDK, Pillow | All Lambda specialists                     |
 | `build_poppler_qdf_layer.sh`    | `poppler-qpdf-layer.zip`   | Poppler binaries for PDF→image conversion  | `pdf_to_images_converter`                  |
-| `build_container_lambdas.sh`    | ECR images                 | Container images for complex specialists   | `image_enhancer`, `remediation_specialist`, `native_pdf_processor`, `docx_processor`, `pptx_processor`, `xlsx_processor` |
+| `build_container_lambdas.sh`    | ECR images                 | Container images for complex specialists   | `image_enhancer`, `remediation_specialist`, `native_pdf_processor`, `docx_processor`, `pptx_processor`, `xlsx_processor`, `local_ocr_evidence` |
 
 > **Note:** `build_enhancement_layer.sh` is retained on disk but no longer deployed. Image enhancement runs in the container-based `image_enhancer` Lambda which bundles its own dependencies.
 
@@ -510,7 +517,9 @@ cd ..
 
 This builds and pushes Docker images to ECR for `image_enhancer`,
 `remediation_specialist`, `native_pdf_processor`, `docx_processor`, `pptx_processor`, and
-`xlsx_processor`. The container
+`xlsx_processor`, and `local_ocr_evidence`. The optional local-OCR image includes
+all release-pinned `tessdata_fast` language packs, so its initial build is
+larger than other specialist images. The container
 build stages `foundation` and `config` from the repository-built `layer.zip`; it
 also supports the older expanded `layer/python/` layout. The foundation-layer
 builder now stages in a temporary directory to avoid macOS Finder recreating
@@ -547,8 +556,8 @@ an inference profile nor a Converse API. The manual path skips these checks enti
 Converse model is not reachable from your account you find out from a specialist's
 `AccessDeniedException` instead.
 
-For a narrow infrastructure-only update—for example the Textract
-`DetectDocumentText` IAM grant—run Step 2 with
+For a narrow infrastructure-only update—for example a VPC endpoint or IAM
+policy adjustment—run Step 2 with
 `BADGERS_SKIP_MODEL_PREFLIGHT=1`. This is an explicit, one-run bypass of only the
 account-wide model checks; it should not be used for model-registry or Runtime changes.
 

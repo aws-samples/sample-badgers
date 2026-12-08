@@ -103,9 +103,12 @@ def validate_workflow_definition(workflow: Mapping[str, Any]) -> None:
     if workflow.get("execution_mode", "page_images") not in {
         "page_images",
         "native_document",
+        "agentic_document",
+        "agentic_native_document",
     }:
         raise WorkflowConfigurationError(
-            "Workflow execution_mode must be 'page_images' or 'native_document'"
+            "Workflow execution_mode must be 'page_images', 'native_document', or "
+            "'agentic_document', or 'agentic_native_document'"
         )
     routing_modes = _string_list(workflow.get("supported_routing_modes"), "supported_routing_modes")
     if set(routing_modes) - {"auto", "manual"}:

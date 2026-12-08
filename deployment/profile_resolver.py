@@ -47,6 +47,7 @@ CONTAINER_SPECIALISTS = frozenset(
         "docx_processor",
         "pptx_processor",
         "xlsx_processor",
+        "local_ocr_evidence",
     }
 )
 

@@ -1,0 +1,80 @@
+{
+  "tool": {
+    "name": "local_ocr_evidence_tool",
+    "description": "Produce bounded, supplementary local OCR evidence for one already-rendered page or region image. Use only when the active policy has marked the image OCR-eligible or OCR-limited and Vision is already proceeding independently. This tool never replaces native evidence, never becomes a canonical document spine, and must not be used to decide whether Vision runs. It returns compact recognized lines, bounding boxes, confidence metrics, language and page-segmentation metadata, and an auditable status.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "image_path": {
+          "type": "string",
+          "description": "Private S3 URI of one already-rendered page or region image. Provide image_path or image_data."
+        },
+        "image_data": {
+          "type": "string",
+          "description": "Base64-encoded raster image bytes. Provide image_data or image_path."
+        },
+        "page_number": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "One-indexed source page number represented by the image."
+        },
+        "ocr_eligibility": {
+          "type": "string",
+          "enum": ["eligible", "limited", "ineligible"],
+          "default": "eligible",
+          "description": "Deterministic complexity-gate outcome. ineligible returns skipped_complexity without reading the image; limited permits OCR under the caller's tighter deadline and output budget."
+        },
+        "language": {
+          "type": "string",
+          "default": "eng",
+          "description": "Tesseract language or plus-separated installed language codes, such as eng, deu, fas, or eng+fra. The request is skipped when every requested code is unavailable in the release-pinned OCR image."
+        },
+        "page_segmentation_mode": {
+          "type": "integer",
+          "enum": [3, 6, 11],
+          "default": 3,
+          "description": "Tesseract page-segmentation mode: 3 automatic layout, 6 single uniform block, or 11 sparse text."
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "minimum": 250,
+          "maximum": 3000,
+          "default": 3000,
+          "description": "Maximum wall-clock OCR time in milliseconds. A deadline exhaustion returns timed_out and does not authorize a retry."
+        },
+        "session_id": {
+          "type": "string",
+          "description": "BADGERS session or operation identifier used only for request-scoped artifact organization."
+        },
+        "job_id": {
+          "type": "string",
+          "description": "Active BADGERS job or operation identifier, when one exists."
+        },
+        "doc_id": {
+          "type": "string",
+          "description": "Source document identifier, when one exists."
+        }
+      },
+      "anyOf": [
+        {"required": ["image_path"]},
+        {"required": ["image_data"]}
+      ],
+      "required": ["session_id"]
+    }
+  },
+  "specialist": {
+    "name": "local_ocr_evidence",
+    "description": "Runs release-pinned local Tesseract OCR over one raster page or region and emits supplementary, non-canonical text-and-coordinate evidence.",
+    "output_extension": "json",
+    "revision_eligible": false,
+    "requires": [],
+    "prompt_files": []
+  },
+  "metadata": {
+    "version": "1.0.0",
+    "dependencies": ["tesseract-ocr", "tessdata_fast", "poppler-utils", "boto3"],
+    "wizard_managed": false,
+    "specialist_type": "container",
+    "container_path": "deployment/lambdas/containers/local_ocr_evidence"
+  }
+}

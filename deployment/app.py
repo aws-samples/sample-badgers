@@ -418,6 +418,8 @@ if CAPABILITIES.get("session_memory", False):
 
 # AgentCore Runtime WebSocket
 runtime_websocket_stack = None
+details_runtime_stack = None
+supervisor_runtime_stack = None
 vpc_stack = None
 if CAPABILITIES.get("agent_runtime", False) or CAPABILITIES.get("ui", False):
     vpc_stack = VpcStack(
@@ -505,6 +507,84 @@ if CAPABILITIES.get("agent_runtime", False):
     runtime_websocket_stack.add_stack_dependency(dynamodb_stack)
     if workflow_runner_stack is not None:
         runtime_websocket_stack.add_stack_dependency(workflow_runner_stack)
+
+# The durable runner must not bypass the JWT authorizer on the public Headless
+# runtime. A second runtime uses the same BADGERS image but is reserved for
+# IAM-authorized, supervisor-issued page delegations.
+if runtime_websocket_stack is not None and workflow_runner_stack is not None:
+    supervisor_runtime_stack = AgentCoreRuntimeWebSocketStack(
+        app,
+        _sn("RuntimeSupervisor"),
+        deployment_id=deployment_id,
+        deployment_tags=deployment_tags,
+        ecr_repository_uri=ecr_stack.repository.repository_uri,
+        gateway_url=gateway_stack.gateway.gateway_url or "",
+        cognito_credentials_secret_arn=cognito_stack.credentials_secret.secret_arn,
+        output_bucket_name=s3_stack.output_bucket.bucket_name,
+        config_bucket_name=s3_stack.config_bucket.bucket_name,
+        source_bucket_name=s3_stack.source_bucket.bucket_name,
+        vpc_private_subnet_ids=vpc_stack.private_subnet_ids,
+        vpc_runtime_security_group_id=vpc_stack.runtime_sg.security_group_id,
+        memory_id=None,
+        s3_kms_key_arn=s3_stack.s3_kms_key.key_arn,
+        inference_profiles_stack=inference_profiles_stack,
+        jobs_table=dynamodb_stack.jobs_table,
+        image_tag=os.environ.get("RUNTIME_IMAGE_TAG") or "websocket",
+        websocket_enabled=False,
+        runtime_kind="supervisor",
+        config_prefix=CONFIG_PREFIX,
+        routing_workflows_by_type={},
+        workflow_state_machine_arn=None,
+        env=env,
+        description="Internal AgentCore document-supervisor runtime for BADGERS Headless",
+    )
+    supervisor_runtime_stack.add_stack_dependency(ecr_stack)
+    supervisor_runtime_stack.add_stack_dependency(gateway_stack)
+    supervisor_runtime_stack.add_stack_dependency(cognito_stack)
+    supervisor_runtime_stack.add_stack_dependency(vpc_stack)
+    supervisor_runtime_stack.add_stack_dependency(inference_profiles_stack)
+    supervisor_runtime_stack.add_stack_dependency(dynamodb_stack)
+    workflow_runner_stack.configure_supervisor_runtime(
+        supervisor_runtime_stack.runtime.attr_agent_runtime_arn
+    )
+    workflow_runner_stack.add_stack_dependency(supervisor_runtime_stack)
+
+    details_runtime_stack = AgentCoreRuntimeWebSocketStack(
+        app,
+        _sn("RuntimeDetails"),
+        deployment_id=deployment_id,
+        deployment_tags=deployment_tags,
+        ecr_repository_uri=ecr_stack.repository.repository_uri,
+        gateway_url=gateway_stack.gateway.gateway_url or "",
+        cognito_credentials_secret_arn=cognito_stack.credentials_secret.secret_arn,
+        output_bucket_name=s3_stack.output_bucket.bucket_name,
+        config_bucket_name=s3_stack.config_bucket.bucket_name,
+        source_bucket_name=s3_stack.source_bucket.bucket_name,
+        vpc_private_subnet_ids=vpc_stack.private_subnet_ids,
+        vpc_runtime_security_group_id=vpc_stack.runtime_sg.security_group_id,
+        memory_id=None,
+        s3_kms_key_arn=s3_stack.s3_kms_key.key_arn,
+        inference_profiles_stack=inference_profiles_stack,
+        jobs_table=dynamodb_stack.jobs_table,
+        image_tag=os.environ.get("RUNTIME_IMAGE_TAG") or "websocket",
+        websocket_enabled=False,
+        runtime_kind="details",
+        config_prefix=CONFIG_PREFIX,
+        routing_workflows_by_type={},
+        workflow_state_machine_arn=None,
+        env=env,
+        description="Internal AgentCore details runtime for BADGERS Headless",
+    )
+    details_runtime_stack.add_stack_dependency(ecr_stack)
+    details_runtime_stack.add_stack_dependency(gateway_stack)
+    details_runtime_stack.add_stack_dependency(cognito_stack)
+    details_runtime_stack.add_stack_dependency(vpc_stack)
+    details_runtime_stack.add_stack_dependency(inference_profiles_stack)
+    details_runtime_stack.add_stack_dependency(dynamodb_stack)
+    workflow_runner_stack.configure_details_runtime(
+        details_runtime_stack.runtime.attr_agent_runtime_arn
+    )
+    workflow_runner_stack.add_stack_dependency(details_runtime_stack)
 
 # Add dependencies
 iam_stack.add_stack_dependency(s3_stack)  # IAM needs S3 buckets for grant permissions

@@ -154,7 +154,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # no
                 schema_valid = _validate_native_spine(xml, analysis.page_number)
                 if not schema_valid:
                     decision["native_fidelity"] = "incomplete"
-                    decision["route"] = "textract_ocr"
+                    decision["route"] = "vision_ai"
                     decision["reasons"].append("native_spine_schema_validation_failed")
                 else:
                     native_uri = _put_text(
@@ -200,7 +200,6 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # no
             "pages": plans,
             "routing_contract": {
                 "native_pdf": "native_output_uri is canonical; do not rasterize or call visual specialists",
-                "textract_ocr": "rasterize this page only; accept ocr_output_uri only when quality_passed is true",
                 "hybrid": "retain native_output_uri as text spine and add targeted visual enrichment",
                 "vision_ai": "rasterize this page only and use the visual specialist workflow",
             },
@@ -401,12 +400,12 @@ def _decide_route(analysis: PageAnalysis) -> dict[str, Any]:
 
     if not native_text_usable:
         native_fidelity = "incomplete"
-        if semantic_visual or analysis.vector_count >= 40:
-            route = "vision_ai"
-            reasons.append("native_text_unusable_with_visual_semantic_risk")
-        else:
-            route = "textract_ocr"
-            reasons.append("native_text_unusable")
+        route = "vision_ai"
+        reasons.append(
+            "native_text_unusable_with_visual_semantic_risk"
+            if semantic_visual or analysis.vector_count >= 40
+            else "native_text_unusable"
+        )
     elif semantic_visual or risk >= 45:
         native_fidelity = "uncertain"
         route = "hybrid"

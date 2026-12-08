@@ -35,7 +35,7 @@
               },
               "canonical_spine_uri": {
                 "type": "string",
-                "description": "Schema-valid native PDF, Textract OCR, or visual correlation spine."
+                "description": "Schema-valid native PDF, DOCX, XLSX, PPTX, or visual correlation spine."
               },
               "source_image_path": {
                 "type": "string"
@@ -47,11 +47,10 @@
                   "native_docx",
                   "native_xlsx",
                   "native_pptx",
-                  "textract_ocr",
                   "hybrid",
                   "vision_ai"
                 ],
-                "description": "Native PDF, DOCX, XLSX, and PPTX pages have no source image. Textract OCR pages use an accepted canonical spine and retain their page image. Hybrid and vision_ai pages require a correlation spine and image."
+                "description": "Native PDF, DOCX, XLSX, and PPTX pages have no source image. Hybrid and vision_ai pages require a correlation spine and image."
               }
             },
             "required": [

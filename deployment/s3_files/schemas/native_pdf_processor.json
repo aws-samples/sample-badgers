@@ -1,7 +1,7 @@
 [
   {
     "name": "process_native_pdf_tool",
-    "description": "Inspect a PDF's native text, coordinates, image/vector objects, and tagged-PDF structure before rendering. Returns a page plan that routes each page to native_pdf, textract_ocr, hybrid, or vision_ai and saves schema-valid native BADGERS spines for usable pages.",
+    "description": "Inspect a PDF's native text, coordinates, image/vector objects, and tagged-PDF structure before rendering. Returns a page plan that routes each page to native_pdf, hybrid, or vision_ai and saves schema-valid native BADGERS spines for usable pages.",
     "inputSchema": {
       "type": "object",
       "properties": {

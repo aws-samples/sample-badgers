@@ -1,7 +1,7 @@
 {
   "tool": {
     "name": "process_docx_tool",
-    "description": "Use for Microsoft Word .docx input. Deeply parses native Word structure, validates canonical BADGERS content-tree XML per page, and separately evaluates native fidelity and visual-semantic risk before returning a page route. native_docx pages are complete without an image; text-only multi-column pages and alignment uncertainty alone remain native. textract_ocr pages must first use Textract OCR and only go to Vision if its quality gate says so; hybrid and vision_ai pages use visual specialists.",
+    "description": "Use for Microsoft Word .docx input. Deeply parses native Word structure, validates canonical BADGERS content-tree XML per page, and separately evaluates native fidelity and visual-semantic risk before returning a page route. It also describes each distinct embedded raster picture from its original OOXML package bytes with bounded, parallel Vision calls. native_docx pages are complete without a rendered page image; text-only multi-column pages and alignment uncertainty alone remain native. hybrid and vision_ai pages use visual specialists.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -31,12 +31,27 @@
   },
   "specialist": {
     "name": "docx_processor",
-    "description": "Safely parses DOCX OOXML, maps native structure to BADGERS content-tree XML, renders for page boundaries, and routes pages to native extraction, Textract OCR, or Vision AI.",
+    "description": "Safely parses DOCX OOXML, maps native structure to BADGERS content-tree XML, describes supported embedded raster pictures from their original package bytes, renders for page boundaries, and routes pages to native extraction or Vision AI.",
     "output_extension": "json",
-    "revision_eligible": false
+    "revision_eligible": false,
+    "requires": ["vision"],
+    "prompt_files": [
+      "docx_picture_vision.xml"
+    ],
+    "max_output_tokens": 8000,
+    "max_visual_objects": 12,
+    "vision_concurrency": 4,
+    "vision_call_timeout_seconds": 120,
+    "vision_max_attempts": 2,
+    "vision_time_reserve_seconds": 60,
+    "model_selections": {
+      "primary": "us.anthropic.claude-sonnet-5-5",
+      "fallback_list": [],
+      "expected_output_tokens": 1000
+    }
   },
   "metadata": {
-    "version": "1.0.0",
+    "version": "1.1.0",
     "dependencies": ["python-docx", "lxml", "PyMuPDF", "LibreOffice"],
     "wizard_managed": false,
     "specialist_type": "container"

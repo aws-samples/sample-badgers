@@ -159,13 +159,7 @@ def lambda_handler(
         correlation_records = {
             str(record.get("result_s3_key") or ""): record
             for record in job_records
-            if record.get("specialist") in {"correlation_specialist", "textract_ocr"}
-            and record.get("status") == "COMPLETE"
-        }
-        textract_records = {
-            str(record.get("result_s3_key") or ""): record
-            for record in job_records
-            if record.get("specialist") == "textract_ocr"
+            if record.get("specialist") == "correlation_specialist"
             and record.get("status") == "COMPLETE"
         }
         docx_page_plan_prefixes = {
@@ -258,18 +252,6 @@ def lambda_handler(
                 ):
                     raise ValueError(
                         f"Page {page_number} native DOCX artifact does not belong to this job"
-                    )
-            elif processing_mode == "textract_ocr":
-                textract_record = textract_records.get(correlation_uri)
-                if not textract_record:
-                    raise ValueError(
-                        f"Page {page_number} Textract OCR artifact does not belong to this job"
-                    )
-                if textract_record.get("image_identifier") != job_state.image_identifier(
-                    image_uri
-                ):
-                    raise ValueError(
-                        f"Page {page_number} image does not match its Textract OCR artifact"
                     )
             else:
                 if not correlation_record:
@@ -603,7 +585,6 @@ def _validate_pages(pages: list[dict[str, Any]]) -> list[dict[str, str]]:
             "native_docx",
             "native_xlsx",
             "native_pptx",
-            "textract_ocr",
             "hybrid",
             "vision_ai",
         }:

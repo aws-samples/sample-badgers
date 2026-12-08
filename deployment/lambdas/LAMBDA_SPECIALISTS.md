@@ -15,12 +15,17 @@ product (Full or Headless) additionally enables its matching workflow template. 
 included in the Headless starter selection. This branch is a private beta candidate; see the
 [Release Guide](../../RELEASE_GUIDE.md) for release status.
 
+`local-ocr-evidence` is a separate, opt-in container pack available to Full,
+Headless, and direct Specialists. It returns supplementary local Tesseract
+lines and coordinates for a raster page or region; it is never a canonical
+document spine and does not replace Vision.
+
 ## Choose a task
 
 | I need to… | Start here |
 | --- | --- |
 | Call an existing specialist | [Input and output format](#-inputoutput-format) |
-| Understand native PDF, DOCX, PPTX, XLSX, OCR, and visual routing | [Native intake and OCR fallback](#-native-office-and-textract-ocr-routing) |
+| Understand native PDF, DOCX, PPTX, XLSX, and visual routing | [Native intake and visual fallback](#-native-office-and-visual-routing) |
 | Understand a vision specialist's lifecycle | [Anatomy of a vision specialist](#-anatomy-of-a-vision-specialist) |
 | Trace a document job or partial result | [Job tracking](#-job-tracking) |
 | Resolve a localized reading uncertainty | [Region inspection specialist](#-region-inspection-specialist) |
@@ -35,8 +40,8 @@ BADGERS uses five types of Lambda functions:
 | Type                     | Purpose                                             | Example                                          |
 | ------------------------ | --------------------------------------------------- | ------------------------------------------------ |
 | 🔍 **Vision Specialists** | Analyze images using Bedrock vision models          | `full_text_specialist`, `table_specialist`, etc. |
-| 🐳 **Container Lambdas**  | Processing requiring large deps or custom pipelines | `image_enhancer`, `remediation_specialist`, `native_pdf_processor`, `docx_processor`, `pptx_processor`, `xlsx_processor` |
-| 🔧 **Native-first intake** | Inspect source structure and selectively prepare fallback pages | `document_intake_router`, `native_pdf_processor`, `pdf_to_images_converter`, `textract_ocr` |
+| 🐳 **Container Lambdas**  | Processing requiring large deps or custom pipelines | `image_enhancer`, `remediation_specialist`, `native_pdf_processor`, `docx_processor`, `pptx_processor`, `xlsx_processor`, `local_ocr_evidence` |
+| 🔧 **Native-first intake** | Inspect source structure and selectively prepare fallback pages | `document_intake_router`, `native_pdf_processor`, `pdf_to_images_converter` |
 | 🔗 **Correlators**        | Correlate outputs across specialists per page       | `correlation_specialist`                         |
 | 🧭 **Native Structure Analysts** | Interpret source-format structure and optional layout without pixels | `docx_structure_specialist`, `pptx_gestalt_specialist` |
 
@@ -99,7 +104,7 @@ BADGERS uses five types of Lambda functions:
 | --------------- | -------- | -------------------------------------- |
 | `OUTPUT_BUCKET` | ✅        | S3 bucket for storing converted images |
 
-### Native Office and Textract OCR Routing
+### Native Office and Visual Routing
 
 In Full's native-document flow, `route_document_input_tool` is the first tool
 for an uploaded document. A `.docx`
@@ -116,21 +121,49 @@ conditional formatting, validation, sparklines and pivot tables are read as well
 page; its artifacts are written under `documents/{owner}/{job}/xlsx/{digest}/` and removed with the job.
 Vision limits (`max_visual_objects`, `vision_concurrency`, `vision_call_timeout_seconds`,
 `vision_max_attempts`, `vision_time_reserve_seconds`) are settings in `manifests/xlsx_processor.json`.
-Pages marked
-`native_docx` already have a canonical BADGERS page spine and do not create an image or
-invoke a model. The routing decision evaluates native fidelity separately from
-visual-semantic risk: a schema-valid, well-aligned text-only multi-column page remains
-native; columns or alignment uncertainty alone never require Vision. Pages marked
-`textract_ocr` have no useful native text and receive one
-`textract_ocr_tool` pass on their already-rendered page or slide image.
+Pages marked `native_docx` already have a canonical BADGERS page spine and do not create
+an image or invoke a model. The routing decision evaluates native fidelity separately
+from visual-semantic risk: a schema-valid, well-aligned text-only multi-column page
+remains native; columns or alignment uncertainty alone never require Vision. Pages marked
+`hybrid` or `vision_ai` use the visual workflow directly. Moderate risk is recorded as
+`deterministic_review_required` while retaining native output; it does not create an
+image or call a model by itself.
 
-Textract output must pass its deterministic quality gate (non-empty, sufficient readable
-text, mean line confidence of at least 75, and no symbol-dominated output) before it is
-stored as a canonical BADGERS content-tree page. A failed gate is a successful routing
-decision—not a Textract retry—and preserves the raw OCR artifact before routing the same
-page to BADGERS Vision. `hybrid` and `vision_ai` pages bypass Textract and use Vision
-directly. Moderate risk is recorded as `deterministic_review_required` while retaining
-native output; it does not create an image or call a model by itself.
+## 🔤 Optional Local OCR Evidence
+
+Select the `local-ocr-evidence` pack only when a deployment needs bounded,
+supplementary text-and-coordinate evidence from a raster page or region. It is
+available in Full, Headless, and Specialists, but is disabled by default. The
+terminal selector starts from the profile baseline; a scripted
+`--selection-override` is a complete selection and must include the product's
+normal packs or direct specialists as well as `local-ocr-evidence`.
+
+The tool accepts exactly one private `s3://` image URI or base64 raster image,
+requires `session_id`, supports PNG, JPEG, TIFF, BMP, and WebP, and accepts
+only Tesseract PSM 3, 6, or 11. The image is capped at 10 MiB, runs for at most
+3 seconds with no automatic retry, and returns `completed`, a structured skip,
+or a structured non-blocking failure. The image packages all
+`tessdata_fast` language packs pinned to upstream release 4.1.0 commit
+`65727574dfcd264acbb0c3e07860e4e9e9b22185`. It also carries Tesseract's
+runtime `configs/` files with the trained data: those are required for
+structured TSV output and are intentionally baked into the image rather than
+fetched at invocation time.
+
+Its output has `canonical: false` and contains compact recognized lines,
+bounding boxes, confidence summary, selected language, segmentation mode, and
+timing. When output storage is configured, BADGERS persists only normalized
+evidence—not raw Tesseract TSV. The first delivery has no automatic workflow
+invocation: a caller or future supervisor must explicitly decide that a page is
+eligible. A timeout, skipped language, or OCR failure must never block or
+replace the independent Vision path.
+
+The local image has been built and smoke-tested before publication: it exposes
+162 language/script packs and returned normalized TSV evidence for a synthetic
+English image. It is approximately 997 MB locally because it intentionally
+includes the complete `tessdata_fast` corpus. That does not prove the
+deployment path: the selected profile must still publish the image to its
+target-account ECR repository and invoke the deployed Lambda in an
+AWS end-to-end test.
 
 #### How `pptx_processor` reads and routes a slide
 
@@ -465,7 +498,7 @@ as error cards without a crop.
 
 ---
 
-## 📄 Native PDF Intake and OCR Fallback
+## 📄 Native PDF Intake and Visual Fallback
 
 `native_pdf_processor` is the required first tool for PDF uploads. It runs as a
 Lambda container so its supported PyMuPDF dependency can receive security updates
@@ -473,13 +506,11 @@ without a ZIP-layer size cap. It writes a schema-compatible native BADGERS spine
 the PDF’s selectable text and order are trustworthy, and returns a page plan:
 
 - `native_pdf` → retain the native spine, no rendering or visual calls
-- `textract_ocr` → render only that page, then accept Textract only if its quality gate passes
 - `hybrid` → retain native text while adding targeted visual enrichment
 - `vision_ai` → render only that page and use the visual workflow
 
-The Textract quality gate requires sufficient recovered text, printable/coherent
-lines, and mean line confidence. A failing page is escalated to Vision; a passing
-OCR result becomes the canonical BADGERS spine.
+Pages without usable native text route directly to the visual workflow. The result is
+correlated with any retained native evidence rather than becoming a separate OCR spine.
 
 Password-protected PDFs are rejected during native intake with
 `PASSWORD_PROTECTED_PDF`; BADGERS does not solicit, retain, or attempt passwords.

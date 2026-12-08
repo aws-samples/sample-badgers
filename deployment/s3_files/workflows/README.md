@@ -15,14 +15,24 @@ than arbitrary executable graphs:
 | Template | Input | Execution |
 | --- | --- | --- |
 | `standard-document-analysis` | PDF, PNG, JPEG | Page conversion, classification, approved page specialists, correlation |
-| `native-docx-analysis` | DOCX | Selected `docx_processor`, then a private result artifact |
+| `native-docx-analysis` | DOCX | Selected `docx_processor`: native page spines plus bounded Vision descriptions of supported embedded raster pictures from original OOXML bytes, then a private result artifact |
 | `native-pptx-analysis` | PPTX | Selected `pptx_processor`: slide spines, plan, analysis and described pictures under the operation's private prefix, then a private result artifact |
 | `native-xlsx-analysis` | XLSX | `xlsx_processor`, producing canonical BADGERS XML plus private native and conditional Vision evidence |
+| `agentic-native-docx-understanding` | DOCX | Native pages stay canonical; only declared visual-risk pages enter sentinel → supervisor → constrained details |
+| `agentic-native-pptx-understanding` | PPTX | Native slides stay canonical; only hybrid or invalid-spine slides enter the same full-slide agentic path |
 
 The native templates are available only after selecting their processor. In an
 agent product, an omitted workflow ID is routed from the configured source
 content type; an explicit workflow ID always wins. The Specialists product has
 no workflow runner and therefore has no routing template.
+
+There is intentionally no `agentic-native-xlsx-understanding` template yet.
+An XLSX workbook is one canonical result containing several sheets. Embedded
+image bytes are useful object evidence but are not a faithful representation of
+a sheet's grid, formulas, charts, shapes, and layout. The native XLSX workflow
+remains supported; an agentic XLSX workflow is blocked until its adapter can
+produce bounded, private full-sheet or region renders tied to the native
+workbook spine.
 
 ![BADGERS terminal workflow routing](../../../.github/assets/badgers-cli-workflow-routing.png)
 

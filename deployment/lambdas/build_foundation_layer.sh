@@ -83,6 +83,7 @@ touch "${LAYER_DIR}/python/config/__init__.py"
 
 # Create layer info file
 echo "📝 Creating layer info..."
+FOUNDATION_MODULE_COUNT=$(find "${LAYER_DIR}/python/foundation" -maxdepth 1 -name '*.py' -type f | wc -l | tr -d ' ')
 cat > "${LAYER_DIR}/python/LAYER_INFO.txt" << EOF
 Specialist Foundation Lambda Layer
 Built: $(date)
@@ -90,9 +91,9 @@ Python: 3.12
 Architecture: x86_64, arm64
 
 Contents:
-- foundation/ (7 modules)
+- foundation/ (${FOUNDATION_MODULE_COUNT} Python modules)
 - config/ (1 module)
-- boto3, pillow, botocore
+- boto3, botocore, Pillow, pdf2image, numpy, defusedxml
 
 Usage:
 Import foundation in your specialist:

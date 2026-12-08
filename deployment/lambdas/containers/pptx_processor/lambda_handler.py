@@ -358,7 +358,7 @@ def _plan(
                                        image_id=job_state.image_identifier(document_path), session_id=session_id)
                 job_state.mark_complete(job_id, page_task, native_uri)
             else:
-                route.update({"route": "textract_ocr", "native_fidelity": "incomplete"})
+                route.update({"route": "vision_ai", "native_fidelity": "incomplete"})
                 route["reasons"].append("native_spine_schema_validation_failed")
             pages.append({
                 "page_number": scene.number, "slide_number": scene.number, **route,
@@ -398,7 +398,7 @@ def _plan(
             "hybrid": "retain the native spine; pictures already analyzed from their original bytes are listed in "
                       "pictures and need no visual call. For what remains, render returns one image per slide, cropped "
                       "to vision_region when it is set, and picture_hints carry the author's alt text",
-            "textract_ocr": "only when the native spine failed validation: render the slide and apply OCR",
+            "vision_ai": "when the native spine failed validation, render the slide and use the visual specialist workflow",
         },
     }
     uri = _put(s3, bucket, f"{prefix}/slide_plan.json", json.dumps(plan, indent=2), "application/json")
@@ -645,14 +645,14 @@ def _render_selected(deck: bytes, slide_numbers: Any, session_id: str, crop: boo
                 image = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGB")
                 buffer = io.BytesIO()
                 image.save(buffer, format="JPEG", quality=85, optimize=True)
-                key = f"temp/{session_id}/slide_{number:03d}.b64"
+                key = f"{prefix}/rendered/slide_{number:03d}.b64"
                 s3.put_object(Bucket=bucket, Key=key, Body=base64.b64encode(buffer.getvalue()).decode(),
                               ContentType="text/plain")
                 pages.append({"slide_number": number, "page_number": number, "image_path": f"s3://{bucket}/{key}",
                               "region": region, "picture_hints": hints[number]})
         finally:
             pdf.close()
-    key = f"temp/{session_id}/pptx_render_manifest.json"
+    key = f"{prefix}/rendered/manifest.json"
     result = {"rendered_slide_count": len(pages), "pages": pages}
     artifact = _put(s3, bucket, key, json.dumps(result), "application/json")
     return {"artifact_uri": artifact, **result}

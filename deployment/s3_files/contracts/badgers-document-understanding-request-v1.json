@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "badgers-document-understanding-request/v1",
+  "title": "BADGERS Document Understanding Request v1",
+  "description": "A no-question Headless request. The server derives tenant ownership, selects the release, and creates the operation record; callers cannot supply those controls.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "session_id", "document_uri", "profile"],
+  "properties": {
+    "schema_version": {"const": "badgers-document-understanding-request/v1"},
+    "session_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "document_uri": {
+      "type": "string",
+      "pattern": "^s3://[^/\\s]+/.+$",
+      "maxLength": 2048
+    },
+    "source_version_id": {"type": "string", "minLength": 1, "maxLength": 1024},
+    "profile": {"const": "document-understanding"},
+    "audit_mode": {"type": "boolean", "default": false},
+    "hints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{2,32}$"
+        },
+        "document_type": {"type": "string", "maxLength": 128}
+      }
+    },
+    "caller_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "correlation_id": {"type": "string", "maxLength": 256}
+      }
+    }
+  }
+}
