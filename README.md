@@ -43,7 +43,7 @@ capability boundary that matches how you plan to use BADGERS.
     <td width="33%" valign="top">
       <h3>🔌 BADGERS Headless</h3>
       <p><strong>For:</strong> Applications and workflows integrating BADGERS.</p>
-      <p>Deploy an authenticated agent API, internal Gateway, curated PDF/image workflow packs, durable runner, shared prompts, machine identity, and operation ledger.</p>
+      <p>Deploy an authenticated document API, durable evidence-led workflows, curated native/visual packs, private supervision, machine identity, and operation ledger.</p>
       <p><a href="badgers-headless/README.md"><strong>Deploy Headless →</strong></a></p>
     </td>
     <td width="33%" valign="top">
@@ -88,7 +88,7 @@ Document or application request
             └── Full and Headless add their applicable report or operation views
 ```
 
-The processing reference explains native PDF, DOCX, PPTX, opt-in XLSX, OCR, visual fallback,
+The processing reference explains native PDF, DOCX, PPTX, opt-in XLSX, visual fallback,
 correlation, and region inspection in detail. The configuration and schema
 guides describe the contracts that keep those components consistent.
 

@@ -1,0 +1,15 @@
+{
+  "name": "visual-supervision",
+  "display_name": "Visual Supervision",
+  "version": 1,
+  "description": "Fast, rubric-only visual cross-checking for agentic page evidence plans.",
+  "tags": [
+    "documents",
+    "vision",
+    "supervision"
+  ],
+  "specialists": [
+    "visual_sentinel",
+    "image_enhancer"
+  ]
+}

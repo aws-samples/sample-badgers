@@ -34,16 +34,30 @@ def test_a_bad_value_is_an_error_not_a_silent_default(raw: str) -> None:
         lambda_timeout_seconds({TIMEOUT_ENV: raw})
 
 
-def test_the_lambda_stack_has_no_literal_timeout() -> None:
+def test_the_lambda_stack_uses_a_bounded_local_ocr_timeout_and_generic_timeouts_elsewhere() -> None:
     source = (Path(__file__).resolve().parents[1] / "stacks" / "lambda_stack.py").read_text(encoding="utf-8")
     assert "Duration.seconds(900)" not in source
-    assert source.count("timeout=Duration.seconds(lambda_timeout_seconds(specialist=") == 2
+    assert "LOCAL_OCR_TIMEOUT_SECONDS = 15" in source
+    assert "VISUAL_SENTINEL_TIMEOUT_SECONDS = 45" in source
+    assert 'if func_name == "local_ocr_evidence"' in source
+    assert "else lambda_timeout_seconds(specialist=func_name)" in source
+    assert "timeout=Duration.seconds(function_timeout_seconds)" in source
 
 
-def test_the_bedrock_read_timeout_follows_the_lambda_timeout() -> None:
+def test_the_bedrock_read_timeout_uses_the_function_timeout() -> None:
     source = (Path(__file__).resolve().parents[1] / "stacks" / "lambda_stack.py").read_text(encoding="utf-8")
     assert '"BEDROCK_READ_TIMEOUT": "900"' not in source
-    assert source.count('"BEDROCK_READ_TIMEOUT": str(lambda_timeout_seconds(specialist=') == 2
+    assert '"BEDROCK_READ_TIMEOUT": str(function_timeout_seconds)' in source
+
+
+def test_local_ocr_has_bounded_resource_limits() -> None:
+    source = (Path(__file__).resolve().parents[1] / "stacks" / "lambda_stack.py").read_text(encoding="utf-8")
+
+    assert "LOCAL_OCR_MEMORY_MB = 2_048" in source
+    assert "LOCAL_OCR_RESERVED_CONCURRENCY = 2" in source
+    assert "LOCAL_OCR_EPHEMERAL_STORAGE_MIB = 1_024" in source
+    assert '"LOCAL_OCR_MAX_DEADLINE_MS": "3000"' in source
+    assert '"LOCAL_OCR_MAX_IMAGE_BYTES": str(10 * 1024 * 1024)' in source
 
 
 def test_every_specialist_starts_at_the_default_when_nothing_is_overridden() -> None:

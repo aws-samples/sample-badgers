@@ -3,7 +3,7 @@
 # Usage: ./build_container_lambdas.sh <deployment_id> [container-specialist ...]
 #
 # This script builds the image_enhancer, remediation_specialist, native_pdf_processor,
-# docx_processor, pptx_processor and xlsx_processor containers
+# docx_processor, pptx_processor, xlsx_processor and local_ocr_evidence containers
 # and pushes them to the shared badgers-<deployment_id> ECR repository.
 
 set -e
@@ -38,6 +38,7 @@ SUPPORTED_CONTAINERS=(
     "docx_processor"
     "pptx_processor"
     "xlsx_processor"
+    "local_ocr_evidence"
 )
 if [ "$#" -gt 0 ]; then
     CONTAINERS=("$@")

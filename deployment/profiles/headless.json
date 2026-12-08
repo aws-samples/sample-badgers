@@ -5,7 +5,8 @@
   "specialist_selection": "packs",
   "specialist_packs": [
     "document-essentials",
-    "tables-and-forms"
+    "tables-and-forms",
+    "visual-supervision"
   ],
   "capabilities": {
     "agent_runtime": true,

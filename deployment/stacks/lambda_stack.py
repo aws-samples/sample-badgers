@@ -49,7 +49,16 @@ CONTAINER_FUNCTIONS = [
     "docx_processor",
     "pptx_processor",
     "xlsx_processor",
+    "local_ocr_evidence",
 ]
+
+LOCAL_OCR_TIMEOUT_SECONDS = 15
+LOCAL_OCR_MEMORY_MB = 2_048
+LOCAL_OCR_RESERVED_CONCURRENCY = 2
+LOCAL_OCR_EPHEMERAL_STORAGE_MIB = 1_024
+VISUAL_SENTINEL_TIMEOUT_SECONDS = 45
+VISUAL_SENTINEL_MEMORY_MB = 2_048
+VISUAL_SENTINEL_RESERVED_CONCURRENCY = 5
 
 
 class LambdaSpecialistStack(Stack):
@@ -295,6 +304,17 @@ class LambdaSpecialistStack(Stack):
             "TEMPERATURE": "0.1",
             "THROTTLE_DELAY": "1.0",
         }
+        if specialist_name == "visual_sentinel":
+            environment.update(
+                {
+                    "BEDROCK_READ_TIMEOUT": str(VISUAL_SENTINEL_TIMEOUT_SECONDS),
+                    "MAX_TOKENS": "600",
+                    "MAX_DIMENSIONS": "1024",
+                    "MAX_IMAGE_SIZE": str(5 * 1024 * 1024),
+                    "TEMPERATURE": "0",
+                    "THROTTLE_DELAY": "0",
+                }
+            )
         if self.config_prefix:
             environment["CONFIG_PREFIX"] = self.config_prefix
         if self.jobs_table is not None:
@@ -341,9 +361,21 @@ class LambdaSpecialistStack(Stack):
             code=lambda_.Code.from_asset(str(code_dir)),
             role=self.execution_role,
             layers=layers,
-            timeout=Duration.seconds(lambda_timeout_seconds(specialist=specialist_name)),
-            memory_size=SPECIALIST_MEMORY_MB,
-            reserved_concurrent_executions=5,
+            timeout=Duration.seconds(
+                VISUAL_SENTINEL_TIMEOUT_SECONDS
+                if specialist_name == "visual_sentinel"
+                else lambda_timeout_seconds(specialist=specialist_name)
+            ),
+            memory_size=(
+                VISUAL_SENTINEL_MEMORY_MB
+                if specialist_name == "visual_sentinel"
+                else SPECIALIST_MEMORY_MB
+            ),
+            reserved_concurrent_executions=(
+                VISUAL_SENTINEL_RESERVED_CONCURRENCY
+                if specialist_name == "visual_sentinel"
+                else 5
+            ),
             description=description,
             environment=environment,
         )
@@ -415,9 +447,14 @@ class LambdaSpecialistStack(Stack):
         schema_path = Path(f"./s3_files/schemas/{func_name}.json")
         description = self.get_tool_description(schema_path, func_name)
 
+        function_timeout_seconds = (
+            LOCAL_OCR_TIMEOUT_SECONDS
+            if func_name == "local_ocr_evidence"
+            else lambda_timeout_seconds(specialist=func_name)
+        )
         environment = {
             "SPECIALIST_NAME": func_name,
-            "BEDROCK_READ_TIMEOUT": str(lambda_timeout_seconds(specialist=func_name)),
+            "BEDROCK_READ_TIMEOUT": str(function_timeout_seconds),
             "CACHE_ENABLED": "True",
             "CONFIG_BUCKET": self.config_bucket.bucket_name,
             "OUTPUT_BUCKET": self.output_bucket.bucket_name,
@@ -452,6 +489,10 @@ class LambdaSpecialistStack(Stack):
             environment["PPTX_VISION_MODEL"] = self.inference_profiles_stack.profile_arn(
                 self._primary_model(func_name)
             )
+        if self.inference_profiles_stack and func_name == "docx_processor":
+            environment["DOCX_VISION_MODEL"] = self.inference_profiles_stack.profile_arn(
+                self._primary_model(func_name)
+            )
 
         # DOCX rendering needs a writable LibreOffice profile and temporary PDF
         # artifacts. The handler confines both to request-scoped paths under
@@ -461,6 +502,15 @@ class LambdaSpecialistStack(Stack):
                 {
                     "DOCX_RENDER_TIMEOUT_SECONDS": "120",
                     "BADGERS_SCHEMA_DIRECTORY": "/var/task/schemas",
+                }
+            )
+        if func_name == "local_ocr_evidence":
+            environment.update(
+                {
+                    "LOCAL_OCR_MAX_DEADLINE_MS": "3000",
+                    "LOCAL_OCR_MAX_IMAGE_BYTES": str(10 * 1024 * 1024),
+                    "LOCAL_OCR_MAX_OUTPUT_LINES": "1000",
+                    "TESSDATA_PREFIX": "/opt/tessdata",
                 }
             )
         # Container image functions do NOT support Lambda layers.
@@ -477,14 +527,24 @@ class LambdaSpecialistStack(Stack):
             handler=lambda_.Handler.FROM_IMAGE,
             runtime=lambda_.Runtime.FROM_IMAGE,
             role=self.execution_role,
-            timeout=Duration.seconds(lambda_timeout_seconds(specialist=func_name)),
-            memory_size=SPECIALIST_MEMORY_MB,
+            timeout=Duration.seconds(function_timeout_seconds),
+            memory_size=(
+                LOCAL_OCR_MEMORY_MB
+                if func_name == "local_ocr_evidence"
+                else SPECIALIST_MEMORY_MB
+            ),
             ephemeral_storage_size=(
                 Size.gibibytes(4)
                 if func_name in {"docx_processor", "pptx_processor", "xlsx_processor"}
+                else Size.mebibytes(LOCAL_OCR_EPHEMERAL_STORAGE_MIB)
+                if func_name == "local_ocr_evidence"
                 else None
             ),
-            reserved_concurrent_executions=5,
+            reserved_concurrent_executions=(
+                LOCAL_OCR_RESERVED_CONCURRENCY
+                if func_name == "local_ocr_evidence"
+                else 5
+            ),
             description=description,
             environment=environment,
         )

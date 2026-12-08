@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import sys
 import zipfile
+from base64 import b64decode
 from pathlib import Path
 
 import pytest
@@ -22,8 +23,10 @@ from docx_processor import (  # noqa: E402
     build_native_relationships,
     create_page_plan,
     decide_page_route,
+    embedded_picture_items,
     align_blocks_to_pages,
     inspect_docx,
+    supervisor_page_evidence,
     validate_content_tree,
 )
 
@@ -85,6 +88,105 @@ def test_inspect_docx_extracts_heading_list_table_and_drawing() -> None:
     assert blocks[3].has_floating_drawing is True
     assert blocks[3].image_descriptions == ["Architecture diagram"]
     assert metadata["source_format"] == "docx"
+
+
+def test_embedded_picture_items_follow_word_media_relationships() -> None:
+    """Pasted, dragged, and Insert Picture images all become r:embed media parts."""
+    relationships = """<?xml version="1.0" encoding="UTF-8"?>
+    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="rId7"
+        Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+        Target="media/image1.png"/>
+    </Relationships>"""
+    drawing = """
+      <w:drawing><wp:inline>
+        <wp:extent cx="4572000" cy="3048000"/>
+        <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+          <a:blip r:embed="rId7"/>
+        </a:graphicData></a:graphic>
+      </wp:inline></w:drawing>
+    """
+    # A valid one-pixel PNG is enough to prove that raw package bytes, not a
+    # rendered DOCX page, become the Vision input.
+    png = b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4"
+        "//8/AwAI/AL+X4qP7wAAAABJRU5ErkJggg=="
+    )
+    payload = _docx(
+        f"""
+        <w:p><w:r>{drawing}</w:r><w:r><w:t>First use</w:t></w:r></w:p>
+        <w:p><w:r>{drawing}</w:r><w:r><w:t>Repeated use</w:t></w:r></w:p>
+        """,
+        relationships=relationships,
+        extra_parts={"word/media/image1.png": png},
+    )
+    blocks, _ = inspect_docx(payload)
+    page_plan = {
+        "pages": [
+            {
+                "page": 1,
+                "native_blocks": [
+                    {
+                        "source_id": block.source_id,
+                        "text": block.text,
+                        "images": block.images,
+                        "image_descriptions": block.image_descriptions,
+                    }
+                    for block in blocks
+                ],
+            }
+        ]
+    }
+
+    items, skipped = embedded_picture_items(payload, page_plan)
+
+    assert skipped == []
+    assert len(items) == 1
+    assert items[0]["blob"] == png
+    assert items[0]["content_type"] == "image/png"
+    assert items[0]["page_text"] == "First use\nRepeated use"
+    assert len(items[0]["occurrences"]) == 2
+
+
+def test_external_word_picture_is_recorded_without_fetching_it() -> None:
+    relationships = """<?xml version="1.0" encoding="UTF-8"?>
+    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="rId7"
+        Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+        Target="https://example.invalid/image.png" TargetMode="External"/>
+    </Relationships>"""
+    payload = _docx(
+        """
+        <w:p><w:r><w:drawing><wp:inline>
+          <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+            <a:blip r:embed="rId7"/>
+          </a:graphicData></a:graphic>
+        </wp:inline></w:drawing></w:r></w:p>
+        """,
+        relationships=relationships,
+    )
+    blocks, _ = inspect_docx(payload)
+    page_plan = {
+        "pages": [
+            {
+                "page": 1,
+                "native_blocks": [
+                    {
+                        "source_id": block.source_id,
+                        "text": block.text,
+                        "images": block.images,
+                        "image_descriptions": block.image_descriptions,
+                    }
+                    for block in blocks
+                ],
+            }
+        ]
+    }
+
+    items, skipped = embedded_picture_items(payload, page_plan)
+
+    assert items == []
+    assert skipped[0]["reason"] == "missing_or_external_image_relationship"
 
 
 def test_native_content_tree_is_valid_badgers_xml() -> None:
@@ -234,7 +336,7 @@ def test_captioned_photo_does_not_become_vision_without_semantic_visual_evidence
     assert "semantic_embedded_visual" not in reasons
 
 
-def test_image_only_page_routes_to_textract_before_vision() -> None:
+def test_image_only_page_routes_directly_to_vision() -> None:
     page = PageLayout(3, "", 1, 0, 612, 792)
     image_only_block = NativeBlock(
         "three",
@@ -247,10 +349,10 @@ def test_image_only_page_routes_to_textract_before_vision() -> None:
     score, route, reasons = decide_page_route(page, [image_only_block], 1)
 
     assert score == 15
-    assert route == "textract_ocr"
+    assert route == "vision_ai"
     assert reasons == [
         "image_only_page_without_native_text",
-        "textract_ocr_first_pass",
+        "vision_required",
     ]
 
 
@@ -379,3 +481,36 @@ def test_page_plan_rasterizes_only_the_visual_page() -> None:
         relationship["type"] == "captioned_by"
         for relationship in page_plan["pages"][1]["relationships"]
     )
+
+
+def test_supervisor_evidence_preserves_native_spine_and_bounds_visual_refs() -> None:
+    page_plan = {
+        "pages": [
+            {
+                "page": 1,
+                "route": "hybrid",
+                "native_fidelity": "complete",
+                "content_tree_schema_valid": True,
+                "deterministic_review_required": False,
+                "decision_reasons": ["captioned_diagram"],
+                "native_output_uri": "s3://private/op/native/page-001.xml",
+                "image_uri": "s3://private/op/images/page-001.b64",
+                "embedded_pictures": [
+                    {"picture_uri": "s3://private/op/pictures/1.png"},
+                    {"reason": "over the storage limit"},
+                ],
+            }
+        ]
+    }
+
+    evidence = supervisor_page_evidence(
+        page_plan, "s3://source/tenants/a/diagram.docx"
+    )
+
+    assert evidence["schema_version"] == "badgers-native-page-evidence/v1"
+    page = evidence["pages"][0]
+    assert page["canonical_native_output_uri"].endswith("page-001.xml")
+    assert page["processing_route"] == "hybrid"
+    assert page["image_uri"].endswith("page-001.b64")
+    assert page["embedded_picture_uris"] == ["s3://private/op/pictures/1.png"]
+    assert page["embedded_picture_gaps"] == ["over the storage limit"]

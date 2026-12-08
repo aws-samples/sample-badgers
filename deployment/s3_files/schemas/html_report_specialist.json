@@ -1,7 +1,7 @@
 [
   {
     "name": "generate_html_report_tool",
-    "description": "Generates one document-level BADGERS HTML analysis and audit report after every page has a canonical BADGERS spine. A spine may come from native PDF parsing, native DOCX parsing, Textract OCR, or visual correlation.",
+    "description": "Generates one document-level BADGERS HTML analysis and audit report after every page has a canonical BADGERS spine. A spine may come from native PDF, DOCX, XLSX, or PPTX parsing, or visual correlation.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -35,15 +35,15 @@
               },
               "canonical_spine_uri": {
                 "type": "string",
-                "description": "Schema-valid native PDF, Textract OCR, or visual correlation spine."
+                "description": "Schema-valid native PDF, DOCX, XLSX, PPTX, or visual correlation spine."
               },
               "source_image_path": {
                 "type": "string"
               },
               "processing_mode": {
                 "type": "string",
-                "enum": ["native_pdf", "native_docx", "native_xlsx", "native_pptx", "textract_ocr", "hybrid", "vision_ai"],
-                "description": "Native PDF, DOCX, XLSX and PPTX pages have no source image. Textract OCR pages use an accepted canonical spine and retain their page image. Hybrid and vision_ai pages require a correlation spine and image."
+                "enum": ["native_pdf", "native_docx", "native_xlsx", "native_pptx", "hybrid", "vision_ai"],
+                "description": "Native PDF, DOCX, XLSX and PPTX pages have no source image. Hybrid and vision_ai pages require a correlation spine and image."
               }
             },
             "required": [

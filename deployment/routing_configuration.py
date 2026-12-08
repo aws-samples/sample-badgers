@@ -32,6 +32,177 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
             "correlation_specialist",
         },
     },
+    "document-understanding": {
+        "label": "Agentic document understanding (PDF / image)",
+        "supported_profiles": {"headless"},
+        "required_specialists": {
+            "pdf_to_images_converter",
+            "classify_pdf_content",
+            "visual_sentinel",
+            "full_text_specialist",
+            "elements_specialist",
+            "correlation_specialist",
+            "image_enhancer",
+        },
+        "workflow": {
+            "schema_version": 1,
+            "workflow_id": "document-understanding",
+            "version": "1.0.0",
+            "display_name": "Agentic Document Understanding",
+            "execution_mode": "agentic_document",
+            "supported_routing_modes": ["auto"],
+            "input_contract": {
+                "accepted_source_types": [
+                    "application/pdf",
+                    "image/png",
+                    "image/jpeg",
+                ],
+                "requires_document_uri": True,
+            },
+            "invariants": [
+                "validate_source",
+                "convert_source",
+                "classify_pages",
+                "visual_sentinel",
+                "document_supervision",
+                "canonical_full_text",
+                "canonical_elements",
+                "correlate",
+                "write_completion_manifest",
+            ],
+            "invariant_capabilities": {
+                "convert_source": "source_conversion",
+                "classify_pages": "classification",
+                "visual_sentinel": "visual_sentinel",
+                "canonical_full_text": "full_text",
+                "canonical_elements": "elements",
+                "correlate": "correlation",
+            },
+            "routing_policy_id": "document-understanding-routing",
+            "allowed_capabilities": [
+                "source_conversion",
+                "classification",
+                "visual_sentinel",
+                "full_text",
+                "layout",
+                "elements",
+                "table",
+                "correlation",
+                "image_enhancement",
+            ],
+            "manual_capability_selection_allowed": False,
+            "result_contract": "badgers-operation-result/v1",
+        },
+        "policy": {
+            "schema_version": 1,
+            "policy_id": "document-understanding-routing",
+            "policy_version": "1.0.0",
+            "default_workflow": "document-understanding",
+            "limits": {"max_specialized_tools_per_page": 5, "max_pages": 500},
+            "required_capabilities": [
+                "source_conversion",
+                "classification",
+                "visual_sentinel",
+                "full_text",
+                "elements",
+                "correlation",
+            ],
+            "routes": [],
+            "low_confidence": {
+                "below": 0.0,
+                "action": "fail",
+                "capabilities": [],
+            },
+        },
+    },
+    "document-understanding-with-local-ocr": {
+        "label": "Agentic document understanding with local OCR evidence",
+        "supported_profiles": {"headless"},
+        "required_specialists": {
+            "pdf_to_images_converter",
+            "classify_pdf_content",
+            "visual_sentinel",
+            "full_text_specialist",
+            "elements_specialist",
+            "correlation_specialist",
+            "image_enhancer",
+            "local_ocr_evidence",
+        },
+        "workflow": {
+            "schema_version": 1,
+            "workflow_id": "document-understanding-with-local-ocr",
+            "version": "1.0.0",
+            "display_name": "Agentic Document Understanding with Local OCR Evidence",
+            "execution_mode": "agentic_document",
+            "supported_routing_modes": ["auto"],
+            "input_contract": {
+                "accepted_source_types": [
+                    "application/pdf",
+                    "image/png",
+                    "image/jpeg",
+                ],
+                "requires_document_uri": True,
+            },
+            "invariants": [
+                "validate_source",
+                "convert_source",
+                "classify_pages",
+                "visual_sentinel",
+                "optional_local_ocr",
+                "document_supervision",
+                "canonical_full_text",
+                "canonical_elements",
+                "correlate",
+                "write_completion_manifest",
+            ],
+            "invariant_capabilities": {
+                "convert_source": "source_conversion",
+                "classify_pages": "classification",
+                "visual_sentinel": "visual_sentinel",
+                "optional_local_ocr": "local_ocr_evidence",
+                "canonical_full_text": "full_text",
+                "canonical_elements": "elements",
+                "correlate": "correlation",
+            },
+            "routing_policy_id": "document-understanding-with-local-ocr-routing",
+            "allowed_capabilities": [
+                "source_conversion",
+                "classification",
+                "visual_sentinel",
+                "local_ocr_evidence",
+                "full_text",
+                "layout",
+                "elements",
+                "table",
+                "correlation",
+                "image_enhancement",
+            ],
+            "manual_capability_selection_allowed": False,
+            "result_contract": "badgers-operation-result/v1",
+        },
+        "policy": {
+            "schema_version": 1,
+            "policy_id": "document-understanding-with-local-ocr-routing",
+            "policy_version": "1.0.0",
+            "default_workflow": "document-understanding-with-local-ocr",
+            "limits": {"max_specialized_tools_per_page": 5, "max_pages": 500},
+            "required_capabilities": [
+                "source_conversion",
+                "classification",
+                "visual_sentinel",
+                "local_ocr_evidence",
+                "full_text",
+                "elements",
+                "correlation",
+            ],
+            "routes": [],
+            "low_confidence": {
+                "below": 0.0,
+                "action": "fail",
+                "capabilities": [],
+            },
+        },
+    },
     "native-docx-analysis": {
         "label": "Native DOCX analysis",
         "required_specialists": {"docx_processor"},
@@ -64,6 +235,126 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
             "required_capabilities": ["docx_conversion"],
             "routes": [],
             "low_confidence": {"below": 0.0, "action": "fail", "capabilities": []},
+        },
+    },
+    "agentic-native-docx-understanding": {
+        "label": "Agentic native DOCX understanding",
+        "supported_profiles": {"headless"},
+        "required_specialists": {
+            "docx_processor",
+            "visual_sentinel",
+            "elements_specialist",
+            "image_enhancer",
+        },
+        "workflow": {
+            "schema_version": 1,
+            "workflow_id": "agentic-native-docx-understanding",
+            "version": "1.0.0",
+            "display_name": "Agentic Native DOCX Understanding",
+            "execution_mode": "agentic_native_document",
+            "supported_routing_modes": ["auto"],
+            "input_contract": {
+                "accepted_source_types": [
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                ],
+                "requires_document_uri": True,
+            },
+            "invariants": [
+                "validate_source",
+                "native_document",
+                "visual_sentinel",
+                "document_supervision",
+                "write_completion_manifest",
+            ],
+            "invariant_capabilities": {
+                "native_document": "docx_conversion",
+                "visual_sentinel": "visual_sentinel",
+            },
+            "routing_policy_id": "agentic-native-docx-routing",
+            "allowed_capabilities": [
+                "docx_conversion",
+                "visual_sentinel",
+                "elements",
+                "layout",
+                "table",
+                "image_enhancement",
+            ],
+            "manual_capability_selection_allowed": False,
+            "result_contract": "badgers-operation-result/v1",
+        },
+        "policy": {
+            "schema_version": 1,
+            "policy_id": "agentic-native-docx-routing",
+            "policy_version": "1.0.0",
+            "default_workflow": "agentic-native-docx-understanding",
+            "limits": {"max_specialized_tools_per_page": 5, "max_pages": 250},
+            "required_capabilities": ["docx_conversion", "visual_sentinel"],
+            "routes": [],
+            "low_confidence": {
+                "below": 0.0,
+                "action": "fail",
+                "capabilities": [],
+            },
+        },
+    },
+    "agentic-native-pptx-understanding": {
+        "label": "Agentic native PPTX understanding",
+        "supported_profiles": {"headless"},
+        "required_specialists": {
+            "pptx_processor",
+            "visual_sentinel",
+            "elements_specialist",
+            "image_enhancer",
+        },
+        "workflow": {
+            "schema_version": 1,
+            "workflow_id": "agentic-native-pptx-understanding",
+            "version": "1.0.0",
+            "display_name": "Agentic Native PPTX Understanding",
+            "execution_mode": "agentic_native_document",
+            "supported_routing_modes": ["auto"],
+            "input_contract": {
+                "accepted_source_types": [
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                ],
+                "requires_document_uri": True,
+            },
+            "invariants": [
+                "validate_source",
+                "native_document",
+                "visual_sentinel",
+                "document_supervision",
+                "write_completion_manifest",
+            ],
+            "invariant_capabilities": {
+                "native_document": "pptx_conversion",
+                "visual_sentinel": "visual_sentinel",
+            },
+            "routing_policy_id": "agentic-native-pptx-routing",
+            "allowed_capabilities": [
+                "pptx_conversion",
+                "visual_sentinel",
+                "elements",
+                "layout",
+                "table",
+                "image_enhancement",
+            ],
+            "manual_capability_selection_allowed": False,
+            "result_contract": "badgers-operation-result/v1",
+        },
+        "policy": {
+            "schema_version": 1,
+            "policy_id": "agentic-native-pptx-routing",
+            "policy_version": "1.0.0",
+            "default_workflow": "agentic-native-pptx-understanding",
+            "limits": {"max_specialized_tools_per_page": 5, "max_pages": 250},
+            "required_capabilities": ["pptx_conversion", "visual_sentinel"],
+            "routes": [],
+            "low_confidence": {
+                "below": 0.0,
+                "action": "fail",
+                "capabilities": [],
+            },
         },
     },
     "native-pptx-analysis": {
@@ -190,6 +481,7 @@ def _routing_payload(profile: str, template_ids: list[str], selected: set[str]) 
         raise RoutingConfigurationError("Choose at least one workflow for an agent product.")
     workflows: dict[str, Any] = {}
     policies: dict[str, Any] = {}
+    source_type_owners: dict[str, str] = {}
     for template_id in template_ids:
         if template_id not in _TEMPLATES:
             raise RoutingConfigurationError(f"Unknown routing template: {template_id}")
@@ -206,6 +498,17 @@ def _routing_payload(profile: str, template_ids: list[str], selected: set[str]) 
                 + ", ".join(missing)
             )
         workflow, policy = _template_artifacts(template_id)
+        for source_type in workflow.get("input_contract", {}).get(
+            "accepted_source_types", []
+        ):
+            prior = source_type_owners.get(source_type)
+            if prior:
+                raise RoutingConfigurationError(
+                    "Multiple workflow templates accept "
+                    f"'{source_type}': {prior}, {template_id}. "
+                    "Select one source-type owner."
+                )
+            source_type_owners[source_type] = template_id
         workflows[workflow["workflow_id"]] = workflow
         policies[policy["policy_id"]] = policy
     value = {
@@ -227,7 +530,36 @@ def ensure(state_path: Path, profile: str) -> tuple[dict[str, Any], bool]:
     if isinstance(saved, dict) and saved.get("profile") == profile:
         templates = list(saved.get("templates", []))
     else:
-        templates = [] if profile == "specialists" else ["standard-document-analysis"]
+        templates = (
+            []
+            if profile == "specialists"
+            else (
+                [
+                    (
+                        "document-understanding-with-local-ocr"
+                        if "local_ocr_evidence" in selected
+                        else "document-understanding"
+                    ),
+                    "agentic-native-docx-understanding",
+                    "agentic-native-pptx-understanding",
+                ]
+                if profile == "headless"
+                and _TEMPLATES[
+                    (
+                        "document-understanding-with-local-ocr"
+                        if "local_ocr_evidence" in selected
+                        else "document-understanding"
+                    )
+                ]["required_specialists"].issubset(selected)
+                and _TEMPLATES[
+                    "agentic-native-docx-understanding"
+                ]["required_specialists"].issubset(selected)
+                and _TEMPLATES[
+                    "agentic-native-pptx-understanding"
+                ]["required_specialists"].issubset(selected)
+                else ["standard-document-analysis"]
+            )
+        )
     desired = _routing_payload(profile, templates, selected)
     changed = not isinstance(saved, dict) or saved.get("fingerprint") != desired["fingerprint"]
     if changed:
@@ -285,7 +617,36 @@ def configure(state_path: Path, profile: str) -> tuple[dict[str, Any], bool]:
     templates = (
         list(saved.get("templates", []))
         if isinstance(saved, dict) and saved.get("profile") == profile
-        else ([] if profile == "specialists" else ["standard-document-analysis"])
+        else (
+            []
+            if profile == "specialists"
+            else (
+                [
+                    (
+                        "document-understanding-with-local-ocr"
+                        if "local_ocr_evidence" in _selection(state)
+                        else "document-understanding"
+                    ),
+                    "agentic-native-docx-understanding",
+                    "agentic-native-pptx-understanding",
+                ]
+                if profile == "headless"
+                and _TEMPLATES[
+                    (
+                        "document-understanding-with-local-ocr"
+                        if "local_ocr_evidence" in _selection(state)
+                        else "document-understanding"
+                    )
+                ]["required_specialists"].issubset(_selection(state))
+                and _TEMPLATES[
+                    "agentic-native-docx-understanding"
+                ]["required_specialists"].issubset(_selection(state))
+                and _TEMPLATES[
+                    "agentic-native-pptx-understanding"
+                ]["required_specialists"].issubset(_selection(state))
+                else ["standard-document-analysis"]
+            )
+        )
     )
     if profile == "specialists":
         return _routing_payload(profile, [], _selection(state)), False

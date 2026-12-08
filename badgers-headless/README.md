@@ -21,7 +21,8 @@ run to continue only unfinished steps.
 
 ## What gets deployed
 
-- VPC-bound AgentCore Runtime and MCP Gateway
+- VPC-bound AgentCore Runtime, private document-supervisor and details runtimes,
+  and MCP Gateway
 - Cognito machine identity, S3 storage, IAM, model profiles, and the minimum
   DynamoDB operation ledger
 - Shared agent prompt core and curated specialist packs
@@ -127,6 +128,34 @@ operation's private prefix. Native
 processors are opt-in because they require container image builds and
 appropriate workload testing. Gateway workflow MCP tools remain a later
 implementation increment.
+
+## Agentic native DOCX and PPTX understanding
+
+Headless also offers the reviewed
+`agentic-native-docx-understanding` and
+`agentic-native-pptx-understanding` templates. They are deliberately
+different from the direct native templates:
+
+1. The native processor creates the canonical DOCX page or PPTX slide spine.
+2. Only pages/slides with declared visual risk are rendered privately—PPTX
+   uses the full slide, not an extracted picture byte stream.
+3. `visual_sentinel` records a compact visual rubric. The no-tool supervisor
+   compares that rubric with native and optional OCR evidence.
+4. Only when the supervisor identifies an unresolved, bounded claim does it
+   invoke the existing BADGERS runtime as the constrained details agent. Its
+   preferred capability is `elements_specialist`, it can use image enhancement
+   when allowed, and it receives no more than five analysis capabilities.
+
+The native spine remains canonical throughout. Sentinel, supervisor, OCR, and
+details outputs are supporting evidence and may preserve a gap rather than
+invent a conclusion. This path is an opt-in Headless workflow; it does not
+change the Full chat workflow or direct Specialists invocation.
+
+There is intentionally no agentic-native XLSX template. A workbook is one
+canonical result containing multiple sheets. Its embedded images are useful
+object evidence but cannot stand in for a rendered sheet's grid, formulas,
+charts, shapes, and layout. `native-xlsx-analysis` remains supported while a
+faithful bounded sheet/region renderer is designed and tested.
 
 ## Before you start
 

@@ -78,6 +78,7 @@ class AgentCoreRuntimeWebSocketStack(Stack):
         jobs_table: dynamodb.ITable,
         image_tag: str = "websocket",
         websocket_enabled: bool = True,
+        runtime_kind: str = "interactive",
         config_prefix: str = "",
         routing_workflows_by_type: dict[str, str] | None = None,
         workflow_state_machine_arn: str | None = None,
@@ -88,6 +89,10 @@ class AgentCoreRuntimeWebSocketStack(Stack):
         **kwargs,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
+        if runtime_kind not in {"interactive", "supervisor", "details"}:
+            raise ValueError(
+                "runtime_kind must be 'interactive', 'supervisor', or 'details'"
+            )
 
         # How long a session with no work lingers before AgentCore stops it, and
         # the cap on one agent turn (the runtime's own watchdog).
@@ -113,6 +118,7 @@ class AgentCoreRuntimeWebSocketStack(Stack):
         # own — the specialist Lambdas only write their own subtask rows.
         self.jobs_table = jobs_table
         self.websocket_enabled = websocket_enabled
+        self.runtime_kind = runtime_kind
         self.config_prefix = config_prefix.strip("/")
         self.routing_workflows_by_type = routing_workflows_by_type or {}
         self.workflow_state_machine_arn = workflow_state_machine_arn
@@ -140,13 +146,13 @@ class AgentCoreRuntimeWebSocketStack(Stack):
         # Apply resource-specific tags
         self._apply_resource_tags(
             self.agent_role,
-            "runtime-ws-execution-role",
-            "IAM execution role for AgentCore Runtime WebSocket",
+            f"runtime-{self.runtime_kind}-execution-role",
+            f"IAM execution role for BADGERS {self.runtime_kind} runtime",
         )
         self._apply_resource_tags(
             self.runtime,
-            "agentcore-runtime-websocket",
-            "AgentCore Runtime for BADGERS with WebSocket streaming",
+            f"agentcore-runtime-{self.runtime_kind}",
+            f"AgentCore Runtime for BADGERS {self.runtime_kind} work",
         )
 
         self._add_nag_suppressions()
@@ -287,9 +293,9 @@ class AgentCoreRuntimeWebSocketStack(Stack):
         role = iam.Role(
             self,
             "AgentExecutionRole",
-            role_name=f"badgers-agent-ws-role-{self.deployment_id}",
+            role_name=f"badgers-agent-{self.runtime_kind}-role-{self.deployment_id}",
             assumed_by=iam.ServicePrincipal("bedrock-agentcore.amazonaws.com"),
-            description="Execution role for BADGERS agent WebSocket in AgentCore Runtime",
+            description=f"Execution role for BADGERS {self.runtime_kind} AgentCore Runtime",
         )
 
         ecr_repo_name = self.ecr_repository_uri.split("/")[-1]
@@ -492,16 +498,19 @@ class AgentCoreRuntimeWebSocketStack(Stack):
 
     def create_runtime(self, ecr_image_uri: str) -> agentcore.CfnRuntime:
         """Create AgentCore Runtime with WebSocket support."""
+        runtime_label = (
+            "ws" if self.runtime_kind == "interactive" else self.runtime_kind
+        )
         # Log groups for application and usage logs
         app_log_group = logs.LogGroup(
             self,
             "RuntimeAppLogs",
-            log_group_name=f"/aws/bedrock-agentcore/runtimes/{self.deployment_id}-ws/app",
+            log_group_name=f"/aws/bedrock-agentcore/runtimes/{self.deployment_id}-{runtime_label}/app",
         )
         usage_log_group = logs.LogGroup(
             self,
             "RuntimeUsageLogs",
-            log_group_name=f"/aws/bedrock-agentcore/runtimes/{self.deployment_id}-ws/usage",
+            log_group_name=f"/aws/bedrock-agentcore/runtimes/{self.deployment_id}-{runtime_label}/usage",
         )
 
         environment_variables = {
@@ -524,6 +533,7 @@ class AgentCoreRuntimeWebSocketStack(Stack):
             # The Full product exposes the browser adapter. Headless invokes the
             # same entrypoint over HTTP and does not register WebSocket routes.
             "WEBSOCKET_ENABLED": str(self.websocket_enabled).lower(),
+            "BADGERS_RUNTIME_KIND": self.runtime_kind,
             # Per-turn watchdog; see stream_relay / main-websocket.py.
             "TURN_TIMEOUT_MINUTES": str(self.turn_timeout_minutes),
         }
@@ -547,7 +557,11 @@ class AgentCoreRuntimeWebSocketStack(Stack):
 
         authorizer_configuration = None
         request_header_configuration = None
-        if self.headless_jwt_client_id and self.headless_jwt_discovery_url:
+        if (
+            self.runtime_kind == "interactive"
+            and self.headless_jwt_client_id
+            and self.headless_jwt_discovery_url
+        ):
             authorizer_configuration = (
                 agentcore.CfnRuntime.AuthorizerConfigurationProperty(
                     custom_jwt_authorizer=(
@@ -572,7 +586,7 @@ class AgentCoreRuntimeWebSocketStack(Stack):
             # hyphens. deployment_id is "{DEPLOYMENT_ID}-{STACK_SUFFIX}", so the
             # separator has to be normalised here.
             agent_runtime_name=(
-                f"badgers_runtime_ws_{self.deployment_id.replace('-', '_')}"
+                f"badgers_runtime_{runtime_label}_{self.deployment_id.replace('-', '_')}"
             ),
             agent_runtime_artifact=agentcore.CfnRuntime.AgentRuntimeArtifactProperty(
                 container_configuration=agentcore.CfnRuntime.ContainerConfigurationProperty(
@@ -588,7 +602,11 @@ class AgentCoreRuntimeWebSocketStack(Stack):
             ),
             protocol_configuration="HTTP",
             role_arn=self.agent_role.role_arn,
-            description="BADGERS agent runtime with WebSocket streaming",
+            description=(
+                "BADGERS interactive agent runtime with WebSocket streaming"
+                if self.runtime_kind == "interactive"
+                else f"BADGERS internal {self.runtime_kind}-agent runtime"
+            ),
             environment_variables=environment_variables,
             authorizer_configuration=authorizer_configuration,
             request_header_configuration=request_header_configuration,
@@ -637,7 +655,7 @@ class AgentCoreRuntimeWebSocketStack(Stack):
             self,
             "RuntimeId",
             value=runtime.attr_agent_runtime_id,
-            description="AgentCore Runtime WebSocket ID",
+            description=f"AgentCore {self.runtime_kind} runtime ID",
             export_name=f"{self.stack_name}-RuntimeId",
         )
 
@@ -645,7 +663,7 @@ class AgentCoreRuntimeWebSocketStack(Stack):
             self,
             "RuntimeArn",
             value=runtime.attr_agent_runtime_arn,
-            description="AgentCore Runtime WebSocket ARN",
+            description=f"AgentCore {self.runtime_kind} runtime ARN",
             export_name=f"{self.stack_name}-RuntimeArn",
         )
 
@@ -653,7 +671,7 @@ class AgentCoreRuntimeWebSocketStack(Stack):
             self,
             "RuntimeRoleArn",
             value=self.agent_role.role_arn,
-            description="Runtime WebSocket execution role ARN",
+            description=f"AgentCore {self.runtime_kind} runtime execution role ARN",
         )
 
         return runtime

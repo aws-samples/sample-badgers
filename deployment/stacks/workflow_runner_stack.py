@@ -221,10 +221,120 @@ class WorkflowRunnerStack(Stack):
             self._cancel_choice("PlanningCancellation", cancelled, begin_specialist_work)
         )
 
+        delegate_details = self._task("DelegateDetailsPage", "delegate_details")
+        details_delegations = self._delegation_map(
+            "DelegateDetails",
+            delegate_details,
+        )
+        details_delegations.add_catch(failure, result_path="$.failure")
+        details_completion_mode = sfn.Choice(self, "SelectDetailsCompletionMode").when(
+            sfn.Condition.string_equals(
+                "$.execution_mode", "agentic_native_document"
+            ),
+            finalize,
+        ).otherwise(begin_specialist_work)
+        details_delegations.next(
+            self._cancel_choice(
+                "DetailsDelegationCancellation", cancelled, details_completion_mode
+            )
+        )
+
+        prepare_details_delegations = self._task(
+            "PrepareDetailsDelegations", "prepare_details_delegations"
+        )
+        prepare_details_delegations.add_catch(failure, result_path="$.failure")
+        prepare_details_delegations.next(details_delegations)
+
+        run_document_supervisor = self._task(
+            "RunDocumentSupervisor", "run_document_supervisor"
+        )
+        run_document_supervisor.add_catch(failure, result_path="$.failure")
+        run_document_supervisor.next(
+            self._cancel_choice(
+                "DocumentSupervisorCancellation",
+                cancelled,
+                prepare_details_delegations,
+            )
+        )
+
+        prepare_supervisor_request = self._task(
+            "PrepareSupervisorRequest", "prepare_supervisor_request"
+        )
+        prepare_supervisor_request.add_catch(failure, result_path="$.failure")
+        prepare_supervisor_request.next(run_document_supervisor)
+
+        run_local_ocr = self._task("RunLocalOcrPage", "run_local_ocr")
+        local_ocr_pages = self._page_map(
+            "RunOptionalLocalOcr",
+            run_local_ocr,
+            include_plan=False,
+        )
+        local_ocr_pages.add_catch(failure, result_path="$.failure")
+        local_ocr_pages.next(
+            self._cancel_choice(
+                "OptionalLocalOcrCancellation", cancelled, prepare_supervisor_request
+            )
+        )
+        select_optional_ocr = sfn.Choice(self, "SelectOptionalLocalOcr").when(
+            sfn.Condition.boolean_equals("$.local_ocr_enabled", True),
+            local_ocr_pages,
+        ).otherwise(prepare_supervisor_request)
+        prepare_optional_ocr = self._task(
+            "PrepareOptionalOcr", "prepare_optional_ocr"
+        )
+        prepare_optional_ocr.add_catch(failure, result_path="$.failure")
+        prepare_optional_ocr.next(select_optional_ocr)
+
+        run_visual_sentinel = self._task("RunVisualSentinelPage", "run_visual_sentinel")
+        visual_sentinel_pages = self._page_map(
+            "RunVisualSentinels",
+            run_visual_sentinel,
+            include_plan=False,
+        )
+        visual_sentinel_pages.add_catch(failure, result_path="$.failure")
+        visual_sentinel_pages.next(
+            self._cancel_choice(
+                "VisualSentinelCancellation", cancelled, prepare_optional_ocr
+            )
+        )
+
+        begin_visual_supervision = self._task(
+            "BeginVisualSupervision", "begin_visual_supervision"
+        )
+        begin_visual_supervision.add_catch(failure, result_path="$.failure")
+        begin_visual_supervision.next(visual_sentinel_pages)
+
+        agentic_plan = self._task("ResolveAgenticPlan", "plan")
+        agentic_plan.add_catch(failure, result_path="$.failure")
+        agentic_plan.next(
+            self._cancel_choice(
+                "AgenticPlanningCancellation", cancelled, begin_visual_supervision
+            )
+        )
+
+        native_visual_candidates = sfn.Choice(self, "SelectNativeVisualCandidates").when(
+            sfn.Condition.is_present("$.images[0]"),
+            begin_visual_supervision,
+        ).otherwise(finalize)
+        prepare_native_supervisor_evidence = self._task(
+            "PrepareNativeSupervisorEvidence",
+            "prepare_native_supervisor_evidence",
+        )
+        prepare_native_supervisor_evidence.add_catch(failure, result_path="$.failure")
+        prepare_native_supervisor_evidence.next(native_visual_candidates)
+
+        native_after_process = sfn.Choice(self, "SelectNativePostProcess").when(
+            sfn.Condition.string_equals(
+                "$.execution_mode", "agentic_native_document"
+            ),
+            prepare_native_supervisor_evidence,
+        ).otherwise(finalize)
         native_process = self._task("ProcessNativeDocument", "native_process")
         native_process.add_catch(failure, result_path="$.failure")
         native_process.next(
-            self._cancel_choice("NativeDocumentCancellation", cancelled, finalize)
+            self._cancel_choice(
+                "NativeDocumentCancellation", cancelled, native_after_process
+            )
         )
         native_plan = self._task("ResolveNativePlan", "plan")
         native_plan.add_catch(failure, result_path="$.failure")
@@ -234,8 +344,12 @@ class WorkflowRunnerStack(Stack):
 
         classify = self._task("Classify", "classify")
         classify.add_catch(failure, result_path="$.failure")
+        classification_mode = sfn.Choice(self, "SelectClassifiedExecutionMode").when(
+            sfn.Condition.string_equals("$.execution_mode", "agentic_document"),
+            agentic_plan,
+        ).otherwise(plan)
         classify.next(
-            self._cancel_choice("ClassificationCancellation", cancelled, plan)
+            self._cancel_choice("ClassificationCancellation", cancelled, classification_mode)
         )
 
         convert = self._task("Convert", "convert")
@@ -246,6 +360,11 @@ class WorkflowRunnerStack(Stack):
         validate.add_catch(failure, result_path="$.failure")
         execution_mode = sfn.Choice(self, "SelectWorkflowExecutionMode").when(
             sfn.Condition.string_equals("$.execution_mode", "native_document"),
+            native_plan,
+        ).when(
+            sfn.Condition.string_equals(
+                "$.execution_mode", "agentic_native_document"
+            ),
             native_plan,
         ).otherwise(convert)
         validate.next(
@@ -285,6 +404,36 @@ class WorkflowRunnerStack(Stack):
             description="Private BADGERS workflow stage handler ARN",
             export_name=f"{Stack.of(self).stack_name}-WorkflowStageHandlerArn",
         )
+
+    def configure_details_runtime(self, runtime_arn: str) -> None:
+        """Permit this runner to invoke one internal details runtime only."""
+
+        if not runtime_arn:
+            raise ValueError("A details runtime ARN is required")
+        self.runner_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="InvokePinnedDetailsRuntime",
+                effect=iam.Effect.ALLOW,
+                actions=["bedrock-agentcore:InvokeAgentRuntime"],
+                resources=[runtime_arn],
+            )
+        )
+        self.runner.add_environment("DETAILS_AGENT_RUNTIME_ARN", runtime_arn)
+
+    def configure_supervisor_runtime(self, runtime_arn: str) -> None:
+        """Permit this runner to invoke one internal document supervisor only."""
+
+        if not runtime_arn:
+            raise ValueError("A supervisor runtime ARN is required")
+        self.runner_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="InvokePinnedSupervisorRuntime",
+                effect=iam.Effect.ALLOW,
+                actions=["bedrock-agentcore:InvokeAgentRuntime"],
+                resources=[runtime_arn],
+            )
+        )
+        self.runner.add_environment("SUPERVISOR_RUNTIME_ARN", runtime_arn)
 
     def _task(self, construct_id: str, action: str) -> sfn_tasks.LambdaInvoke:
         task = sfn_tasks.LambdaInvoke(
@@ -333,6 +482,8 @@ class WorkflowRunnerStack(Stack):
             "image.$": "$$.Map.Item.Value",
             "page_index.$": "$$.Map.Item.Index",
             "audit_mode.$": "$.audit_mode",
+            "execution_mode.$": "$.execution_mode",
+            "classification_artifacts.$": "$.classification_artifacts",
         }
         if include_plan:
             selector["plan.$"] = "$.plan"
@@ -346,6 +497,22 @@ class WorkflowRunnerStack(Stack):
         )
         page_map.item_processor(processor)
         return page_map
+
+    def _delegation_map(self, construct_id: str, processor: sfn.IChainable) -> sfn.Map:
+        delegation_map = sfn.Map(
+            self,
+            construct_id,
+            items_path="$.delegations",
+            item_selector={
+                "operation_id.$": "$.operation_id",
+                "owner_sub.$": "$.owner_sub",
+                "delegation.$": "$$.Map.Item.Value",
+            },
+            max_concurrency=3,
+            result_path=sfn.JsonPath.DISCARD,
+        )
+        delegation_map.item_processor(processor)
+        return delegation_map
 
     def _apply_common_tags(self, tags: dict[str, str]) -> None:
         for key, value in tags.items():

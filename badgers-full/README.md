@@ -23,7 +23,7 @@ command later and choose **`r`** to resume unfinished work.
 
 - AgentCore Runtime and MCP Gateway
 - All default-enabled specialists
-- Native PDF, DOCX, and PPTX intake, with selective OCR and visual fallback
+- Native PDF, DOCX, and PPTX intake, with selective visual fallback
 - PowerPoint decks read as slide objects (charts, tables, shapes and connectors, SmartArt), each picture described
   from its original bytes, and reports that show a deck's pictures and processing like a workbook's
 - Shared prompt/configuration release, model profiles, S3 storage, IAM, Cognito,

@@ -41,7 +41,11 @@ def test_configuration_creates_local_desired_state_with_private_permissions(
     state_path = tmp_path / ".deploy-state/beta.json"
 
     assert result["selection"]["profile"] == "headless"
-    assert result["routing"]["templates"] == ["standard-document-analysis"]
+    assert result["routing"]["templates"] == [
+        "document-understanding",
+        "agentic-native-docx-understanding",
+        "agentic-native-pptx-understanding",
+    ]
     assert result["observability"]["mode"] == "links"
     assert result["observability"]["candidate_plan"]["resources"]["standard_alarms"] == 0
     assert result["tags"]["tags"] == {}

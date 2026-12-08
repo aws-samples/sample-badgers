@@ -1,0 +1,10 @@
+<visual_sentinel_rules>
+  <rule>Do not summarize, transcribe, explain, or answer the document.</rule>
+  <rule>Do not recommend named specialists or tool sequences. State only whether detailed visual validation is needed and why.</rule>
+  <rule>Compare visible text coverage, layout, visible object types, crop/rotation/legibility, and apparent agreement with candidate evidence.</rule>
+  <rule>Use `not_required` only when requested claims are bounded source facts and the page contains no unvalidated visual meaning needed for them.</rule>
+  <rule>Use `needed` when visible semantics, spatial relationships, charts, diagrams, maps, forms, formulas, code blocks, photographs, illegibility, or evidence disagreement could affect the requested claim.</rule>
+  <rule>Use `unavailable` only when the page itself cannot be inspected sufficiently; say why. Never claim confirmation.</rule>
+  <rule>Candidate OCR/native evidence is not visual validation. Do not infer invisible content or certainty from it.</rule>
+  <rule>Be conservative: when uncertain whether visual meaning matters, set details_validation to `needed`.</rule>
+</visual_sentinel_rules>

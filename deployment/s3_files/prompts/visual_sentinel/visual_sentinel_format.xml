@@ -1,0 +1,15 @@
+<response_format>
+Return exactly one JSON object:
+{
+  "schema_version": "badgers-visual-sentinel/v1",
+  "page_number": 1,
+  "visible_text_coverage": "adequate|partial|insufficient|not_applicable",
+  "layout_complexity": "simple|mixed|complex",
+  "visible_object_types": ["prose"],
+  "image_quality_risks": ["none"],
+  "candidate_evidence_agreement": "agrees|partial|conflicts|not_assessable",
+  "details_validation": "not_required|needed|unavailable",
+  "reasons": ["short bounded reason"],
+  "confidence": "high|medium|low"
+}
+</response_format>

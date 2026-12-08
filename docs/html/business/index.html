@@ -1647,14 +1647,14 @@
         <p class="section-kicker">Deep dives</p>
         <h2>Follow the processing path for a PDF, Word document, or email workflow.</h2>
         <p>These examples show the decision points and actual BADGERS XML output shapes. Business values are synthetic,
-          but the element structure and routing behavior are based on the repository’s PDF, OCR, DOCX, and correlation
+          but the element structure and routing behavior are based on the repository’s PDF, DOCX, and correlation
           implementations.</p>
       </div>
       <div class="deep-shell">
         <div class="deep-menu" role="tablist" aria-label="Document-processing deep dives">
           <p class="deep-menu-label">Choose a path</p>
           <button class="deep-tab active" type="button" data-deep-tab="pdf" role="tab" aria-controls="pdf"
-            aria-selected="true" title="View the PDF OCR and vision path">PDF: OCR and vision</button>
+            aria-selected="true" title="View the PDF native and vision path">PDF: native and vision</button>
           <button class="deep-tab" type="button" data-deep-tab="docx" role="tab" aria-controls="docx"
             aria-selected="false" title="View the native Word document path">Word: native DOCX</button>
           <button class="deep-tab" type="button" data-deep-tab="email" role="tab" aria-controls="email"
@@ -1663,21 +1663,21 @@
 
         <article class="deep-panel active" id="pdf">
           <span class="tag blue">PDF examples: invoices, reports, and archive scans</span>
-          <h3>Use native PDF evidence first; apply OCR or vision only to the pages that need it.</h3>
+          <h3>Use native PDF evidence first; apply vision only to the pages that need it.</h3>
           <p>The native PDF processor inspects each page’s text, coordinates, image/vector objects, and tagged
             structure. It creates an explainable page plan: a digitally readable page can remain
-            <code>native_pdf</code>; an image-only page tries OCR; a page with usable text plus visual meaning becomes
+            <code>native_pdf</code>; an image-only page enters vision; a page with usable text plus visual meaning becomes
             <code>hybrid</code>; and a page that needs visual interpretation follows the vision workflow.</p>
-          <div class="pipeline pdf-flow" aria-label="PDF inspect, route, and OCR quality-gate flow">
+          <div class="pipeline pdf-flow" aria-label="PDF inspect, route, and vision flow">
             <div class="pipeline-node inspect"><b>1 · Inspect</b><span>Read native text, coordinates, tagged structure,
                 images, and vector objects before rasterizing.</span></div>
             <div class="pipeline-node route"><b>2 · Route a page</b><span>Select the least-expensive path that preserves
                 the page evidence.</span>
-              <div class="route-options"><span>native PDF</span><span>OCR</span><span>hybrid</span><span>vision</span>
+              <div class="route-options"><span>native PDF</span><span>hybrid</span><span>vision</span>
               </div>
             </div>
-            <div class="pipeline-node ocr-gate"><b>3 · OCR quality gate</b><span>Does the OCR have sufficient readable
-                text, meaningful tokens, confidence, and character quality?</span></div>
+            <div class="pipeline-node ocr-gate"><b>3 · Visual workflow</b><span>Analyze text, layout, and visible
+                relationships from the selected page image.</span></div>
             <div class="pdf-outcomes" aria-label="OCR gate outcomes">
               <div class="pipeline-node pdf-outcome ocr-pass"><b>Pass · Canonical OCR</b><span>Keep the schema-valid OCR
                   content tree and its page image.</span></div>
@@ -1685,58 +1685,23 @@
                   as evidence, then analyze the same page image for richer structure.</span></div>
             </div>
           </div>
-          <div class="boundary-note"><strong>What “better OCR” means here:</strong> BADGERS does not assume vision is
-            always more accurate than OCR. It rejects clearly unusable OCR—such as low-confidence, sparse, or
-            symbol-dominated output—and lets the vision path create a richer, correlated document structure from the
-            same page image. Accepted OCR remains a canonical page spine rather than triggering extra vision work by
-            default.</div>
+          <div class="boundary-note"><strong>Why visual analysis is selective:</strong> BADGERS keeps a trustworthy
+            native spine when available and sends only pages with missing or visually meaningful evidence through the
+            richer, correlated visual workflow.</div>
           <div class="deep-grid">
             <aside class="deep-aside">
               <h3>What changes in the output?</h3>
               <div class="comparison">
-                <div class="limited"><b>Accepted OCR page</b>Produces a deliberately narrow, line-level content tree. It
-                  is efficient for a readable scanned page, but it does not infer table cells or visual relationships.
-                </div>
                 <div class="richer"><b>Vision-correlated page</b>Can retain a table’s header, rows, cells, reading
                   order, and contributions from multiple specialists, including a flag for human review.</div>
               </div>
               <ul>
-                <li>OCR quality checks include readable text, meaningful token count, mean line confidence, and
-                  readable-character ratio.</li>
                 <li>For a table-dominant page, the configured policy can add table analysis when classification
                   confidence meets its threshold.</li>
                 <li>Both routes leave an artifact trail; the right choice depends on the page evidence.</li>
               </ul>
             </aside>
             <div class="xml-stack">
-              <div class="xml-card">
-                <header>Accepted OCR page XML <span>line-level canonical spine</span></header>
-                <pre><code>&lt;?xml version="1.0" encoding="utf-8"?&gt;
-&lt;unified_document xmlns="https://github.com/aws-samples/sample-badgers/schemas/content-tree"
-  session_id="invoice-10482" page="1" schema_version="2.0"&gt;
-  &lt;metadata&gt;
-    &lt;source_image&gt;s3://private-source/invoices/inv-10482-page-1.png&lt;/source_image&gt;
-    &lt;specialists_executed&gt;
-      &lt;specialist name="textract_ocr"
-        s3_uri="s3://private-output/ocr/page-001.xml"/&gt;
-    &lt;/specialists_executed&gt;
-  &lt;/metadata&gt;
-  &lt;content_tree&gt;
-    &lt;sect id="textract-page-1"&gt;
-      &lt;element id="textract-page-1-line-1" tag="P" page="1" order="1" placement="Block"&gt;
-        &lt;text&gt;Invoice INV-10482&lt;/text&gt;
-      &lt;/element&gt;
-      &lt;element id="textract-page-1-line-2" tag="P" page="1" order="2" placement="Block"&gt;
-        &lt;text&gt;Item Qty Unit Price Amount&lt;/text&gt;
-      &lt;/element&gt;
-      &lt;element id="textract-page-1-line-3" tag="P" page="1" order="3" placement="Block"&gt;
-        &lt;text&gt;Monitor 2 399.00 798.00&lt;/text&gt;
-      &lt;/element&gt;
-    &lt;/sect&gt;
-  &lt;/content_tree&gt;
-  &lt;summary&gt;Textract OCR extracted 3 readable line(s) with mean line confidence 98.33.&lt;/summary&gt;
-&lt;/unified_document&gt;</code></pre>
-              </div>
               <div class="xml-card">
                 <header>Vision-correlated page XML <span>table structure + review signal</span></header>
                 <pre><code>&lt;unified_document session_id="invoice-10482" page="1" schema_version="2.0"&gt;
@@ -1770,8 +1735,7 @@
   &lt;/content_tree&gt;
 &lt;/unified_document&gt;</code></pre>
               </div>
-              <p class="xml-caption">The first structure follows the repository’s OCR XML builder; the second follows
-                its correlated content-tree format. The invoice values are illustrative.</p>
+              <p class="xml-caption">The structure follows the repository’s correlated content-tree format. The invoice values are illustrative.</p>
             </div>
           </div>
         </article>
@@ -1780,8 +1744,7 @@
           <span class="tag teal">Word policy example</span>
           <h3>Keep the Word document’s native structure—and add visual evidence only when it earns its place.</h3>
           <p>The DOCX processor reads Word OOXML, builds a canonical content-tree XML page, and creates an adaptive page
-            plan. A simple native page stays <code>native_docx</code>; a page needing text recovery may use
-            <code>textract_ocr</code>; and a page with visual-semantic risk may use <code>hybrid</code> or
+            plan. A simple native page stays <code>native_docx</code>; a page with visual-semantic risk may use <code>hybrid</code> or
             <code>vision_ai</code>. Native structure remains the base for a hybrid result.</p>
           <div class="pipeline" aria-label="DOCX process">
             <div class="pipeline-node"><b>1 · Read OOXML</b><span>Inspect headings, paragraphs, tables, lists, drawings,
@@ -1789,12 +1752,12 @@
             <div class="pipeline-node"><b>2 · Build a page plan</b><span>Produce a schema-valid native XML spine and
                 route each page independently.</span></div>
             <div class="pipeline-node"><b>3 · Selective escalation</b><span>Render only the individual pages that need
-                OCR or visual interpretation.</span></div>
+                visual interpretation.</span></div>
             <div class="pipeline-node"><b>4 · Preserve provenance</b><span>For a hybrid page, the native DOCX spine
                 remains structural base while vision adds enrichments.</span></div>
           </div>
           <div class="boundary-note"><strong>Why native first matters:</strong> a Word document already carries reliable
-            structure that a rendered-image OCR pass can flatten. BADGERS can preserve headings and table cells from
+            structure that a rendered-image analysis can flatten. BADGERS can preserve headings and table cells from
             OOXML, then focus vision on the pages or regions where a visual fact—such as a diagram, drawing, scan, or
             ambiguous layout—needs interpretation.</div>
           <div class="deep-grid">
@@ -1810,8 +1773,7 @@
               <ul>
                 <li>Text-only multi-column content or alignment uncertainty alone does not automatically require vision.
                 </li>
-                <li>OCR is a first-pass option for selected rendered DOCX pages; low-quality OCR can still escalate to
-                  vision.</li>
+                <li>Pages with missing native text or visual-semantic risk enter the visual workflow.</li>
                 <li>The page plan records the route, reasons, fidelity, validation state, and native output URI.</li>
               </ul>
             </aside>

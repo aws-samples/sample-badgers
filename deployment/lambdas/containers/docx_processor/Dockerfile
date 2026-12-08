@@ -30,6 +30,7 @@ RUN pip install --no-cache-dir \
     && pip install --no-cache-dir -r requirements.txt
 
 COPY docx_processor.py .
+COPY docx_picture_vision.py .
 COPY lambda_handler.py .
 COPY local_intake.py .
 COPY schemas/ schemas/

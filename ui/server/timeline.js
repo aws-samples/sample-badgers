@@ -18,11 +18,11 @@ export const IDLE_GAP_MS = 5 * 60 * 1000;
 // recorded against one page's image but cover every page.
 const DOCUMENT_LEVEL = new Set([
     'document_intake_router', 'docx_processor', 'pptx_processor', 'xlsx_processor', 'native_pdf_processor',
-    'pdf_to_images_converter', 'textract_ocr', 'classify_pdf_content', 'document_finalizer', 'html_report_specialist',
+    'pdf_to_images_converter', 'classify_pdf_content', 'document_finalizer', 'html_report_specialist',
 ]);
 
 const PHASES = [
-    { name: 'Intake and classification', members: new Set(['document_intake_router', 'docx_processor', 'pptx_processor', 'xlsx_processor', 'native_pdf_processor', 'pdf_to_images_converter', 'textract_ocr', 'classify_pdf_content']) },
+    { name: 'Intake and classification', members: new Set(['document_intake_router', 'docx_processor', 'pptx_processor', 'xlsx_processor', 'native_pdf_processor', 'pdf_to_images_converter', 'classify_pdf_content']) },
     { name: 'Page analysis', members: null },
     { name: 'Correlation', members: new Set(['correlation_specialist']) },
     { name: 'Keywords', members: new Set(['keyword_topic_specialist']) },

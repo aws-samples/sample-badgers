@@ -42,21 +42,26 @@ the source-release and publication policy.
 `deployment_config.json`, preserving today’s deployment behavior. Supported
 specialists marked `default_enabled: false` remain available through an
 eligible explicit pack or direct selection without forcing their container
-image into every Full deployment. No specialist is marked that way today:
-`xlsx_processor` was, and is now selected by default like the DOCX and PPTX
-processors, so a Full deployment builds its container image. The paired
-`workbook-analysis` pack is available in every product.
+image into every Full deployment. `local_ocr_evidence` and `visual_sentinel`
+are opt-in: the `local-ocr-evidence` and `visual-supervision` packs are
+available in every product. `xlsx_processor` is selected by default like the
+DOCX and PPTX processors, so a Full deployment builds its container image.
+The paired `workbook-analysis` pack is also available in every product.
 
 `headless.json` selects curated specialist packs and is wired into the
 deployment engine. Headless synthesizes and deploys its selected specialists,
-agent runtime, Gateway, Cognito machine identity, storage, model profiles, the
-private VPC runtime network, the minimal DynamoDB operation ledger, and private
-workflow runner. It omits ECS, UI image build, specialist wizard, session
-memory, X-Ray Transaction Search, and WebSocket handler registration. The
-initial Headless workflow is
-limited to the curated PDF/image capabilities by default. Native DOCX/PPTX/XLSX
-processors can be selected explicitly; their container build and ECR
-requirements are derived automatically from that selection.
+public Headless runtime, private document-supervisor and details runtimes,
+Gateway, Cognito machine identity, storage, model profiles, the private VPC
+runtime network, the minimal DynamoDB operation ledger, and private workflow
+runner. It omits ECS, UI image build, specialist wizard, session memory, X-Ray
+Transaction Search, and WebSocket handler registration. Its default routing
+includes the agentic PDF/image workflow and, when their default processors are
+selected, agentic-native DOCX and PPTX workflows. Those preserve valid native
+spines and route only declared visual-risk pages/slides through sentinel,
+supervisor, and constrained-details evidence. XLSX remains a separately
+selected native workbook workflow until a faithful sheet/region renderer
+supports agentic supervision. Container build and ECR requirements are derived
+automatically from selection.
 
 Headless stages only the shared agent/prompt core and the selected
 specialists' schemas, manifests, and prompts before uploading configuration.

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "badgers-document-supervisor-request/v1",
+  "title": "BADGERS Document Supervisor Request v1",
+  "description": "A private, no-question request from the durable Headless runner to the document supervisor. The request contains evidence references and bounded facts only; it cannot select arbitrary tools, prompts, models, buckets, or workflows.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "operation_id",
+    "session_id",
+    "config_release_id",
+    "document_uri",
+    "source_content_type",
+    "page_evidence"
+  ],
+  "properties": {
+    "schema_version": {"const": "badgers-document-supervisor-request/v1"},
+    "operation_id": {"type": "string", "pattern": "^op_[a-f0-9]{32}$"},
+    "session_id": {"type": "string", "minLength": 1, "maxLength": 256},
+    "config_release_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "document_uri": {"$ref": "#/$defs/artifact_uri"},
+    "source_content_type": {"type": "string", "minLength": 1, "maxLength": 256},
+    "page_evidence": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {"$ref": "#/$defs/page_evidence"}
+    }
+  },
+  "$defs": {
+    "artifact_uri": {
+      "type": "string",
+      "pattern": "^s3://[^/\\s]+/.+$"
+    },
+    "page_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page_number", "image_uri", "available_capabilities"],
+      "properties": {
+        "page_number": {"type": "integer", "minimum": 1},
+        "image_uri": {"$ref": "#/$defs/artifact_uri"},
+        "available_capabilities": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$"}
+        },
+        "native_evidence_uri": {"$ref": "#/$defs/artifact_uri"},
+        "local_ocr_evidence_uri": {"$ref": "#/$defs/artifact_uri"},
+        "complexity_evidence_uri": {"$ref": "#/$defs/artifact_uri"},
+        "visual_sentinel_uri": {"$ref": "#/$defs/artifact_uri"},
+        "sentinel_status": {
+          "type": "string",
+          "enum": ["completed", "failed", "unavailable", "not_run"]
+        }
+      }
+    }
+  }
+}

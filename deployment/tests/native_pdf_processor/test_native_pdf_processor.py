@@ -52,13 +52,13 @@ def test_semantic_visual_reference_routes_to_hybrid(native_pdf):
     assert decision["visual_semantic_signal"] is True
 
 
-def test_no_native_text_routes_to_textract_before_vision(native_pdf):
+def test_no_native_text_routes_directly_to_vision(native_pdf):
     document = fitz.open()
     page = document.new_page()
 
     decision = native_pdf._decide_route(native_pdf._analyze_page(page, 1, tagged=False))
 
-    assert decision["route"] == "textract_ocr"
+    assert decision["route"] == "vision_ai"
     assert decision["native_fidelity"] == "incomplete"
 
 

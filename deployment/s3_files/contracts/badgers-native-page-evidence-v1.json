@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "badgers-native-page-evidence/v1",
+  "title": "BADGERS Native Page Evidence v1",
+  "description": "A bounded, non-canonical index emitted by a native document adapter for the Headless supervisor. Where present, canonical_native_output_uri is the canonical BADGERS page spine; this index, rendered images, embedded-picture references, OCR, sentinel output, and details output are supporting evidence only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "source_format",
+    "source_document_uri",
+    "pages"
+  ],
+  "properties": {
+    "schema_version": {"const": "badgers-native-page-evidence/v1"},
+    "source_format": {"enum": ["docx", "pptx"]},
+    "source_document_uri": {"$ref": "#/$defs/artifact_uri"},
+    "pages": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 250,
+      "items": {"$ref": "#/$defs/page"}
+    }
+  },
+  "$defs": {
+    "artifact_uri": {
+      "type": "string",
+      "pattern": "^s3://[^/\\s]+/.+$"
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page_number",
+        "processing_route",
+        "native_fidelity",
+        "content_tree_schema_valid",
+        "deterministic_review_required",
+        "decision_reasons"
+      ],
+      "properties": {
+        "page_number": {"type": "integer", "minimum": 1},
+        "canonical_native_output_uri": {
+          "$ref": "#/$defs/artifact_uri",
+          "description": "Canonical native page or slide spine when the adapter produced one. A vision-routed page may not have a validated native spine."
+        },
+        "processing_route": {"enum": ["native", "hybrid", "vision"]},
+        "native_fidelity": {
+          "enum": ["complete", "uncertain", "incomplete", "unknown"]
+        },
+        "content_tree_schema_valid": {"type": "boolean"},
+        "deterministic_review_required": {"type": "boolean"},
+        "decision_reasons": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {"type": "string", "maxLength": 256}
+        },
+        "image_uri": {"$ref": "#/$defs/artifact_uri"},
+        "embedded_picture_uris": {
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/artifact_uri"}
+        },
+        "embedded_picture_gaps": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {"type": "string", "maxLength": 256}
+        }
+      }
+    }
+  }
+}

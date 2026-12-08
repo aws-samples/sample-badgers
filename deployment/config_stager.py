@@ -181,6 +181,7 @@ def validate_no_unreferenced_prompts(source_root: Path) -> None:
         for path in sorted(directory.rglob("*")):
             if (
                 path.is_file()
+                and path.name != ".DS_Store"
                 and path.suffix.lower() not in _MARKDOWN_SUFFIXES
                 and path not in referenced
             ):

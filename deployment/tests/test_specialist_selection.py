@@ -33,6 +33,28 @@ def test_direct_docx_selection_requires_its_container_path(tmp_path: Path) -> No
     assert reconciliation(state, desired)["in_sync"] is False
 
 
+@pytest.mark.parametrize("profile_name", ("full", "headless", "specialists"))
+def test_local_ocr_pack_requires_its_container_path(
+    tmp_path: Path, profile_name: str
+) -> None:
+    state = tmp_path / f"{profile_name}.json"
+
+    desired, changed = load_or_create_desired(
+        state,
+        profile_name,
+        packs=["local-ocr-evidence"],
+        direct_specialists=[],
+    )
+
+    assert changed is True
+    assert desired["resolved_specialists"] == ["local_ocr_evidence"]
+    assert desired["container_specialists"] == ["local_ocr_evidence"]
+    assert desired["capabilities"]["container_images"] is True
+    assert "build and push selected container images" in reconciliation(
+        state, desired
+    )["required_stages"]
+
+
 def test_reconciliation_tracks_additions_removals_and_applied_fingerprint(
     tmp_path: Path,
 ) -> None:

@@ -5,7 +5,7 @@ Usage:
 
 The command writes a page-plan JSON artifact, canonical native XML per page, the
 rendered PDF used for pagination, and JPEGs only for pages routed to hybrid,
-Vision, or Textract OCR
+Vision
 Vision AI. LibreOffice/soffice must be installed locally, or run this command
 inside the docx_processor Lambda container.
 """
@@ -71,7 +71,7 @@ def main() -> int:
     native_count = sum(page["route"] == "native_docx" for page in page_plan["pages"])
     print(
         f"Wrote {page_plan['page_count']} pages to {output} "
-        f"({native_count} native-only, {len(images)} visual/OCR candidate images)."
+        f"({native_count} native-only, {len(images)} visual candidate images)."
     )
     return 0
 

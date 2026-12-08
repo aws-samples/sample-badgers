@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive visual guide to BADGERS Headless document supervision and the existing runtime details sub-agent.">
+  <title>Headless Supervisor → Details Agent · BADGERS</title>
+  <style>
+    :root {
+      --ink: #172b3f;
+      --muted: #52687d;
+      --paper: #f3f7fb;
+      --surface: #fff;
+      --line: #d5e1eb;
+      --blue: #0874bd;
+      --blue-soft: #e7f3fc;
+      --violet: #704dc2;
+      --violet-soft: #f0ebff;
+      --green: #087854;
+      --green-soft: #e7f6ef;
+      --gold: #a46100;
+      --gold-soft: #fff4df;
+      --red: #ae3434;
+      --red-soft: #fceaea;
+      --shadow: 0 12px 34px rgba(27, 61, 89, .10);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 10% 0%, #dff3ff 0, transparent 30rem),
+        radial-gradient(circle at 100% 18%, #eee8ff 0, transparent 34rem),
+        var(--paper);
+      font: 16px/1.52 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    main { max-width: 1100px; margin: 0 auto; padding: 30px 20px 64px; }
+
+    header {
+      padding: 34px;
+      color: #fff;
+      background: linear-gradient(125deg, #112f49, #0874bd 58%, #4f3a9a);
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { margin-bottom: 10px; font-size: clamp(2rem, 5vw, 3.6rem); line-height: 1.04; }
+    h2 { font-size: 1.38rem; }
+    h3 { margin-bottom: 7px; font-size: 1.02rem; }
+    p { color: var(--muted); }
+    header p { max-width: 770px; margin-bottom: 0; color: #e6f5ff; font-size: 1.1rem; }
+
+    .eyebrow {
+      margin-bottom: 9px;
+      color: #bdeaff;
+      font-size: .76rem;
+      font-weight: 800;
+      letter-spacing: .13em;
+      text-transform: uppercase;
+    }
+
+    .card {
+      padding: 22px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      box-shadow: 0 5px 18px rgba(28, 56, 82, .06);
+    }
+
+    .intro { margin-top: 24px; }
+    .intro p { margin-bottom: 0; }
+    .intro strong { color: var(--ink); }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin: 24px 0 14px;
+    }
+
+    button, select {
+      min-height: 40px;
+      border: 1px solid #b8cad8;
+      border-radius: 9px;
+      color: var(--ink);
+      background: #fff;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button { padding: 8px 14px; }
+    button:hover, button:focus-visible { outline: 3px solid #9cdbff; outline-offset: 2px; }
+    button.primary { color: #fff; background: var(--blue); border-color: var(--blue); }
+    select { padding: 7px 10px; max-width: 270px; }
+    .status { margin-left: auto; color: var(--muted); font-size: .9rem; }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px 15px;
+      margin: 15px 0 25px;
+      color: var(--muted);
+      font-size: .86rem;
+    }
+
+    .legend span::before {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      margin-right: 6px;
+      border-radius: 50%;
+      content: "";
+    }
+    .legend .supervisor::before { background: var(--blue); }
+    .legend .native::before { background: var(--green); }
+    .legend .details::before { background: var(--violet); }
+    .legend .durability::before { background: var(--gold); }
+
+    .experience {
+      position: relative;
+      overflow: hidden;
+      padding: 24px;
+      background: rgba(255, 255, 255, .7);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .durable-rail {
+      position: absolute;
+      inset: 19px 15px 19px auto;
+      width: 192px;
+      padding: 15px 13px;
+      color: #714600;
+      background: var(--gold-soft);
+      border: 1px solid #ebc76e;
+      border-radius: 13px;
+    }
+
+    .durable-rail b { display: block; margin-bottom: 6px; }
+    .durable-rail p { margin: 0; color: #7b5618; font-size: .83rem; }
+    .durable-rail .rail-items { display: grid; gap: 6px; margin-top: 11px; }
+    .rail-item { padding: 5px 7px; border-radius: 6px; background: rgba(255,255,255,.58); font-size: .79rem; }
+
+    .timeline {
+      position: relative;
+      width: calc(100% - 218px);
+      max-width: 720px;
+      padding-left: 56px;
+    }
+
+    .timeline::before {
+      position: absolute;
+      top: 23px;
+      bottom: 23px;
+      left: 23px;
+      width: 3px;
+      background: linear-gradient(var(--blue), var(--violet), var(--green));
+      border-radius: 4px;
+      content: "";
+    }
+
+    .step {
+      position: relative;
+      margin: 0 0 19px;
+      padding: 17px 18px;
+      opacity: .48;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      transform: translateY(6px);
+      transition: opacity .35s ease, transform .35s ease, box-shadow .35s ease, border-color .35s ease;
+    }
+
+    .step::before {
+      position: absolute;
+      top: 22px;
+      left: -47px;
+      display: grid;
+      width: 30px;
+      height: 30px;
+      place-items: center;
+      color: #fff;
+      background: #90a5b7;
+      border: 4px solid #edf4f8;
+      border-radius: 50%;
+      font-size: .8rem;
+      font-weight: 800;
+      content: attr(data-step);
+      transition: background .35s ease, transform .35s ease;
+    }
+
+    .step.active {
+      opacity: 1;
+      border-color: #83c7eb;
+      box-shadow: 0 10px 22px rgba(8,116,189,.13);
+      transform: translateY(0);
+    }
+
+    .step.active::before { background: var(--blue); transform: scale(1.12); }
+    .step.details-step.active { border-color: #b5a3ed; box-shadow: 0 10px 24px rgba(112,77,194,.16); }
+    .step.details-step.active::before { background: var(--violet); }
+    .step.final-step.active { border-color: #82d3af; box-shadow: 0 10px 24px rgba(8,120,84,.15); }
+    .step.final-step.active::before { background: var(--green); }
+
+    .step-label {
+      display: inline-block;
+      margin-bottom: 5px;
+      padding: 3px 8px;
+      color: var(--blue);
+      background: var(--blue-soft);
+      border-radius: 999px;
+      font-size: .73rem;
+      font-weight: 800;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+    }
+    .details-step .step-label { color: var(--violet); background: var(--violet-soft); }
+    .final-step .step-label { color: var(--green); background: var(--green-soft); }
+    .step h2 { margin: 0 0 5px; font-size: 1.15rem; }
+    .step p { margin: 0; }
+
+    .route {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 12px;
+    }
+
+    .chip {
+      display: inline-block;
+      padding: 4px 8px;
+      color: #355167;
+      background: #edf3f7;
+      border: 1px solid #d7e4ec;
+      border-radius: 999px;
+      font-size: .78rem;
+      font-weight: 700;
+    }
+    .chip.native-chip { color: var(--green); background: var(--green-soft); border-color: #b8e6ce; }
+    .chip.details-chip { color: var(--violet); background: var(--violet-soft); border-color: #d5c9ff; }
+    .chip.skip { color: #7d5a14; background: var(--gold-soft); border-color: #efd487; }
+
+    .handoff {
+      display: grid;
+      grid-template-columns: 1fr 42px 1.16fr;
+      gap: 10px;
+      align-items: stretch;
+      margin-top: 14px;
+    }
+
+    .handoff-box {
+      padding: 12px;
+      background: #f8fbfd;
+      border: 1px solid #d9e6ee;
+      border-radius: 10px;
+    }
+    .handoff-box b { display: block; margin-bottom: 4px; }
+    .handoff-box small { color: var(--muted); }
+    .handoff-arrow {
+      display: grid;
+      place-items: center;
+      color: var(--violet);
+      font-size: 1.7rem;
+      font-weight: 800;
+    }
+
+    .agent-tools {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+      margin-top: 12px;
+    }
+
+    .tool {
+      min-height: 35px;
+      padding: 8px;
+      color: #67519b;
+      background: #f8f5ff;
+      border: 1px solid #ded4fb;
+      border-radius: 8px;
+      font-size: .78rem;
+      font-weight: 700;
+      transition: transform .25s ease, background .25s ease;
+    }
+
+    .step.active .tool.selected {
+      color: #fff;
+      background: var(--violet);
+      border-color: var(--violet);
+      animation: tool-pulse 1.4s ease-in-out infinite;
+    }
+
+    @keyframes tool-pulse {
+      50% { transform: scale(1.035); box-shadow: 0 7px 16px rgba(112,77,194,.25); }
+    }
+
+    .reading {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 17px;
+      margin-top: 25px;
+    }
+
+    .reading .card { min-height: 100%; }
+    .plain { color: var(--ink); font-size: 1.04rem; }
+    .plain strong { color: var(--blue); }
+    .technical ul { margin: 0; padding-left: 20px; color: var(--muted); }
+    .technical li + li { margin-top: 8px; }
+
+    .guardrail {
+      margin-top: 20px;
+      padding: 18px 20px;
+      color: #704600;
+      background: var(--gold-soft);
+      border: 1px solid #edcf80;
+      border-radius: 13px;
+    }
+    .guardrail p { margin: 0; color: #76551a; }
+
+    .scenario-label { color: var(--blue); font-weight: 800; }
+    .scenario-note { margin-top: 14px; font-size: .9rem; }
+
+    footer { margin-top: 32px; color: var(--muted); font-size: .86rem; }
+
+    @media (max-width: 800px) {
+      main { padding: 16px 12px 42px; }
+      header { padding: 26px 22px; border-radius: 14px; }
+      .experience { padding: 16px; }
+      .durable-rail { position: static; width: auto; margin-bottom: 18px; }
+      .timeline { width: 100%; }
+      .reading { grid-template-columns: 1fr; }
+      .status { width: 100%; margin-left: 0; }
+    }
+
+    @media (max-width: 520px) {
+      .timeline { padding-left: 43px; }
+      .timeline::before { left: 16px; }
+      .step::before { left: -36px; width: 25px; height: 25px; border-width: 3px; }
+      .handoff { grid-template-columns: 1fr; }
+      .handoff-arrow { min-height: 22px; transform: rotate(90deg); }
+      .agent-tools { grid-template-columns: 1fr; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="eyebrow">BADGERS architecture visual</div>
+      <h1>Headless supervisor → details agent</h1>
+      <p>For the implemented PDF/image Headless route, BADGERS converts and classifies pages, runs a quick visual sentinel glance, then delegates only selected hard page-level reasoning to the existing BADGERS runtime.</p>
+    </header>
+
+    <section class="card intro">
+      <h2>The corrected split</h2>
+      <p><strong>The document supervisor is the control plane.</strong> It receives bounded page evidence after conversion, classification, and a fast visual sentinel. The sentinel checks whether visible text, layout, and objects support the candidate evidence; it does not answer the document itself. OCR is optional supplementary evidence. <strong>The existing BADGERS runtime is the details agent.</strong> It receives only proven visual/semantic gaps, may use optional image enhancement plus up to five relevant analysis tools, and returns attributable supporting findings. The existing full-text/elements/correlation path still produces the canonical BADGERS spine.</p>
+    </section>
+
+    <div class="controls" aria-label="Animation controls">
+      <button class="primary" id="play" type="button">▶ Play flow</button>
+      <button id="next" type="button">Next step</button>
+      <button id="reset" type="button">Reset</button>
+      <label>
+        <span class="scenario-label">Example:</span>
+        <select id="scenario" aria-label="Choose an example document">
+          <option value="map">WWII battle map inside a DOCX</option>
+          <option value="mixed">Mixed page: chart, formula, code, photo</option>
+          <option value="scan">Simple multilingual scanned page</option>
+        </select>
+      </label>
+      <span class="status" id="status" aria-live="polite">Step 0 of 5 — ready</span>
+    </div>
+
+    <div class="legend" aria-label="Color key">
+      <span class="supervisor">Document supervisor</span>
+      <span class="native">Native/deterministic work</span>
+      <span class="details">Existing runtime details agent</span>
+      <span class="durability">Step Functions durability shell</span>
+    </div>
+
+    <section class="experience" aria-label="Animated vertical architecture flow">
+      <aside class="durable-rail">
+        <b>Step Functions: durable shell</b>
+        <p>It preserves the operation. It does not decide whether a map needs Vision or which specialist explains it.</p>
+        <div class="rail-items">
+          <div class="rail-item">Create / resume operation</div>
+          <div class="rail-item">Wait for async calls</div>
+          <div class="rail-item">Timeout / cancellation</div>
+          <div class="rail-item">Idempotency / final manifest</div>
+        </div>
+      </aside>
+
+      <div class="timeline">
+        <article class="step" data-step="1" data-key="intake">
+          <div class="step-label">Durable intake</div>
+          <h2>Source arrives</h2>
+          <p class="step-copy"></p>
+          <div class="route" id="intake-chips"></div>
+        </article>
+
+        <article class="step" data-step="2" data-key="supervisor">
+          <div class="step-label">Document supervisor</div>
+          <h2>Review bounded evidence, not an open prompt</h2>
+          <p class="step-copy"></p>
+          <div class="route" id="supervisor-chips"></div>
+        </article>
+
+        <article class="step" data-step="3" data-key="native">
+          <div class="step-label">Evidence check</div>
+          <h2>Compare page evidence with a fast visual glance</h2>
+          <p class="step-copy"></p>
+          <div class="route" id="native-chips"></div>
+        </article>
+
+        <article class="step details-step" data-step="4" data-key="details">
+          <div class="step-label">Constrained details sub-agent</div>
+          <h2>Delegate only the advanced page work</h2>
+          <p class="step-copy"></p>
+          <div class="handoff">
+            <div class="handoff-box">
+              <b>Supervisor sends</b>
+              <small id="handoff-input"></small>
+            </div>
+            <div class="handoff-arrow" aria-hidden="true">→</div>
+            <div class="handoff-box">
+              <b>Details agent receives</b>
+              <small>page/region + sentinel rubric + evidence goal + deadline + optional image enhancement + maximum five analysis tools</small>
+            </div>
+          </div>
+          <div class="agent-tools" id="agent-tools" aria-label="Tools available to the details agent"></div>
+        </article>
+
+        <article class="step final-step" data-step="5" data-key="result">
+          <div class="step-label">Canonical result</div>
+          <h2>Merge into the BADGERS canonical spine</h2>
+          <p class="step-copy"></p>
+          <div class="route" id="result-chips"></div>
+        </article>
+      </div>
+    </section>
+
+    <section class="reading">
+      <article class="card plain">
+        <h2>In plain language</h2>
+        <p>The supervisor is like a triage lead. It does not ask a map-analysis specialist to inspect every document. For the implemented PDF/image workflow, it reviews classifier and sentinel evidence before deciding whether a page needs detailed visual reasoning. Only when that comparison exposes a visual semantic gap does it call the existing BADGERS runtime—the specialist that can reason through images and choose useful follow-up tools.</p>
+      </article>
+      <article class="card technical">
+        <h2>What the boundary prevents</h2>
+        <ul>
+          <li>Native/OCR output is candidate evidence, not automatic semantic authority.</li>
+          <li>Each claim records whether visual validation was not required, confirmed, contradicted, not performed, or required but unavailable.</li>
+          <li>Accepted Vision/elements findings adjudicate the BADGERS canonical spine only when detailed visual validation is required.</li>
+          <li>Image enhancement is optional, not mandatory.</li>
+          <li>The details agent cannot access UI, deployment, or unrestricted tools.</li>
+          <li>Step Functions records execution mechanics without hard-coding semantic routing.</li>
+          <li>A timeout or missing tool becomes an explicit evidence gap, not a hidden failure.</li>
+        </ul>
+      </article>
+    </section>
+
+    <section class="guardrail">
+      <h2>Image enhancement plus up to five analysis tools is a ceiling, not a recipe</h2>
+      <p>The supervisor grants only the tools that make sense for the selected page. The details agent may use fewer, choose image enhancement first, or return that the supplied tools cannot answer the question. A chart/formula/photo/code page should not be forced through unrelated map, OCR, or diagram steps.</p>
+    </section>
+
+    <footer>
+      The Headless PDF/image workflow is implemented as sentinel → supervisor → selective details delegation → existing canonical correlation spine. Native-first DOCX and PPTX are also implemented: canonical native XML → selected visual-candidate sentinel → supervisor → selective details delegation → native completion. PPTX renders full slides only when native routing identifies a hybrid or invalid-spine slide. Local OCR is an opt-in, noncanonical evidence sidecar for the OCR-enabled Headless workflow; the XLSX adapter remains follow-on work.
+    </footer>
+  </main>
+
+  <script>
+    (() => {
+      const scenarios = {
+        map: {
+          intake: {
+            text: "A Headless queue event names a tenant-scoped DOCX that contains an embedded WWII battle map.",
+            chips: ["S3 URI + version", "tenant boundary", "document-understanding profile"]
+          },
+          supervisor: {
+            text: "The document supervisor loads the release-pinned policy, validates the source, and identifies a native Word stream plus an embedded map that needs a visual cross-check.",
+            chips: ["allowed: docx_processor", "allowed: visual sentinel", "budget: one page delegation"]
+          },
+          native: {
+            text: "DOCX native processing preserves text, tables, layout facts, and original embedded image bytes while the sentinel sees fronts, arrows, symbols, and dense labels that native facts cannot explain.",
+            chips: ["native + sentinel: parallel", "native visual mismatch", "map page → delegate"]
+          },
+          details: {
+            text: "The existing BADGERS runtime receives only the map page plus its evidence goal. It may enhance the image, then choose the small set of relevant specialists.",
+            handoff: "original embedded map image + native context + request: explain units, fronts, arrows, and labels",
+            tools: [
+              ["image_enhancer", true],
+              ["war_map_specialist", true],
+              ["diagram_specialist", false],
+              ["elements_specialist", true],
+              ["correlation_specialist", true]
+            ]
+          },
+          result: {
+            text: "The finalizer uses accepted map findings to adjudicate visual claims. Native DOCX facts remain attributable; every claim says whether validation was confirmed, contradicted, or not required.",
+            chips: ["canonical spine", "native + visual provenance", "validation state", "private evidence manifest"]
+          }
+        },
+        mixed: {
+          intake: {
+            text: "A queue item contains a PDF page with a chart, a formula, code-like text, and a photograph.",
+            chips: ["PDF source", "page inventory", "policy budget"]
+          },
+          supervisor: {
+            text: "The supervisor starts native PDF extraction and a sentinel glance. It does not apply a universal five-tool checklist; the comparison identifies which claims need visual reasoning.",
+            chips: ["native + sentinel: parallel", "mixed visual signals", "bounded page budget"]
+          },
+          native: {
+            text: "Native PDF processing retains selectable text and coordinates. The sentinel identifies chart, formula, code, and photo regions whose visual meaning is not covered by that text layer.",
+            chips: ["native agrees on text", "semantic gaps found", "regions → delegate"]
+          },
+          details: {
+            text: "The existing runtime reasons over the selected regions and chooses only tools that close observable gaps. It can stop before using every permitted tool.",
+            handoff: "selected chart/formula/photo regions + native text + request: explain the page's technical claims",
+            tools: [
+              ["image_enhancer", false],
+              ["charts_specialist", true],
+              ["handwriting_math_specialist", true],
+              ["code_block_specialist", true],
+              ["elements_specialist", true],
+              ["general_visual_analysis", true]
+            ]
+          },
+          result: {
+            text: "The finalizer uses accepted visual findings only for claims that needed them, while the evidence package keeps native source evidence, tool results, validation states, and unresolved gaps.",
+            chips: ["canonical spine", "native + specialist provenance", "selected/skipped tools", "coverage report"]
+          }
+        },
+        scan: {
+          intake: {
+            text: "A Headless request receives a simple scanned multilingual page and a declared language hint.",
+            chips: ["image/PDF page", "language hint", "strict deadline"]
+          },
+          supervisor: {
+            text: "The supervisor starts a fast sentinel glance alongside the simple complexity facts. The visible page is text-dominant and has no usable native text, so local OCR is a plausible supplementary recovery step.",
+            chips: ["sentinel: text-dominant", "OCR eligible", "details still permitted"]
+          },
+          native: {
+            text: "There is no trustworthy native text. The sentinel finds a clean reading layout, so the supervisor can run OCR without making it a gate or a canonical spine.",
+            chips: ["rendered page", "no canonical OCR spine", "optional OCR hint"]
+          },
+          details: {
+            text: "The existing runtime gets the page and an evidence goal. It may use Vision directly; optional local OCR is a hint, never a gate or mandatory first step.",
+            handoff: "page image + declared language + request: recover meaning with visual context",
+            tools: [
+              ["local_ocr_evidence", true],
+              ["image_enhancer", false],
+              ["elements_specialist", true],
+              ["general_visual_analysis", false],
+              ["correlation_specialist", true]
+            ]
+          },
+          result: {
+            text: "OCR remains a low-cost supplementary clue (`canonical: false`). If the sentinel and evidence show no visual semantic claim is needed, source recovery may be `not_required`; otherwise the details agent confirms or reports the gap.",
+            chips: ["OCR: canonical false", "explicit validation state", "language/tool trace", "explicit uncertainty"]
+          }
+        }
+      };
+
+      const steps = [...document.querySelectorAll(".step")];
+      const status = document.querySelector("#status");
+      const play = document.querySelector("#play");
+      const next = document.querySelector("#next");
+      const reset = document.querySelector("#reset");
+      const picker = document.querySelector("#scenario");
+      let current = 0;
+      let timer = null;
+
+      function renderChips(id, values, className = "") {
+        document.querySelector(id).innerHTML = values
+          .map(value => `<span class="chip ${className}">${value}</span>`)
+          .join("");
+      }
+
+      function renderScenario() {
+        const scenario = scenarios[picker.value];
+        document.querySelectorAll(".step-copy").forEach((node) => {
+          const key = node.closest(".step").dataset.key;
+          node.textContent = scenario[key].text;
+        });
+        renderChips("#intake-chips", scenario.intake.chips);
+        renderChips("#supervisor-chips", scenario.supervisor.chips);
+        renderChips("#native-chips", scenario.native.chips, "native-chip");
+        document.querySelector("#handoff-input").textContent = scenario.details.handoff;
+        document.querySelector("#agent-tools").innerHTML = scenario.details.tools
+          .map(([name, selected]) => `<div class="tool ${selected ? "selected" : ""}">${name}</div>`)
+          .join("");
+        renderChips("#result-chips", scenario.result.chips, "details-chip");
+      }
+
+      function show(step) {
+        current = Math.max(0, Math.min(step, steps.length));
+        steps.forEach((node, index) => node.classList.toggle("active", index < current));
+        status.textContent = current === 0
+          ? "Step 0 of 5 — ready"
+          : `Step ${current} of 5 — ${steps[current - 1].querySelector("h2").textContent}`;
+        next.disabled = current === steps.length;
+        if (current === steps.length) {
+          play.textContent = "▶ Replay flow";
+          window.clearInterval(timer);
+          timer = null;
+        }
+      }
+
+      function run() {
+        if (timer) {
+          window.clearInterval(timer);
+          timer = null;
+          play.textContent = "▶ Resume flow";
+          return;
+        }
+        if (current === steps.length) show(0);
+        play.textContent = "❚❚ Pause flow";
+        timer = window.setInterval(() => show(current + 1), 1450);
+        show(current + 1);
+      }
+
+      play.addEventListener("click", run);
+      next.addEventListener("click", () => show(current + 1));
+      reset.addEventListener("click", () => {
+        window.clearInterval(timer);
+        timer = null;
+        play.textContent = "▶ Play flow";
+        show(0);
+      });
+      picker.addEventListener("change", () => {
+        window.clearInterval(timer);
+        timer = null;
+        play.textContent = "▶ Play flow";
+        renderScenario();
+        show(0);
+      });
+      steps.forEach((node, index) => node.addEventListener("click", () => show(index + 1)));
+
+      renderScenario();
+      show(0);
+    })();
+  </script>
+</body>
+</html>
