@@ -15,4 +15,10 @@
   twice, `html_report_specialist/llm_cost.py` and `ui/server/llmCost.js`; change both and their tests together. The
   runtime agent's `agent/tool_selection.py` is imported by name from `main-websocket.py` and stays free of Strands and AWS
   imports so it can be tested alone. `agent/stream_relay.py` (it keeps a run going after its client disconnects) follows the same rule.
+- Headless supervisor flow is a control plane: `visual_sentinel`, local OCR, the no-tool supervisor, and details runtime
+  produce supporting evidence only. Keep a native DOCX/PPTX spine or the PDF/image correlation result canonical; do not
+  let a model overwrite it. Details delegation is runner-owned, scoped to a supervisor decision, prefers
+  `elements_specialist`, and allows image enhancement plus at most five analysis capabilities. Local OCR is nonblocking
+  and must not decide whether Vision runs. Do not add XLSX to `agentic_native_document` before a faithful sheet/region
+  renderer exists.
 - Add focused tests under `deployment/tests/` for new helpers and error paths.

@@ -46,16 +46,33 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   `releases/<sha256>/`; later steps pin that prefix. Editing `s3_files/` changes
   nothing in a deployed environment until a new release is cut and consumers
   are redeployed. This is not a Git release.
+- **Headless document understanding is evidence-led.** Its durable runner
+  performs conversion/classification, records a compact `visual_sentinel`
+  rubric, sends bounded private evidence to a no-tool supervisor, then invokes
+  the existing BADGERS runtime as a details agent only for a supervisor-issued
+  unresolved claim. The native PDF/image correlation spine stays canonical;
+  sentinel, OCR, supervisor, and details results are supporting evidence.
+  `elements_specialist` is preferred, image enhancement is optional, and the
+  details scope permits at most five analysis capabilities.
 - **The Foundation layer is a build artifact.** Editing `badgers-foundation/`
   requires rebuilding `layer.zip` (deploy step 1); synth refuses a stale layer.
 - **Native-first intake.** `document_intake_router` inspects the source and picks
   native processors (PDF/DOCX/PPTX/XLSX) or OCR/vision fallback.
+- **Optional local OCR is not a gate.** `local_ocr_evidence` is a selected
+  container pack, uses pinned Tesseract `tessdata_fast`, and returns
+  `canonical: false` text/coordinate hints for one rendered page or region.
+  It must never suppress or delay the Vision path. A Tesseract image that sets
+  `TESSDATA_PREFIX` must retain its `configs/` directory or TSV output
+  silently degrades to plain text.
 - **A workbook is one page.** The xlsx processor returns `page_count: 1`; the sheets live inside
   its content tree, so never use the sheet count as a page count. Vision runs inside the xlsx
   container (raster pictures only, up to `max_visual_objects` in its manifest, analyzed in
   parallel within a time budget; native charts are read as data, not pictures), and the
   analyzed pictures are stored under `pictures/` beside `workbook-analysis.json` so the report's
   Pictures tab can show them. The report's "Vision not invoked" text applies to PDF/DOCX only.
+  Do not route XLSX into `agentic_native_document` until a faithful bounded
+  sheet/region renderer exists: embedded picture bytes do not represent sheet
+  layout.
 - **DOCX native charts; LibreOffice on Lambda.** `docx_processor` reads a native Word chart's type, title and series
   (categories and values) from `word/charts/chartN.xml` and emits them as text plus a `chart` enrichment, so a page
   whose only visual is a fully read chart routes `native_docx` with no page image; a chart it cannot read in full
