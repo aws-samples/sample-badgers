@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="BADGERS content-tree XSD explorer and source viewer.">
+<title>Content-tree XSD explorer · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+<script defer src="xsd-explorer.js"></script>
+</head>
+<body data-page="xsd-explorer">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="spine-explorer.html">← Canonical spine explorer</a></div>
+  <p class="eyebrow">Developer visual guide</p>
+  <h1>Content-tree <span>XSD explorer</span></h1>
+  <p class="sub">Browse the formal schema behind the BADGERS canonical spine. The interactive tree and source pane are derived from the repository’s primary XSD, not from an illustrative document instance.</p>
+
+  <aside class="plain biz-only"><b class="lbl">In plain terms</b><p>This is the rulebook for the canonical document record: which parts must exist, how document structure nests, and where linked findings may be attached.</p></aside>
+  <aside class="devnote dev-only"><b class="lbl">For developers</b><p>The authoritative source is <code>schemas/badgers-content-tree.xsd</code>. When this guide is served over HTTP it reads that file at view time; when opened directly from disk, its navigation tree uses the checked-in structural fallback and the raw viewer still links to the source file.</p></aside>
+
+  <section class="xsd-toolbar" aria-label="Schema source controls">
+    <div><b>Active source</b><code>schemas/badgers-content-tree.xsd</code></div>
+    <a class="spine-explorer-link" href="../../../schemas/badgers-content-tree.xsd" target="_blank" rel="noopener noreferrer">Open the actual XSD <span aria-hidden="true">↗</span></a>
+  </section>
+
+  <section class="xsd-layout" aria-label="Interactive XSD viewer">
+    <aside class="xsd-index">
+      <label for="xsd-filter">Find a declaration</label>
+      <input id="xsd-filter" type="search" placeholder="e.g., ElementType or review">
+      <p class="xsd-status" id="xsd-status">Loading the repository XSD…</p>
+      <div id="xsd-index-list"></div>
+    </aside>
+    <div class="xsd-main">
+      <article class="xsd-panel">
+        <h2>Schema structure</h2>
+        <p>The root sequence and referenced types. Repeated or recursive types are marked so the tree remains navigable.</p>
+        <div class="xsd-tree" id="xsd-tree"></div>
+      </article>
+      <article class="xsd-panel">
+        <h2 id="xsd-declaration-title">Selected declaration</h2>
+        <pre class="xsd-declaration" id="xsd-declaration">Select a declaration from the index or the structure tree.</pre>
+      </article>
+    </div>
+  </section>
+
+  <section class="xsd-panel">
+    <h2>XSD source viewer</h2>
+    <p>When available, this pane is the complete repository source. Direct-file viewing uses a structural fallback for navigation; use the embedded raw-file viewer below to inspect the authoritative source file itself.</p>
+    <pre class="xsd-source" id="xsd-source" aria-live="polite">Loading…</pre>
+    <details class="xsd-fallback">
+      <summary>View the raw XSD in an embedded repository file</summary>
+      <iframe title="Raw BADGERS content-tree XSD" src="../../../schemas/badgers-content-tree.xsd"></iframe>
+    </details>
+  </section>
+
+  <!-- Offline structural fallback derived from schemas/badgers-content-tree.xsd.
+       It makes the interactive navigation work from file://; the link and embedded
+       raw viewer above remain the authoritative source-file view. -->
+  <script id="xsd-source-snapshot" type="text/plain"><?xml version="1.0" encoding="UTF-8"?>
+<!--
+  BADGERS Content Tree Schema v2.0
+  =================================
+  Formal schema for the correlation specialist's unified_document output.
+  The content_tree structure uses PDF/UA (ISO 14289-1) tag names and mirrors
+  the nesting model of a PDF structure tree.
+
+  This is the primary interoperability schema for BADGERS — it defines the
+  document spine that downstream consumers (remediation, export, academic
+  mapping) operate on.
+
+  Namespace:  https://github.com/aws-samples/sample-badgers/schemas/content-tree
+  Version:    2.0 (September 2026, BADGERS v5.0)
+  Additive since: optional <specialist_outputs> and enrichment <specialist_ref> (November 2026).
+              Existing 2.0 documents remain valid.
+  License:    Apache-2.0
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="https://github.com/aws-samples/sample-badgers/schemas/content-tree"
+           xmlns:bct="https://github.com/aws-samples/sample-badgers/schemas/content-tree"
+           elementFormDefault="qualified">
+
+    <xs:element name="unified_document">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="metadata" type="bct:MetadataType"/>
+                <xs:element name="content_tree" type="bct:ContentTreeType"/>
+                <xs:element name="cross_reference_index" type="bct:CrossReferenceIndexType" minOccurs="0"/>
+                <xs:element name="raw_outputs" type="bct:RawOutputsType" minOccurs="0"/>
+                <xs:element name="specialist_outputs" type="bct:SpecialistOutputsType" minOccurs="0"/>
+                <xs:element name="review" type="bct:ReviewType" minOccurs="0"/>
+                <xs:element name="summary" type="xs:string" minOccurs="0"/>
+            </xs:sequence>
+            <xs:attribute name="session_id" type="xs:string" use="required"/>
+            <xs:attribute name="page" type="xs:positiveInteger" use="required"/>
+            <xs:attribute name="schema_version" type="xs:string" use="required"/>
+        </xs:complexType>
+    </xs:element>
+
+    <xs:complexType name="MetadataType">
+        <xs:sequence>
+            <xs:element name="source_image" type="xs:string"/>
+            <xs:element name="correlation_timestamp" type="xs:string"/>
+            <xs:element name="specialists_executed" type="bct:SpecialistsExecutedType"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="SpecialistsExecutedType">
+        <xs:sequence>
+            <xs:element name="specialist" maxOccurs="unbounded">
+                <xs:complexType>
+                    <xs:attribute name="name" type="xs:string" use="required"/>
+                    <xs:attribute name="s3_uri" type="xs:string" use="required"/>
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="ContentTreeType">
+        <xs:sequence>
+            <xs:element name="sect" type="bct:SectType"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="SectType">
+        <xs:sequence>
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="sect" type="bct:SectType"/>
+                <xs:element name="element" type="bct:ElementType"/>
+            </xs:choice>
+        </xs:sequence>
+        <xs:attribute name="id" type="xs:string" use="required"/>
+        <xs:attribute name="tag" type="xs:string" use="optional">
+            <xs:annotation>
+                <xs:documentation>
+                    Optional tag override for non-Sect groupings (e.g., "BlockQuote").
+                    Defaults to "Sect" if omitted.
+                </xs:documentation>
+            </xs:annotation>
+        </xs:attribute>
+    </xs:complexType>
+
+    <xs:complexType name="ElementType">
+        <xs:sequence>
+            <xs:element name="text" type="xs:string" minOccurs="0"/>
+            <xs:element name="alt_text" type="xs:string" minOccurs="0"/>
+            <xs:element name="caption" type="xs:string" minOccurs="0"/>
+            <xs:element name="inline" type="bct:InlineType" minOccurs="0"/>
+            <xs:element name="children" type="bct:ChildrenType" minOccurs="0"/>
+            <xs:element name="enrichments" type="bct:EnrichmentsType" minOccurs="0"/>
+        </xs:sequence>
+        <xs:attribute name="id" type="xs:string" use="required"/>
+        <xs:attribute name="tag" type="bct:PdfUaTagEnum" use="required"/>
+        <xs:attribute name="order" type="xs:nonNegativeInteger" use="optional"/>
+        <xs:attribute name="page" type="xs:positiveInteger" use="optional"/>
+        <xs:attribute name="placement" type="bct:PlacementEnum" use="optional"/>
+        <xs:attribute name="scope" type="bct:ScopeEnum" use="optional">
+            <xs:annotation>
+                <xs:documentation>Required for TH elements. "Column" or "Row".</xs:documentation>
+            </xs:annotation>
+        </xs:attribute>
+        <xs:attribute name="ref" type="xs:string" use="optional">
+            <xs:annotation>
+                <xs:documentation>
+                    Cross-reference to another element ID.
+                    Used by Reference (→ Note), Caption (→ Figure/Table).
+                </xs:documentation>
+            </xs:annotation>
+        </xs:attribute>
+        <xs:attribute name="parent_ref" type="xs:string" use="optional"/>
+        <xs:attribute name="lang" type="xs:string" use="optional"/>
+    </xs:complexType>
+
+    <xs:complexType name="InlineType">
+        <xs:sequence>
+            <xs:element name="element" type="bct:ElementType" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="ChildrenType">
+        <xs:sequence>
+            <xs:element name="element" type="bct:ElementType" maxOccurs="unbounded"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="EnrichmentsType">
+        <xs:sequence>
+            <xs:element name="chart" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType mixed="true">
+                    <xs:sequence><xs:any processContents="lax" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+                    <xs:attribute name="ref" type="xs:string"/><xs:attribute name="type" type="xs:string"/><xs:attribute name="category" type="xs:string"/>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="table" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType mixed="true">
+                    <xs:sequence><xs:any processContents="lax" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+                    <xs:attribute name="ref" type="xs:string"/>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="diagram" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType mixed="true">
+                    <xs:sequence><xs:any processContents="lax" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+                    <xs:attribute name="ref" type="xs:string"/>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="cross_reference" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="relationship" type="xs:string" minOccurs="0"/>
+                        <xs:element name="evidence" type="xs:string" minOccurs="0"/>
+                    </xs:sequence>
+                    <xs:attribute name="target" type="xs:string"/><xs:attribute name="type" type="xs:string"/>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="keyword_topic" minOccurs="0">
+                <xs:complexType><xs:sequence><xs:element name="keyword" type="xs:string" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+            </xs:element>
+            <xs:element name="grounded_to_text" minOccurs="0">
+                <xs:complexType><xs:sequence><xs:element name="ref" maxOccurs="unbounded">
+                    <xs:complexType><xs:sequence><xs:element name="evidence" type="xs:string" minOccurs="0"/></xs:sequence>
+                        <xs:attribute name="element" type="xs:string"/><xs:attribute name="relationship" type="xs:string"/>
+                    </xs:complexType>
+                </xs:element></xs:sequence></xs:complexType>
+            </xs:element>
+            <xs:element name="specialist_ref" minOccurs="0" maxOccurs="unbounded">
+                <xs:annotation><xs:documentation>Anchors a specialist result to this element when it has no dedicated enrichment.</xs:documentation></xs:annotation>
+                <xs:complexType>
+                    <xs:attribute name="specialist" type="xs:string" use="required"/>
+                    <xs:attribute name="ref" type="xs:string"/><xs:attribute name="relationship" type="xs:string"/>
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="CrossReferenceIndexType">
+        <xs:sequence>
+            <xs:element name="by_chart" minOccurs="0"><xs:complexType><xs:sequence><xs:element name="chart" maxOccurs="unbounded"><xs:complexType>
+                <xs:attribute name="ref" type="xs:string"/><xs:attribute name="grounded_to" type="xs:string"/><xs:attribute name="referenced_by" type="xs:string"/><xs:attribute name="illustrates" type="xs:string"/>
+            </xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+            <xs:element name="by_table" minOccurs="0"><xs:complexType><xs:sequence><xs:element name="table" maxOccurs="unbounded"><xs:complexType>
+                <xs:attribute name="ref" type="xs:string"/><xs:attribute name="grounded_to" type="xs:string"/><xs:attribute name="referenced_by" type="xs:string"/>
+            </xs:complexType></xs:element></xs:sequence></xs:complexType></xs:element>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="SpecialistOutputsType">
+        <xs:sequence><xs:element name="specialist_output" type="bct:SpecialistOutputType" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+        <xs:attribute name="count" type="xs:nonNegativeInteger"/>
+    </xs:complexType>
+    <xs:complexType name="SpecialistOutputType" mixed="true">
+        <xs:sequence><xs:any namespace="##any" processContents="lax" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+        <xs:attribute name="name" type="xs:string" use="required"/><xs:attribute name="s3_uri" type="xs:string" use="required"/>
+        <xs:attribute name="type" type="xs:string" use="optional"/><xs:attribute name="confidence" type="xs:string" use="optional"/>
+        <xs:attribute name="bytes" type="xs:nonNegativeInteger" use="optional"/><xs:attribute name="reason" type="xs:string" use="optional"/>
+        <xs:attribute name="status" use="required"><xs:simpleType><xs:restriction base="xs:string">
+            <xs:enumeration value="attached"/><xs:enumeration value="raw"/><xs:enumeration value="unparsed"/><xs:enumeration value="omitted"/><xs:enumeration value="unreadable"/>
+        </xs:restriction></xs:simpleType></xs:attribute>
+    </xs:complexType>
+
+    <xs:complexType name="ReviewType">
+        <xs:sequence>
+            <xs:element name="confidence_assessment" type="bct:ConfidenceAssessmentType" minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="human_review_flags" type="bct:HumanReviewFlagsType" minOccurs="0"/>
+        </xs:sequence>
+    </xs:complexType>
+    <xs:complexType name="ConfidenceAssessmentType">
+        <xs:all>
+            <xs:element name="task_confidence" type="bct:UnitIntervalType"/>
+            <xs:element name="confidence_rationale" type="xs:string" minOccurs="0"/>
+            <xs:element name="human_review_flags" type="bct:HumanReviewFlagsType" minOccurs="0"/>
+            <xs:element name="extraction_gaps" type="bct:ExtractionGapsType" minOccurs="0"/>
+            <xs:element name="quality_factors" type="bct:QualityFactorsType" minOccurs="0"/>
+        </xs:all>
+        <xs:attribute name="specialist" type="xs:string" use="optional"/>
+    </xs:complexType>
+    <xs:complexType name="HumanReviewFlagsType"><xs:sequence><xs:element name="flag" type="bct:HumanReviewFlagType" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+    <xs:complexType name="HumanReviewFlagType">
+        <xs:sequence>
+            <xs:element name="region_id" type="xs:string"/><xs:element name="location" type="xs:string" minOccurs="0"/>
+            <xs:element name="region" type="bct:RegionBoxType" minOccurs="0"/><xs:element name="task" type="bct:ReviewTaskEnum" minOccurs="0"/>
+            <xs:element name="concern" type="xs:string"/><xs:element name="resolution" type="xs:string" minOccurs="0"/>
+        </xs:sequence>
+        <xs:attribute name="status" type="bct:FlagStatusEnum" use="optional" default="open"/>
+    </xs:complexType>
+    <xs:complexType name="RegionBoxType">
+        <xs:attribute name="x1" type="bct:UnitIntervalType" use="required"/><xs:attribute name="y1" type="bct:UnitIntervalType" use="required"/>
+        <xs:attribute name="x2" type="bct:UnitIntervalType" use="required"/><xs:attribute name="y2" type="bct:UnitIntervalType" use="required"/>
+    </xs:complexType>
+    <xs:complexType name="ExtractionGapsType"><xs:sequence><xs:element name="gap" type="xs:string" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+    <xs:complexType name="QualityFactorsType"><xs:all>
+        <xs:element name="image_quality" type="xs:string" minOccurs="0"/><xs:element name="legibility" type="xs:string" minOccurs="0"/>
+        <xs:element name="structural_complexity" type="xs:string" minOccurs="0"/><xs:element name="content_density" type="xs:string" minOccurs="0"/>
+    </xs:all></xs:complexType>
+
+    <xs:simpleType name="UnitIntervalType"><xs:restriction base="xs:decimal"><xs:minInclusive value="0"/><xs:maxInclusive value="1"/></xs:restriction></xs:simpleType>
+    <xs:simpleType name="FlagStatusEnum"><xs:restriction base="xs:string"><xs:enumeration value="open"/><xs:enumeration value="resolved"/></xs:restriction></xs:simpleType>
+    <xs:simpleType name="ReviewTaskEnum"><xs:restriction base="xs:string"><xs:enumeration value="transcribe"/><xs:enumeration value="assign_rows"/></xs:restriction></xs:simpleType>
+
+    <xs:complexType name="RawOutputsType">
+        <xs:sequence><xs:element name="output" maxOccurs="unbounded"><xs:complexType>
+            <xs:attribute name="specialist" type="xs:string" use="required"/><xs:attribute name="s3_uri" type="xs:string" use="required"/>
+        </xs:complexType></xs:element></xs:sequence>
+    </xs:complexType>
+
+    <xs:simpleType name="PdfUaTagEnum">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="Document"/><xs:enumeration value="Sect"/>
+            <xs:enumeration value="H1"/><xs:enumeration value="H2"/><xs:enumeration value="H3"/><xs:enumeration value="H4"/><xs:enumeration value="H5"/><xs:enumeration value="H6"/>
+            <xs:enumeration value="P"/><xs:enumeration value="Span"/><xs:enumeration value="Quote"/><xs:enumeration value="BlockQuote"/>
+            <xs:enumeration value="L"/><xs:enumeration value="LI"/><xs:enumeration value="Lbl"/><xs:enumeration value="LBody"/>
+            <xs:enumeration value="Table"/><xs:enumeration value="THead"/><xs:enumeration value="TBody"/><xs:enumeration value="TFoot"/><xs:enumeration value="TR"/><xs:enumeration value="TH"/><xs:enumeration value="TD"/>
+            <xs:enumeration value="Figure"/><xs:enumeration value="Caption"/><xs:enumeration value="Formula"/><xs:enumeration value="Code"/>
+            <xs:enumeration value="Link"/><xs:enumeration value="Reference"/><xs:enumeration value="Note"/><xs:enumeration value="BibEntry"/>
+            <xs:enumeration value="TOC"/><xs:enumeration value="TOCI"/><xs:enumeration value="Artifact"/>
+        </xs:restriction>
+    </xs:simpleType>
+    <xs:simpleType name="PlacementEnum"><xs:restriction base="xs:string"><xs:enumeration value="Inline"/><xs:enumeration value="Block"/></xs:restriction></xs:simpleType>
+    <xs:simpleType name="ScopeEnum"><xs:restriction base="xs:string"><xs:enumeration value="Column"/><xs:enumeration value="Row"/></xs:restriction></xs:simpleType>
+</xs:schema></script>
+
+  <nav class="pathnav" id="pathnav" aria-label="Guide path navigation"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. The XSD linked here is the repository source; consult the pinned deployment release when verifying a deployed runtime.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong> Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+</body>
+</html>

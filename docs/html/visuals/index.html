@@ -26,14 +26,66 @@
   </div>
 </header>
 <main class="wrap">
-  <p class="eyebrow">Visual guides</p>
-  <h1>See how BADGERS works, <span>at the depth your role needs.</span></h1>
-  <p class="sub">Interactive diagrams for choosing a product, following a document through the system, and understanding where state, artifacts, and responsibilities live. Take the short business path or the in-depth developer path.</p>
+  <section class="hub-hero">
+    <div>
+      <p class="eyebrow">Visual guides</p>
+      <p class="hub-role biz-only">Business view</p>
+      <p class="hub-role dev-only">Developer view</p>
+      <h1><span class="biz-only">Follow the outcome,</span><span class="dev-only">Build from the contract,</span> <span>one clear guide at a time.</span></h1>
+      <p class="sub biz-only">A short, decision-oriented path for choosing the right BADGERS product, understanding a document result, and knowing what your team owns.</p>
+      <p class="sub dev-only">A build-ordered path through product boundaries, routing, the canonical contract, release-pinned configuration, artifacts, isolation, and recovery.</p>
+      <p class="hub-switch-note">Use the Business / Developer switch above to change the path—not just the wording.</p>
+    </div>
+    <aside class="hub-hero-card biz-only">
+      <span>YOUR PATH</span>
+      <strong>6 guides</strong>
+      <p>Choose a product, see how a document becomes a reviewable result, then understand ownership and recovery.</p>
+    </aside>
+    <aside class="hub-hero-card dev-only">
+      <span>YOUR PATH</span>
+      <strong>12 guides</strong>
+      <p>Move from product selection through schema, artifacts, configuration, tenancy, and operational recovery.</p>
+    </aside>
+  </section>
+
   <div class="tracks">
-    <section class="track business" aria-labelledby="t-business"><h2 id="t-business">Business path</h2><p>Six short visual explainers: which product fits, how a document becomes a reviewable result, and how ownership and failures are handled. Plain-language summaries first; technical detail stays out of the way.</p><ol class="index"><li><a href="product-choice.html?role=business"><b>Product choice guide</b><small>Choose Full, Headless, or Specialists from the integration and operational needs.</small></a></li><li><a href="product-workflows.html?role=business"><b>Product workflow profiles</b><small>Interactive: watch how work flows through each product and what you own.</small></a></li><li><a href="lifecycle.html?role=business"><b>Document lifecycle map</b><small>Follow DOCX, PPTX, and XLSX files from intake to canonical result and report.</small></a></li><li><a href="capability-matrix.html?role=business"><b>Profile capability matrix</b><small>Compare what each product deploys — and what it intentionally leaves out.</small></a></li><li><a href="tenant-isolation.html?role=business"><b>Tenant isolation flow</b><small>Interactive: see how ownership and identity are checked, and what gets refused.</small></a></li><li><a href="failure-recovery.html?role=business"><b>Failure and recovery flow</b><small>How failures are retained as evidence, safely re-run, and cleaned up.</small></a></li></ol></section>
-    <section class="track developer" aria-labelledby="t-developer"><h2 id="t-developer">Developer path</h2><p>Ten guides in build order: choose a boundary, understand what each profile deploys, then follow routing, contracts, artifacts, configuration pinning, isolation, and recovery. Includes example payloads, repository paths, and commands.</p><ol class="index"><li><a href="product-choice.html?role=developer"><b>Product choice guide</b><small>Choose Full, Headless, or Specialists from the integration and operational needs.</small></a></li><li><a href="capability-matrix.html?role=developer"><b>Profile capability matrix</b><small>Compare what each product deploys — and what it intentionally leaves out.</small></a></li><li><a href="product-workflows.html?role=developer"><b>Product workflow profiles</b><small>Interactive: watch how work flows through each product and what you own.</small></a></li><li><a href="specialist-composition.html?role=developer"><b>Specialist composition map</b><small>How packs, direct selection, and container requirements fit together.</small></a></li><li><a href="lifecycle.html?role=developer"><b>Document lifecycle map</b><small>Follow DOCX, PPTX, and XLSX files from intake to canonical result and report.</small></a></li><li><a href="headless-timeline.html?role=developer"><b>Headless request timeline</b><small>The accepted response, private durable operation, and terminal pointer manifest.</small></a></li><li><a href="artifact-lineage.html?role=developer"><b>Artifact lineage explorer</b><small>How source, job records, results, reports, and packages relate.</small></a></li><li><a href="config-release.html?role=developer"><b>Configuration release flow</b><small>A private content-addressed runtime release versus a Git source release.</small></a></li><li><a href="tenant-isolation.html?role=developer"><b>Tenant isolation flow</b><small>Interactive: see how ownership and identity are checked, and what gets refused.</small></a></li><li><a href="failure-recovery.html?role=developer"><b>Failure and recovery flow</b><small>How failures are retained as evidence, safely re-run, and cleaned up.</small></a></li></ol></section>
+    <section class="track business" aria-labelledby="t-business">
+      <div class="track-head">
+        <div><p class="track-kicker">Business journey</p><h2 id="t-business">Understand what BADGERS delivers</h2><p>Start with the product choice, then follow a document to a reviewable result and the controls around it.</p></div>
+        <p class="guide-count"><b>6</b> visual guides</p>
+      </div>
+      <ol class="index">
+        <li><a href="product-choice.html?role=business"><span class="tag">Start here</span><b>Product choice guide</b><small>Choose Full, Headless, or Specialists from the integration and operational needs.</small></a></li>
+        <li><a href="product-workflows.html?role=business"><b>Product workflow profiles</b><small>Watch how work flows through each product and what your team owns.</small></a></li>
+        <li><a href="lifecycle.html?role=business"><b>Document lifecycle map</b><small>Follow PDF, DOCX, PPTX, and XLSX files from intake to canonical result and report.</small></a></li>
+        <li><a href="capability-matrix.html?role=business"><b>Profile capability matrix</b><small>Compare what each product deploys—and what it intentionally leaves out.</small></a></li>
+        <li><a href="tenant-isolation.html?role=business"><b>Tenant isolation flow</b><small>See how ownership and identity are checked, and what gets refused.</small></a></li>
+        <li><a href="failure-recovery.html?role=business"><b>Failure and recovery flow</b><small>See how failures are retained as evidence, safely re-run, and cleaned up.</small></a></li>
+      </ol>
+    </section>
+
+    <section class="track developer" aria-labelledby="t-developer">
+      <div class="track-head">
+        <div><p class="track-kicker">Developer journey</p><h2 id="t-developer">Implement the system in dependency order</h2><p>Begin with the product boundary, then follow the concrete contracts and operational pieces that make the result durable.</p></div>
+        <p class="guide-count"><b>12</b> visual guides</p>
+      </div>
+      <ol class="index">
+        <li><a href="product-choice.html?role=developer"><span class="tag">Start here</span><b>Product choice guide</b><small>Choose Full, Headless, or Specialists from the integration and operational needs.</small></a></li>
+        <li><a href="capability-matrix.html?role=developer"><b>Profile capability matrix</b><small>Compare what each product deploys—and what it intentionally leaves out.</small></a></li>
+        <li><a href="product-workflows.html?role=developer"><b>Product workflow profiles</b><small>Watch how work flows through each product and what your team owns.</small></a></li>
+        <li><a href="specialist-composition.html?role=developer"><b>Specialist composition map</b><small>See how packs, direct selection, and container requirements fit together.</small></a></li>
+        <li><a href="lifecycle.html?role=developer"><b>Document lifecycle map</b><small>Follow PDF, DOCX, PPTX, and XLSX files from intake to canonical result and report.</small></a></li>
+        <li><a href="spine-explorer.html?role=developer"><b>Canonical spine explorer</b><small>Inspect the schema contract, full illustrative XML, and evidence behind a correlated claim.</small></a></li>
+        <li><a href="xsd-explorer.html?role=developer"><b>Content-tree XSD explorer</b><small>Browse the authoritative schema structure and its complete source file.</small></a></li>
+        <li><a href="headless-timeline.html?role=developer"><b>Headless request timeline</b><small>Follow the accepted response, private operation, and terminal pointer manifest.</small></a></li>
+        <li><a href="artifact-lineage.html?role=developer"><b>Artifact lineage explorer</b><small>See how source, job records, results, reports, and packages relate.</small></a></li>
+        <li><a href="config-release.html?role=developer"><b>Configuration release flow</b><small>Separate the private content-addressed runtime release from Git source release.</small></a></li>
+        <li><a href="tenant-isolation.html?role=developer"><b>Tenant isolation flow</b><small>See how ownership and identity are checked, and what gets refused.</small></a></li>
+        <li><a href="failure-recovery.html?role=developer"><b>Failure and recovery flow</b><small>See how failures are retained as evidence, safely re-run, and cleaned up.</small></a></li>
+      </ol>
+    </section>
   </div>
-  <div class="callout">Every page has both views. Use the <b>Business / Developer</b> switch in the top bar to move between them without leaving the page. Click diagram boxes to open an example.</div>
+  <div class="callout hub-callout"><b>One path at a time.</b> Each guide still supports both views, but this hub only presents the learning path for the mode currently selected above.</div>
 </main>
 <footer class="shell legal-footer">
   <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are

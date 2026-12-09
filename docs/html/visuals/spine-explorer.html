@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Canonical spine explorer — inspect illustrative BADGERS document structure and evidence correlation.">
+<title>Canonical spine explorer · BADGERS</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
+<link rel="stylesheet" href="visuals.css">
+<script defer src="visuals.js"></script>
+<script defer src="spine-explorer.js"></script>
+</head>
+<body data-page="spine-explorer">
+<header class="topbar">
+  <div class="shell nav">
+    <a class="brand" href="../index.html"><span class="brand-mark">🦡</span> BADGERS <span>· Visual guides</span></a>
+    <nav class="nav-links" aria-label="Site navigation">
+      <a href="../index.html">Audience</a>
+      <a href="../business/index.html">Business overview</a>
+      <a href="../developer/index.html">Developer overview</a>
+      <a href="index.html">Visual guides</a>
+      <div class="role-switch" role="group" aria-label="Choose your view">
+        <button type="button" data-role="business" aria-pressed="true">Business</button>
+        <button type="button" data-role="developer" aria-pressed="false">Developer</button>
+      </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="crumb"><a href="lifecycle.html">← Document lifecycle map</a></div>
+  <p class="eyebrow">Developer visual guide</p>
+  <h1>Canonical spine <span>explorer</span></h1>
+  <p class="sub">Inspect how one document becomes a canonical BADGERS result: the stable structural contract, the selected document instance, and the evidence that supports a decision-ready claim.</p>
+
+  <aside class="plain biz-only"><b class="lbl">In plain terms</b><p>The spine is the trustworthy record BADGERS keeps about a document. It preserves what the source actually says, then links any optional visual finding back to the source rather than silently replacing it.</p></aside>
+  <aside class="devnote dev-only"><b class="lbl">For developers</b><p>These are sanitized, illustrative XML instances. They explain the <code>unified_document</code>/<code>content_tree</code> model and provenance relationships; deployed contracts, release-pinned schemas, and processor outputs remain authoritative.</p></aside>
+
+  <section class="spine-controls" aria-label="Choose an illustrative document">
+    <label for="spine-example-select">Illustrative document
+      <select id="spine-example-select">
+        <option value="pdf">PDF — invoice with a handwritten exception</option>
+        <option value="docx">DOCX — quarterly renewal policy</option>
+        <option value="pptx">PPTX — operating-review slide</option>
+        <option value="xlsx">XLSX — forecast with an embedded map</option>
+      </select>
+    </label>
+    <p class="spine-summary" id="spine-example-summary"></p>
+  </section>
+  <p class="xsd-jump"><a href="xsd-explorer.html?role=developer">Need the formal contract instead of an example? Open the actual content-tree XSD explorer <span aria-hidden="true">→</span></a></p>
+
+  <section class="spine-explorer-grid" aria-label="Schema anatomy and selected instance">
+    <article class="spine-explorer-card">
+      <h2>1. Canonical contract anatomy</h2>
+      <p>One ordered, attributable document structure. Enrichments attach to the fact they support; they do not become a second competing document.</p>
+      <ul class="schema-tree">
+        <li><code>unified_document</code>
+          <ul>
+            <li><code>metadata</code> — source, mode, provenance</li>
+            <li><code>content_tree</code> — ordered semantic structure</li>
+            <li><code>enrichments</code> — bounded supporting findings</li>
+            <li><code>review</code> — optional confidence and flags</li>
+          </ul>
+        </li>
+      </ul>
+    </article>
+    <article class="spine-explorer-card">
+      <h2>2. Selected document instance</h2>
+      <p>Expand the tree to see the source facts and the distinct evidence references preserved for this example.</p>
+      <div class="instance-tree" id="spine-instance-tree"></div>
+    </article>
+  </section>
+
+  <section class="spine-explorer-card">
+    <h2>3. Complete illustrative XML</h2>
+    <p>This is the complete example behind the lifecycle modal, formatted with XML syntax highlighting for inspection.</p>
+    <pre class="spine-explorer-xml" id="spine-explorer-xml"></pre>
+  </section>
+
+  <section class="spine-explorer-card">
+    <h2>4. From source evidence to an answer</h2>
+    <p>The correlation view makes the provenance boundary explicit: native structure remains authoritative, while optional visual evidence can add a separate, cited fact.</p>
+    <div id="spine-correlation"></div>
+    <p class="spine-note">An enrichment is not permission to overwrite a native fact. If the source and the enrichment disagree, the disagreement belongs in the result or review trail for the workflow to resolve.</p>
+  </section>
+
+  <nav class="pathnav" id="pathnav" aria-label="Guide path navigation"></nav>
+</main>
+<footer class="shell legal-footer">
+  <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+  <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
+  <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong> Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
+</footer>
+</body>
+</html>
