@@ -151,11 +151,14 @@ details outputs are supporting evidence and may preserve a gap rather than
 invent a conclusion. This path is an opt-in Headless workflow; it does not
 change the Full chat workflow or direct Specialists invocation.
 
-There is intentionally no agentic-native XLSX template. A workbook is one
-canonical result containing multiple sheets. Its embedded images are useful
-object evidence but cannot stand in for a rendered sheet's grid, formulas,
-charts, shapes, and layout. `native-xlsx-analysis` remains supported while a
-faithful bounded sheet/region renderer is designed and tested.
+XLSX uses `native-xlsx-analysis`, rather than the page-oriented supervisor
+template. The processor reads the workbook natively, detects eligible embedded
+raster pictures, and sends each original image payload as a bounded individual
+Vision request with its native workbook context. The resulting picture
+descriptions enrich the one canonical workbook result; cells, formulas, charts,
+and OOXML object relationships remain authoritative. A future sheet/region
+renderer could add sheet-wide visual reasoning, but it is not required for
+embedded-picture Vision enrichment.
 
 ## Before you start
 

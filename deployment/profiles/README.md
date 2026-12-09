@@ -58,10 +58,11 @@ Transaction Search, and WebSocket handler registration. Its default routing
 includes the agentic PDF/image workflow and, when their default processors are
 selected, agentic-native DOCX and PPTX workflows. Those preserve valid native
 spines and route only declared visual-risk pages/slides through sentinel,
-supervisor, and constrained-details evidence. XLSX remains a separately
-selected native workbook workflow until a faithful sheet/region renderer
-supports agentic supervision. Container build and ECR requirements are derived
-automatically from selection.
+supervisor, and constrained-details evidence. XLSX is a separately selected
+native workbook workflow: its own processor extracts eligible embedded raster
+images and enriches the canonical workbook result with bounded per-image Vision
+evidence. It does not need, or enter, the page-oriented supervisor template.
+Container build and ECR requirements are derived automatically from selection.
 
 Headless stages only the shared agent/prompt core and the selected
 specialists' schemas, manifests, and prompts before uploading configuration.
