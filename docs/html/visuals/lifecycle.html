@@ -29,7 +29,7 @@
   <div class="crumb"><a href="index.html">← Visual guides</a></div>
   <p class="eyebrow">Visual guide</p>
   <h1>Document <span>lifecycle map</span></h1>
-  <p class="sub">A document is not flattened into an image by default. BADGERS first preserves the strongest available structure, then adds only the evidence needed to answer the task. Follow one realistic DOCX, PPTX, or XLSX file from upload through the canonical result and report.</p>
+  <p class="sub">A document is not flattened into an image by default. BADGERS first preserves the strongest available structure, then adds only the evidence needed to answer the task. Follow realistic PDF, DOCX, PPTX, and XLSX files from upload through the canonical result and report.</p>
   <div class="role-chips"><span class="chip business">Business path</span><span class="chip developer">Developer path</span></div>
 <aside class="plain biz-only"><b class="lbl">In plain terms</b><p>BADGERS reads a document’s <b>own structure first</b> — headings and tables in Word, shapes on a slide, formulas in a workbook — and adds OCR or vision only for facts that can be seen but not read. The report points back to the evidence behind every claim.</p></aside><aside class="devnote dev-only"><b class="lbl">For developers</b><p>Routing is deterministic by file type and selected workflow. The concrete handoff records (route, canonical spine, evidence URIs) are shown near the bottom of this page. Tracked XLSX artifacts belong under <code>results/&lt;owner&gt;/&lt;job&gt;/xlsx/…</code>, never <code>temp/</code>.</p></aside><div>
 
@@ -70,10 +70,39 @@
     </section>
 
     <section aria-label="Document-type scenarios">
+      <h2 class="section-title">See the evidence path for each document type</h2>
+      <p class="section-intro">Each example starts with the source document, shows the native facts BADGERS retains, and ends with the canonical spine used to support the answer.</p>
+      <article class="scenario pdf">
+        <div class="scenario-preview">
+          <div class="pdf-preview" aria-label="Illustrative PDF invoice preview">
+            <div class="pdf-page-title"></div><div class="pdf-page-rule short"></div>
+            <div class="pdf-page-rule"></div><div class="pdf-page-rule"></div>
+            <div class="pdf-table"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="pdf-note">review tax</div>
+          </div>
+          <div class="scenario-actions"><button class="view-example" type="button" data-scenario-example="pdf" aria-haspopup="dialog">View example <span aria-hidden="true">↗</span></button></div>
+        </div>
+        <div>
+          <h2>PDF — supplier invoice with a scanned exception note</h2>
+          <p><strong>Scenario:</strong> An invoice has a digital text layer, line-item table, totals, and a handwritten “review tax” note beside the total. The question is: “What is due, and does the note change the approval outcome?”</p>
+          <div class="scenario-grid">
+            <div class="fact"><b>Native parse sees</b><span>When a reliable text layer exists: text, coordinates, fonts, images, vector objects, and tagged structure. A scan without that layer begins as a rendered page and classification evidence.</span></div>
+            <div class="fact"><b>Canonical spine</b><span>A trustworthy native page can remain <code>native_pdf</code>. A scanned or visually meaningful page receives the existing full-text, elements, and correlation canonical spine.</span></div>
+            <div class="fact"><b>Conditional enrichment</b><span>For visual ambiguity, the page can collect fast sentinel evidence, bounded OCR hints, and selective details analysis before correlation; none replaces the canonical result on its own.</span></div>
+            <div class="fact"><b>Useful answer</b><span>“USD 4,218.72 is due; the handwritten note requests a tax review, so approval remains pending,” with the total and note evidence kept distinct.</span></div>
+          </div>
+          <div class="mini-flow"><span>PDF upload</span><em>→</em><span>native inspection or page render</span><em>→</em><span>bounded evidence plan</span><em>→</em><span>canonical spine</span><em>→</em><span>report</span></div>
+          <div class="node good"><b>Why PDF takes two possible evidence paths</b><small>A PDF may contain reliable digital structure, scanned pixels, or both. BADGERS retains native facts where they are trustworthy and asks visual tools only about missing or pixel-only facts.</small></div>
+        </div>
+      </article>
+
       <article class="scenario docx">
-        <div class="doc-preview" aria-label="Illustrative DOCX page preview">
-          <div class="doc-page-head"></div><div class="doc-page-sub"></div>
-          <div class="doc-columns"><i></i><i></i></div>
+        <div class="scenario-preview">
+          <div class="doc-preview" aria-label="Illustrative DOCX page preview">
+            <div class="doc-page-head"></div><div class="doc-page-sub"></div>
+            <div class="doc-columns"><i></i><i></i></div>
+          </div>
+          <div class="scenario-actions"><button class="view-example" type="button" data-scenario-example="docx" aria-haspopup="dialog">View example <span aria-hidden="true">↗</span></button></div>
         </div>
         <div>
           <h2>DOCX — quarterly policy with headings, lists, and tables</h2>
@@ -90,9 +119,12 @@
       </article>
 
       <article class="scenario pptx">
-        <div class="ppt-slide" aria-label="Illustrative PPTX slide preview">
-          <div class="ppt-title"></div><div class="ppt-sub"></div><div class="ppt-tag"></div>
-          <div class="ppt-chart"><i></i><i></i><i></i><i></i></div>
+        <div class="scenario-preview">
+          <div class="ppt-slide" aria-label="Illustrative PPTX slide preview">
+            <div class="ppt-title"></div><div class="ppt-sub"></div><div class="ppt-tag"></div>
+            <div class="ppt-chart"><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="scenario-actions"><button class="view-example" type="button" data-scenario-example="pptx" aria-haspopup="dialog">View example <span aria-hidden="true">↗</span></button></div>
         </div>
         <div>
           <h2>PPTX — operating review slide with chart and callout</h2>
@@ -109,8 +141,11 @@
       </article>
 
       <article class="scenario xlsx">
+        <div class="scenario-preview">
         <div class="sheet" aria-label="Illustrative XLSX worksheet preview">
           <div class="sheet-head"></div><div class="sheet-grid"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="scenario-actions"><button class="view-example" type="button" data-scenario-example="xlsx" aria-haspopup="dialog">View example <span aria-hidden="true">↗</span></button></div>
         </div>
         <div>
           <h2>XLSX — revenue forecast workbook with formulas and an embedded image</h2>
@@ -127,6 +162,7 @@
       </article>
     </section>
 
+    <h2 class="section-title">How the system chooses the next bounded step</h2>
     <section class="grid" aria-label="How routing makes its decision">
       <article class="card">
         <h2>How the route is chosen</h2>
@@ -183,12 +219,23 @@
       </div>
     </section>
 
+    <h2 class="section-title">Guardrails that keep evidence trustworthy</h2>
     <section class="guardrails" aria-label="Lifecycle guardrails">
       <article><b>Canonical does not mean unreviewed</b>A moderate-risk native page can be marked for deterministic review without automatically creating an image or invoking a model.</article>
       <article><b>Visual analysis is explicit</b>Pages without a trustworthy native spine enter the visual workflow, where evidence is correlated before it becomes canonical.</article>
       <article><b>Evidence stays attributable</b>Each private artifact is tied to its job path and ordered source record, so report claims can be traced to the native facts or enrichment that support them.</article>
     </section>
     <div class="callout">Shorthand: <strong>parse first, enrich precisely, report with provenance.</strong> Use the three scenarios to show why the same question may inspect a DOCX heading, a PPTX connector, or an XLSX formula before considering a visual model.</div>
+
+    <dialog class="scenario-modal" id="scenario-example-modal" aria-labelledby="scenario-example-title">
+      <article class="scenario-modal-card">
+        <header class="scenario-modal-header">
+          <div id="scenario-example-heading"></div>
+          <button class="scenario-modal-close" type="button" aria-label="Close example">×</button>
+        </header>
+        <div class="scenario-modal-body" id="scenario-example-content"></div>
+      </article>
+    </dialog>
   </div>
   <nav class="pathnav" id="pathnav" aria-label="Learning path"></nav>
 </main>

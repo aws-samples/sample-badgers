@@ -109,6 +109,7 @@ also private by default; public UI access is an explicit deployment choice.
 | Invoke analyzers directly from AWS code | [BADGERS Specialists](badger-specialists/README.md) |
 | Understand document intake and specialist execution | [Lambda specialists](deployment/lambdas/LAMBDA_SPECIALISTS.md) |
 | Use or operate the browser UI | [UI guide](ui/UI_README.md) |
+| Follow product, evidence, and implementation flows visually | [Visual guides](docs/html/visuals/index.html) |
 | Change agent behavior or build the runtime image | [Runtime guide](deployment/runtime/RUNTIME_README.md) |
 | Author prompts and specialist manifests | [Prompting system](deployment/s3_files/prompts/PROMPTING_SYSTEM_README.md) |
 | Consume BADGERS structural output | [Schema and vocabulary](schemas/VOCABULARY.md) |

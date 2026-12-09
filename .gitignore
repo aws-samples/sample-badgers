@@ -108,6 +108,8 @@ deployment/custom_specialists/*
 # Security scan reports
 .security-reports/
 
+# Locally generated presentation artifacts are retained only in .archive/.
+docs/presentations/
 
 # Coding-agent files installed from coding-agent/ by coding-agent/install.py.
 # The committed source of truth is coding-agent/; the root AGENTS.md is committed directly.
