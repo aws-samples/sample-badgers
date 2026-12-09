@@ -926,6 +926,10 @@
           If a request omits the workflow ID, it is chosen from the source content type; an explicit workflow ID always
           wins. A template exists only after its processor is selected, and the Specialists product has no workflow
           runner and so no routing template.</li>
+        <li><strong>Excel.</strong> <code>xlsx_processor</code> preserves the native workbook spine, then extracts each
+          eligible embedded raster picture from OOXML and submits its original bytes as a bounded per-picture Vision
+          request. Picture descriptions are additive evidence; cells, formulas, charts, and object anchors remain
+          authoritative. This native workflow does not require a rendered-sheet or page-supervisor route.</li>
         <li><strong>PowerPoint.</strong> <code>pptx_processor</code> reads each slide into objects in slide coordinates
           (group scaling, rotation, one stacking order), reads charts, SmartArt, equations, tables and connectors from the
           file, and scores a slide only by what is present and unreadable. It describes each visible picture from its

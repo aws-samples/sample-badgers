@@ -70,9 +70,11 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   parallel within a time budget; native charts are read as data, not pictures), and the
   analyzed pictures are stored under `pictures/` beside `workbook-analysis.json` so the report's
   Pictures tab can show them. The report's "Vision not invoked" text applies to PDF/DOCX only.
-  Do not route XLSX into `agentic_native_document` until a faithful bounded
-  sheet/region renderer exists: embedded picture bytes do not represent sheet
-  layout.
+  Keep XLSX on `native-xlsx-analysis`: it extracts each eligible embedded raster
+  image from OOXML and sends it as a bounded per-picture Vision request while
+  native workbook facts remain canonical. The page-oriented supervisor path is
+  not its execution model; a sheet/region renderer is only optional future
+  sheet-wide visual enrichment.
 - **DOCX native charts; LibreOffice on Lambda.** `docx_processor` reads a native Word chart's type, title and series
   (categories and values) from `word/charts/chartN.xml` and emits them as text plus a `chart` enrichment, so a page
   whose only visual is a fully read chart routes `native_docx` with no page image; a chart it cannot read in full

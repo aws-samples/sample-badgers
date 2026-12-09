@@ -26,6 +26,6 @@ paths:
   produce supporting evidence only. Keep a native DOCX/PPTX spine or the PDF/image correlation result canonical; do not
   let a model overwrite it. Details delegation is runner-owned, scoped to a supervisor decision, prefers
   `elements_specialist`, and allows image enhancement plus at most five analysis capabilities. Local OCR is nonblocking
-  and must not decide whether Vision runs. Do not add XLSX to `agentic_native_document` before a faithful sheet/region
-  renderer exists.
+  and must not decide whether Vision runs. Keep XLSX on `native-xlsx-analysis`: its processor adds bounded
+  per-picture Vision evidence to the canonical native workbook result; it is not a page-oriented supervisor flow.
 - Add focused tests under `deployment/tests/` for new helpers and error paths.

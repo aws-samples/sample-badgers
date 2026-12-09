@@ -26,13 +26,14 @@ agent product, an omitted workflow ID is routed from the configured source
 content type; an explicit workflow ID always wins. The Specialists product has
 no workflow runner and therefore has no routing template.
 
-There is intentionally no `agentic-native-xlsx-understanding` template yet.
-An XLSX workbook is one canonical result containing several sheets. Embedded
-image bytes are useful object evidence but are not a faithful representation of
-a sheet's grid, formulas, charts, shapes, and layout. The native XLSX workflow
-remains supported; an agentic XLSX workflow is blocked until its adapter can
-produce bounded, private full-sheet or region renders tied to the native
-workbook spine.
+XLSX deliberately uses `native-xlsx-analysis` instead of the page-oriented
+`agentic-native-*-understanding` templates. An XLSX workbook is one canonical
+result containing several sheets; its processor reads the OOXML structure,
+detects eligible embedded raster pictures, and sends each original image payload
+as bounded per-picture Vision evidence. Those descriptions enrich the native
+workbook spine while cells, formulas, charts, and object anchors remain
+authoritative. A future bounded sheet/region renderer could support sheet-wide
+visual reasoning, but it is not a dependency of the current XLSX workflow.
 
 ![BADGERS terminal workflow routing](../../../.github/assets/badgers-cli-workflow-routing.png)
 

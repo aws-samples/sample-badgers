@@ -403,7 +403,7 @@ def test_agentic_xlsx_requires_faithful_sheet_or_region_rendering(
 
     with pytest.raises(
         runner.WorkflowRunnerError,
-        match="faithful sheet/region rendering adapter",
+        match="XLSX uses native-xlsx-analysis",
     ):
         runner._native_process(
             {

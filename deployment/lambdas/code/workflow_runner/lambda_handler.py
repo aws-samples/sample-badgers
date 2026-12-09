@@ -1035,13 +1035,14 @@ def _native_process(event: Mapping[str, Any]) -> dict[str, Any]:
         native_specialist == "xlsx_processor"
         and event.get("execution_mode") == "agentic_native_document"
     ):
-        # A workbook is one canonical result, not a sequence of loose image
-        # bytes. Do not enter sentinel/supervisor routing until an XLSX adapter
-        # can render a faithful, bounded sheet or region with its native
-        # workbook context. The existing native-xlsx workflow remains valid.
+        # XLSX has a complete native workflow: it extracts eligible embedded
+        # raster image bytes and enriches the canonical workbook result with
+        # per-picture Vision evidence. It is not a page-oriented
+        # sentinel/supervisor workflow, so direct callers must select its
+        # declared native-xlsx-analysis template instead.
         raise WorkflowRunnerError(
-            "Agentic XLSX understanding requires a faithful sheet/region "
-            "rendering adapter; embedded-picture evidence is not sufficient."
+            "XLSX uses native-xlsx-analysis: its native processor adds "
+            "bounded per-picture Vision evidence to the canonical workbook result."
         )
     operation_state.update_operation_stage(
         operation_id, owner_sub=owner_sub, status="running", stage="native_document"
