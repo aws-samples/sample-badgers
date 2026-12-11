@@ -103,7 +103,7 @@ also private by default; public UI access is an explicit deployment choice.
 | If you want to… | Start here |
 | --- | --- |
 | Select a product and deploy it | [Deployment reference](deployment/DEPLOYMENT_README.md) |
-| Configure, validate, and deploy packs, workflow routing, tags, and monitoring | [Local deployment wizard](deployment/DEPLOYMENT_README.md#configure-a-deployment-locally) |
+| Configure, validate, and deploy packs, Headless processing templates, tags, and monitoring | [Local deployment wizard](deployment/DEPLOYMENT_README.md#configure-a-deployment-locally) |
 | Run the complete application and browser workbench | [BADGERS Full](badgers-full/README.md) |
 | Integrate a durable, authenticated document API | [BADGERS Headless](badgers-headless/README.md) |
 | Invoke analyzers directly from AWS code | [BADGERS Specialists](badger-specialists/README.md) |

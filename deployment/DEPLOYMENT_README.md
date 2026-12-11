@@ -189,11 +189,18 @@ the authoritative record of completion.
 ### Configure a deployment locally
 
 Before deploying, `./deploy.sh configure --ui` opens the local deployment
-wizard for specialist packs, specialist selection, approved workflow-routing
+wizard for specialist packs, specialist selection, Headless processing
 templates, per-deployment resource tags, and an optional observability choice.
 The wizard saves progress locally as each configuration page is completed:
-deployment details, specialists, routing, tags, monitoring, review, then
-preflight and deployment.
+deployment details, specialists, Headless processing templates when applicable,
+tags, monitoring, review, then preflight and deployment.
+
+Processing templates appear only for **Headless**. A template selects a
+release-pinned source-type policy—input acceptance, invariant evidence stages,
+the bounded specialist set, and the private result contract. It does not expose
+an editable agent graph: the supervisor still decides whether visual detail
+work is justified inside the selected policy. Full uses conversational agent
+routing; Specialists leaves sequencing to the caller.
 
 The wizard binds only to `127.0.0.1`. AWS credentials never enter the browser:
 the browser may request only fixed, server-owned preflight or resume operations
@@ -249,17 +256,19 @@ steps. The profile determines the menu:
 | Specialists | 1 layers; 2 foundation; 3 immutable configuration release; 4 selected direct-invocation specialists; final observability reconciliation |
 
 All profiles include **`s`** (specialist selection: Space toggles, `a` selects
-all, `d` deselects all, and Enter saves), **`w`** (validated workflow-routing
-templates with the same bulk controls), **`k`** (reusable pack library), **`p`** (read-only preflight report),
-**10** (status), **11** (reset local state without deleting AWS resources),
-**`m`** (model registry), and **0** (exit). The saved desired selection is
+all, `d` deselects all, and Enter saves), **`k`** (reusable pack library),
+**`p`** (read-only preflight report), **10** (status), **11** (reset local
+state without deleting AWS resources), **`m`** (model registry), and **0**
+(exit). Headless additionally includes **`w`** for validated processing
+templates with the same bulk controls. The saved desired selection is
 re-resolved each run, so manual pack JSON edits are detected; a change keeps
 the same deployment ID and marks its dependent configuration and service
 stages for reconciliation. Selecting a container specialist such as DOCX,
 PPTX, XLSX, or local OCR evidence automatically adds the ECR/image-build dependency. The routing
-menu can enable the standard PDF/image workflow and native DOCX/PPTX workflows
-when their required processors are selected; the paired native XLSX workflow
-is offered the same way when the Workbook Analysis pack is selected. You can also run one step directly — for example `./badgers-headless/deploy.sh 6` or
+menu selects one source-type processing policy: agentic PDF/image understanding
+(optionally with local OCR evidence), native-only or selectively enriched DOCX
+and PPTX, and native XLSX workbook analysis when the Workbook Analysis pack is
+selected. You can also run one step directly — for example `./badgers-headless/deploy.sh 6` or
 `./badgers-full/deploy.sh resume` — while deployment identity selection remains
 interactive.
 

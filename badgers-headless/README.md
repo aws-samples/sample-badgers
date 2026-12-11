@@ -187,7 +187,10 @@ source release; see the [Release Guide](../RELEASE_GUIDE.md#release-terminology)
 
 For an explicit review surface, run `./deploy.sh configure --ui`. It edits only
 local desired state for one deployment ID: choose packs and direct specialists,
-then select compatible PDF/image or native DOCX/PPTX/XLSX workflow templates.
+then select one compatible processing template per source type. Templates
+choose the bounded durable evidence path for PDF/image, DOCX, PPTX, or XLSX;
+they are not editable agent graphs. The supervisor retains authority to decide
+whether an eligible page or slide needs visual detail work inside that template.
 For XLSX, select **Workbook Analysis** and **Native XLSX workbook analysis**;
 the visual-enrichment Lambda is private to that workflow and cannot be invoked
 as a Gateway tool. The normal CLI remains the only AWS executor.

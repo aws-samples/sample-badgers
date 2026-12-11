@@ -98,12 +98,15 @@ Lambda, Gateway, and runtime stages on the next deploy.
 > This sanitized capture uses synthetic local state. `a` selects all visible
 > choices; `d` deselects all. The picker does not create AWS resources.
 
-Every agent profile also has a persisted desired routing configuration. Use `w`
-to choose validated templates: the default PDF/image workflow, plus native
-DOCX and PPTX workflows when their processors are selected and the
-native XLSX workflow when the Workbook Analysis pack is selected. The optional
-`./deploy.sh configure --ui` planner presents desired specialist, routing,
-tag, and observability records in one local review flow. The planner keeps its
+Every agent profile receives the release configuration required by its selected
+components. Headless additionally has persisted, user-configurable processing
+templates: the agentic PDF/image path, native-only or selectively enriched
+DOCX and PPTX, and native XLSX when the Workbook Analysis pack is selected.
+Use `w` only in Headless to choose those validated templates. The optional
+`./deploy.sh configure --ui` planner presents desired specialist, Headless
+processing-template, tag, and observability records in one local review flow.
+The processing-template step is hidden for Full (conversational agent routing)
+and Specialists (caller-owned orchestration). The planner keeps its
 desired state local; `deploy.sh` applies the reviewed choice. The no-added-
 CloudWatch-resources option deploys no monitoring resources. Baseline deploys a CloudWatch dashboard and visible
 aggregate specialist error/throttle alarms; Full and Headless also add

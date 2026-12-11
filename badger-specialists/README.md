@@ -77,7 +77,7 @@ are synchronized.
 
 `./deploy.sh configure --ui` offers the same selection and pack management in a
 local browser planner. The Specialists profile has no workflow runner, so the
-planner intentionally omits workflow routing for this product. It cannot
+planner intentionally omits Headless processing templates for this product. It cannot
 deploy; use its CLI handoff to apply the reviewed desired state.
 
 ## Choose or create packs
