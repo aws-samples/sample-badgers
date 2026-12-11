@@ -45,11 +45,16 @@ yellow `○` is still pending.
 ### Local deployment wizard
 
 Use `./deploy.sh configure --ui` to manage reusable packs, select specialists,
-choose reviewed workflow-routing templates, set recommended or organization-
-specific resource tags, select an observability posture, run preflight, and
-deploy the saved configuration. The wizard saves each configuration page
+choose reviewed **Headless processing templates**, set recommended or
+organization-specific resource tags, select an observability posture, run
+preflight, and deploy the saved configuration. The wizard saves each configuration page
 locally and deploys the saved observability selection as the final deployment
 stage:
+
+Processing templates are intentionally a Headless-only choice. They choose a
+bounded, release-pinned evidence path by source type; they are not an editable
+agent graph. Full uses conversational agent routing, and Specialists callers
+own their orchestration.
 
 | Mode | What the CLI deploys |
 | --- | --- |

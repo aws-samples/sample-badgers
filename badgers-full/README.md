@@ -57,7 +57,10 @@ changing a model selection.
 2. Upload a PDF, DOCX, PPTX, or supported image from the **Home** or **Chat**
    experience.
 3. Submit an analysis instruction, then use the report view to inspect the
-   page-level output and retained specialist artifacts.
+   gallery or list of completed runs. Open a report to inspect its page-level
+   output and retained specialist artifacts. The gallery uses the first page's
+   retained image when available and otherwise identifies native-only reports
+   by document type.
 
 If the deployment completed but you cannot sign in, start with the
 [UI authentication guide](../ui/UI_README.md#authentication), not the
@@ -76,8 +79,9 @@ while Step 3 creates the private S3 configuration SHA. The [Release
 Guide](../RELEASE_GUIDE.md#release-terminology) explains the distinction.
 
 Use `./deploy.sh configure --ui` before deployment when you want a visual,
-local-only way to select packs or specialists and choose supported workflow
-templates. The planner cannot deploy; it produces a reviewed CLI handoff, and
+local-only way to select packs or specialists. Full uses conversational agent
+routing, so it does not expose Headless processing-template choices. The
+planner cannot deploy; it produces a reviewed CLI handoff, and
 the CLI re-runs preflight before applying changes to the same deployment ID.
 
 To use macro-free `.xlsx` files, select the optional **Workbook Analysis** pack

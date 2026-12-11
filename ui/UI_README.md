@@ -66,7 +66,13 @@ users; deployment tabs are restricted to the `admin` role.
 | Review results | Inspect page evidence |
 | --- | --- |
 | ![Report overview](../.github/assets/BADGERS-screenshot-report-overview.png) | ![Page reader](../.github/assets/BADGERS-screenshot-report-page-reader-enhanced.png) |
-| Explore page analysis summaries, element counts, specialist results, and structured XML output. | Compare original and enhanced page images when a run retained both. |
+| Start in a thumbnail gallery or compact list, then explore page summaries, element counts, specialist results, and structured XML output. | Compare original and enhanced page images when a run retained both. |
+
+The **Reports** tab opens on the completed-report catalog. Gallery cards use the
+retained first-page image when one exists; the list is an alternative for denser
+review. Both show the truncated document name, type, run date, and page count.
+Native-only or legacy reports without a retained first-page image use a
+document-type placeholder, rather than failing to open.
 
 The Page Reader's **Inspections** tab appears when the agent asks
 `inspect_region_tool` to resolve a localized uncertainty. It retains the crop,
@@ -201,7 +207,8 @@ authenticated and scoped to the caller.
 
 | Endpoint                                             | Returns                                    |
 | ---------------------------------------------------- | ------------------------------------------ |
-| `GET /api/reports`                                   | Every report the caller owns, newest first |
+| `GET /api/reports`                                   | Every report the caller owns, newest first, with safe catalog metadata (document name, type, run date, and page count) |
+| `GET /api/reports/:id/thumbnail`                     | The declared first-page image, or `204` when that report has none |
 | `DELETE /api/jobs/:id`                               | Delete a job the caller owns: rows, report, package, result files (`?force=1` if still running) |
 | `GET /api/reports/:id/manifest`                      | One report's manifest                      |
 | `GET /api/reports/:id/pages/:n/image`                | The durable analysis image for one page    |
@@ -213,6 +220,12 @@ authenticated and scoped to the caller.
 | `GET /api/reports/:id/download`                      | The offline single-file HTML report        |
 
 The specialist output route takes `i` as a position in the page's `specialists` list, never a key or URI, and serves only the `output_key` that the caller's own manifest declares (confined to the report's prefix like every other key). It returns 404 when that specialist has no retained output, which is true of every specialist in a report built before outputs were copied. The Specialists tab shows a View XML button only when `output_key` is present.
+
+The thumbnail route follows the same ownership and prefix checks as the detail
+routes: it loads the caller's manifest, reads only its first declared page, and
+never accepts an S3 key from the browser. It returns `204` for a first page
+without an image; the catalog then renders the file type instead of treating
+native extraction as an error.
 
 A workbook's or a PowerPoint deck's pictures are kept in the page's `workbook_pictures` (the name is historical; a deck's
 slide pages use it too) with `workbook_picture_summary` and, once per document, `processing_profile`. A deck's

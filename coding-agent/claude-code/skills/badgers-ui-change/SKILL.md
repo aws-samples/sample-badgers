@@ -35,6 +35,10 @@ npm run build    # vite build; must pass before commit
   `tests/test_specialist_output_viewer.py` syntax-checks the embedded script. Workbook and deck pictures use the
   manifest fields `workbook_pictures`, `workbook_picture_summary` and `processing_profile` (the server route and
   manifest checks in `core.js` read `workbook_pictures` by name); a deck adds `deck_summary` and element `attrs`.
+- The Reports landing view is a caller-owned catalog, not a bucket listing. `GET /api/reports` returns only
+  DynamoDB-indexed display metadata; `GET /api/reports/:id/thumbnail` must load and validate that caller's manifest
+  before serving the first declared page image. Never send an S3 key to the browser, and treat a native-only page
+  with no retained image as a normal `204`/placeholder case rather than a report error.
 - The server image ships `server/` and `dist/` only (see `ui/Dockerfile`), not `src/`. Server code must never import
   from `src/`: put shared helpers in `server/` and let the client re-export them (`src/llmCost.js` does this for
   `server/llmCost.js`). A server import of `../src/...` passes `npm test` and crashes the container.
