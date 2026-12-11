@@ -118,6 +118,7 @@ def mark_running(
     doc_id: str = "",
     specialist: str = "",
     image_id: str = "",
+    source_image_uri: str = "",
     session_id: str = "",
 ) -> None:
     """Upsert a record and start a new attempt, transitioning it to RUNNING.
@@ -155,6 +156,9 @@ def mark_running(
         ("doc_id", doc_id),
         ("specialist", specialist),
         ("image_identifier", image_id),
+        # A derivative-producing specialist records the immutable input URI so
+        # reports can retain both original and derived evidence.
+        ("source_image_uri", source_image_uri),
         ("session_id", session_id),
     ):
         if val:

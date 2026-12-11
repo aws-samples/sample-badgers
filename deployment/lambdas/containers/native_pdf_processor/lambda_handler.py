@@ -139,58 +139,81 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # no
 
         s3 = boto3.client("s3")
         plans: list[dict[str, Any]] = []
-        for analysis in analyses:
-            decision = _decide_route(analysis)
-            native_uri = ""
-            schema_valid = False
-            if decision["native_fidelity"] != "incomplete":
-                xml = _build_native_spine(
-                    analysis=analysis,
-                    document_path=document_path,
-                    session_id=session_id,
-                    route=decision["route"],
-                    decision=decision,
-                )
-                schema_valid = _validate_native_spine(xml, analysis.page_number)
-                if not schema_valid:
-                    decision["native_fidelity"] = "incomplete"
-                    decision["route"] = "vision_ai"
-                    decision["reasons"].append("native_spine_schema_validation_failed")
-                else:
-                    native_uri = _put_text(
-                        s3,
-                        output_bucket,
-                        f"{session_id}/native_pdf/page_{analysis.page_number:03d}.xml",
-                        xml,
-                        "application/xml",
-                    )
-                    page_subtask = f"{specialist_name}:page_{analysis.page_number:03d}"
-                    job_state.mark_running(
-                        job_id,
-                        page_subtask,
-                        doc_id=doc_id,
-                        specialist=specialist_name,
-                        image_id=job_state.image_identifier(document_path),
+        # Native pages are not sent to Vision, but a report reader still needs
+        # to see the PDF page that deterministic extraction described. This
+        # bounded JPEG is presentation-only evidence: never a routing input or
+        # permission to call a visual specialist.
+        preview_document = fitz.open(stream=pdf_bytes, filetype="pdf")
+        try:
+            for analysis in analyses:
+                decision = _decide_route(analysis)
+                native_uri = ""
+                report_preview_uri = ""
+                schema_valid = False
+                if decision["native_fidelity"] != "incomplete":
+                    xml = _build_native_spine(
+                        analysis=analysis,
+                        document_path=document_path,
                         session_id=session_id,
+                        route=decision["route"],
+                        decision=decision,
                     )
-                    job_state.mark_complete(job_id, page_subtask, native_uri)
+                    schema_valid = _validate_native_spine(xml, analysis.page_number)
+                    if not schema_valid:
+                        decision["native_fidelity"] = "incomplete"
+                        decision["route"] = "vision_ai"
+                        decision["reasons"].append("native_spine_schema_validation_failed")
+                    else:
+                        native_uri = _put_text(
+                            s3,
+                            output_bucket,
+                            f"{session_id}/native_pdf/page_{analysis.page_number:03d}.xml",
+                            xml,
+                            "application/xml",
+                        )
+                        if decision["route"] == "native_pdf":
+                            preview_bytes = _render_report_preview(
+                                preview_document.load_page(analysis.page_number - 1)
+                            )
+                            report_preview_uri = _put_bytes(
+                                s3,
+                                output_bucket,
+                                f"{session_id}/native_pdf/page_{analysis.page_number:03d}.preview.jpg",
+                                preview_bytes,
+                                "image/jpeg",
+                            )
+                        page_subtask = f"{specialist_name}:page_{analysis.page_number:03d}"
+                        job_state.mark_running(
+                            job_id,
+                            page_subtask,
+                            doc_id=doc_id,
+                            specialist=specialist_name,
+                            image_id=job_state.image_identifier(document_path),
+                            session_id=session_id,
+                        )
+                        job_state.mark_complete(job_id, page_subtask, native_uri)
 
-            plans.append(
-                {
-                    "page_number": analysis.page_number,
-                    "route": decision["route"],
-                    "native_fidelity": decision["native_fidelity"],
-                    "deterministic_review_required": decision[
-                        "deterministic_review_required"
-                    ],
-                    "content_tree_schema_valid": schema_valid,
-                    "native_output_uri": native_uri,
-                    "visual_semantic_signal": decision["visual_semantic_signal"],
-                    "risk_score": decision["risk_score"],
-                    "evidence": decision["evidence"],
-                    "reasons": decision["reasons"],
-                }
-            )
+                plans.append(
+                    {
+                        "page_number": analysis.page_number,
+                        "route": decision["route"],
+                        "native_fidelity": decision["native_fidelity"],
+                        "deterministic_review_required": decision[
+                            "deterministic_review_required"
+                        ],
+                        "content_tree_schema_valid": schema_valid,
+                        "native_output_uri": native_uri,
+                        # The report can use this preview; visual workflow code
+                        # must continue to look only for image_uri.
+                        "report_preview_uri": report_preview_uri,
+                        "visual_semantic_signal": decision["visual_semantic_signal"],
+                        "risk_score": decision["risk_score"],
+                        "evidence": decision["evidence"],
+                        "reasons": decision["reasons"],
+                    }
+                )
+        finally:
+            preview_document.close()
 
         page_plan = {
             "source_format": "pdf",
@@ -199,7 +222,10 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # no
             "page_count": len(plans),
             "pages": plans,
             "routing_contract": {
-                "native_pdf": "native_output_uri is canonical; do not rasterize or call visual specialists",
+                "native_pdf": (
+                    "native_output_uri is canonical; report_preview_uri is display-only "
+                    "and does not authorize visual processing"
+                ),
                 "hybrid": "retain native_output_uri as text spine and add targeted visual enrichment",
                 "vision_ai": "rasterize this page only and use the visual specialist workflow",
             },
@@ -551,6 +577,27 @@ def _put_text(s3: Any, bucket: str, key: str, content: str, content_type: str) -
         Tagging="type=native_pdf",
     )
     return f"s3://{bucket}/{key}"
+
+
+def _put_bytes(s3: Any, bucket: str, key: str, content: bytes, content_type: str) -> str:
+    s3.put_object(
+        Bucket=bucket,
+        Key=key,
+        Body=content,
+        ContentType=content_type,
+        Tagging="type=native_pdf_preview",
+    )
+    return f"s3://{bucket}/{key}"
+
+
+def _render_report_preview(page: fitz.Page) -> bytes:
+    """Render a bounded display copy; it is not visual-analysis evidence."""
+    for scale in (1.25, 1.0, 0.75, 0.5):
+        pixmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+        rendered = pixmap.tobytes("jpeg")
+        if len(rendered) <= 7 * 1024 * 1024:
+            return rendered
+    raise ValueError("Native PDF report preview exceeds 7 MiB after downscaling")
 
 
 def _response(status_code: int, **body: Any) -> dict[str, Any]:

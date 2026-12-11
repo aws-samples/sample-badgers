@@ -64,6 +64,20 @@ def test_a_new_attempt_is_appended_and_the_previous_end_and_error_are_cleared(ta
     assert call["ExpressionAttributeValues"][":attempt"][0]["status"] == "RUNNING"
 
 
+def test_a_derivative_specialist_retains_its_immutable_source_uri(table) -> None:
+    source = "s3://out/documents/u/job/pages/page_001.jpg"
+    job_state.mark_running(
+        "job",
+        "image_enhancer#page_001",
+        specialist="image_enhancer",
+        source_image_uri=source,
+    )
+
+    call = table.calls[0]
+    assert "source_image_uri = :source_image_uri" in call["UpdateExpression"]
+    assert call["ExpressionAttributeValues"][":source_image_uri"] == source
+
+
 def test_a_failure_closes_the_attempt_it_started(table) -> None:
     table.attempt_count = 2  # the second attempt, list index 1
     job_state.mark_running("job", "keyword#page_001")
@@ -152,6 +166,42 @@ def test_a_retried_specialist_shows_both_attempts(report) -> None:
     assert [a["status"] for a in audit[0]["attempts"]] == ["FAILED", "COMPLETE"]
     assert audit[0]["attempts"][0]["error"] == "cannot identify image file"
     assert audit[0]["status"] == "COMPLETE"
+
+
+def test_a_report_recovers_original_and_enhanced_when_correlation_used_derivative(report) -> None:
+    original = "s3://out/documents/u/job/pages/page_001.jpg"
+    enhanced = "s3://out/job/enhanced/page_001_enhanced.jpg"
+    records = [
+        {
+            "specialist": "image_enhancer",
+            "status": "COMPLETE",
+            "image_identifier": job_state.image_identifier(original),
+            "source_image_uri": original,
+            "result_s3_key": enhanced,
+        }
+    ]
+
+    assert report._image_variants(records, enhanced) == (original, enhanced)
+    assert report._image_variants(records, original) == (original, enhanced)
+
+
+def test_a_report_download_name_keeps_the_source_document_stem(report) -> None:
+    assert report._download_filename(
+        "s3://uploads/doc-123/Quarterly.v2 Financial Review.pdf",
+        "",
+        "job-123",
+    ) == "Quarterly.v2-Financial-Review_BADGERS_report.html"
+    assert report._download_filename("", "", "job-123") == (
+        "job-123_BADGERS_report.html"
+    )
+
+
+def test_native_pdf_report_preview_is_derived_from_the_owned_spine(report) -> None:
+    assert report._native_pdf_preview_uri(
+        "s3://out/session/native_pdf/page_002.xml", "2"
+    ) == "s3://out/session/native_pdf/page_002.preview.jpg"
+    with pytest.raises(ValueError, match="expected page key"):
+        report._native_pdf_preview_uri("s3://out/session/native_pdf/other.xml", "2")
 
 
 def test_an_older_row_counts_as_the_one_attempt_it_is_known_to_have_had(report) -> None:

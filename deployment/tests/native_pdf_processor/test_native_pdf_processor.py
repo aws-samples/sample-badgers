@@ -31,6 +31,15 @@ def test_linear_digital_text_stays_native_and_emits_valid_spine(native_pdf):
     assert "native_pdf_text" in xml
 
 
+def test_native_pdf_page_gets_a_jpeg_preview_for_the_report(native_pdf):
+    preview = native_pdf._render_report_preview(
+        _page_with_text("A deterministic PDF page still needs a reader preview.")
+    )
+
+    assert preview.startswith(b"\xff\xd8")
+    assert len(preview) < 7 * 1024 * 1024
+
+
 def test_native_spine_validation_rejects_entity_declaration(native_pdf):
     malicious_xml = """<!DOCTYPE unified_document [<!ENTITY payload "unsafe">]>
     <unified_document schema_version="2.0" page="1">

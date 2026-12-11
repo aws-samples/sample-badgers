@@ -199,8 +199,12 @@ def lambda_handler(
             native_pdf = processing_mode == "native_pdf"
             native_xlsx = processing_mode == "native_xlsx"
             native_pptx = processing_mode == "native_pptx"
-            native_only = native_docx or native_pdf or native_xlsx or native_pptx
-            # The spine's own source_image names the document for these; no page image exists.
+            # Office-native pages have no comparable document-page rendering.
+            # A native PDF does: its processor creates a deterministic,
+            # presentation-only JPEG that the report must retain.
+            native_only = native_docx or native_xlsx or native_pptx
+            # The spine's own source_image names the original document for
+            # audit/provenance. The native-PDF preview below is display-only.
             spine_names_source = native_pdf or native_xlsx or native_pptx
             if native_pdf:
                 native_record = next(
@@ -217,6 +221,9 @@ def lambda_handler(
                     raise ValueError(
                         f"Page {page_number} native PDF spine does not belong to this job"
                     )
+                # Never accept a preview URI supplied by the model. Its location
+                # is deterministically derived from the job-owned native spine.
+                image_uri = _native_pdf_preview_uri(correlation_uri, page_number)
             if native_xlsx:
                 # The workbook content tree is the spine; only the xlsx_processor
                 # record of this job may vouch for it.
@@ -271,14 +278,18 @@ def lambda_handler(
                 max_bytes=_MAX_XML_BYTES,
             )
             parsed = _parse_spine(correlation_xml)
-            if not native_only and parsed["source_image"] != image_uri:
+            if not native_only and not native_pdf and parsed["source_image"] != image_uri:
                 raise ValueError(
                     f"Page {page_number} image does not match its correlation artifact"
                 )
+            # A direct agent path can pass the enhancement derivative into
+            # correlation. Keep that exact URI for provenance, but render the
+            # immutable input as Page and the derivative as Enhanced.
+            original_uri, enhanced_uri = _image_variants(job_records, image_uri)
             image_base64 = ""
             image_bytes = b""
             if not native_only:
-                image_base64, image_bytes = _get_image(s3, image_uri, output_bucket)
+                image_base64, image_bytes = _get_image(s3, original_uri, output_bucket)
             aggregate_bytes += len(correlation_xml.encode("utf-8")) + len(image_base64)
             if aggregate_bytes > _MAX_AGGREGATE_BYTES:
                 raise ValueError("report artifacts exceed the 150 MiB aggregate limit")
@@ -297,18 +308,16 @@ def lambda_handler(
             else:
                 image_key = ""
 
-            # The image above is whatever the correlation artifact names as its
-            # source, which for an enhanced run is the *original* — so the report
-            # showed the page as scanned while most specialists had read the
-            # enhanced copy. Persist that copy too so the reader can show both and
-            # the provenance is visible rather than implied.
+            # Retain a second image whenever enhancement ran. In the normal
+            # path correlation names the original; in a direct agent path it may
+            # name the derivative. _image_variants normalizes both cases so the
+            # reader always offers Original/Page and Enhanced.
             #
             # Supplementary, so a failure here must not lose an otherwise complete
             # report: the page simply carries no enhanced key and the reader falls
             # back to a single view.
             enhanced_image_key = ""
             enhanced_image_data = ""
-            enhanced_uri = _enhanced_source(job_records, image_uri) if image_uri else ""
             if enhanced_uri:
                 try:
                     enhanced_base64, enhanced_bytes = _get_image(
@@ -344,9 +353,11 @@ def lambda_handler(
 
             inspections: list[dict[str, Any]] = []
             if not native_only:
-                allowed_image_ids = {job_state.image_identifier(image_uri)}
-                if enhanced_uri:
-                    allowed_image_ids.add(job_state.image_identifier(enhanced_uri))
+                allowed_image_ids = {
+                    job_state.image_identifier(uri)
+                    for uri in (image_uri, original_uri, enhanced_uri)
+                    if uri
+                }
                 inspections, aggregate_bytes = _copy_page_inspections(
                     s3,
                     page_number=page_number,
@@ -381,6 +392,7 @@ def lambda_handler(
                     parsed["source_image"] if spine_names_source else image_uri,
                     correlation_uri,
                     parsed["specialists"],
+                    related_image_uris=(original_uri, enhanced_uri),
                 )
             keywords = _page_keywords(s3, audit, output_bucket)
             page_specialists, aggregate_bytes, inline_bytes = _copy_specialist_outputs(
@@ -454,7 +466,11 @@ def lambda_handler(
                     "inspections": inspections,
                     "spine_key": spine_key,
                     "correlation_specialist_uri": correlation_uri,
-                    "source_image_path": parsed["source_image"] if spine_names_source else image_uri,
+                    # This is the immutable source presented as Page. The
+                    # correlation image remains available separately for audit
+                    # and provenance when it was an enhanced derivative.
+                    "source_image_path": parsed["source_image"] if spine_names_source else original_uri,
+                    "analysis_image_path": parsed["source_image"] if spine_names_source else image_uri,
                     "image_data": image_base64,
                     "enhanced_image_data": enhanced_image_data,
                     "xml": correlation_xml,
@@ -481,6 +497,11 @@ def lambda_handler(
         report_model = {
             "schema_version": "1.0",
             "report_id": report_id,
+            # The stable S3 object remains report.html, but people downloading it
+            # receive a useful name derived from the input document.
+            "download_filename": _download_filename(
+                source_document_path, document_title, report_id
+            ),
             "owner_sub": user_id,
             "user_name": user_name,
             "title": title,
@@ -515,7 +536,9 @@ def lambda_handler(
             Key=html_key,
             Body=html_report.encode("utf-8"),
             ContentType="text/html; charset=utf-8",
-            ContentDisposition=f'attachment; filename="{report_id}.html"',
+            ContentDisposition=(
+                f'attachment; filename="{report_model["download_filename"]}"'
+            ),
         )
         s3.put_object(
             Bucket=output_bucket,
@@ -645,6 +668,15 @@ def _parse_s3_uri(uri: str) -> tuple[str, str]:
     if not match:
         raise ValueError(f"Invalid S3 URI: {uri}")
     return match.group(1), match.group(2)
+
+
+def _native_pdf_preview_uri(native_spine_uri: str, page_number: str) -> str:
+    """The display-only JPEG next to a job-owned native PDF spine."""
+    bucket, key = _parse_s3_uri(native_spine_uri)
+    expected = f"page_{int(page_number):03d}.xml"
+    if not key.endswith(expected):
+        raise ValueError("Native PDF spine does not use the expected page key")
+    return f"s3://{bucket}/{key[:-4]}.preview.jpg"
 
 
 def _get_text(s3: Any, uri: str, expected_bucket: str, *, max_bytes: int) -> str:
@@ -1272,29 +1304,35 @@ def _parse_spine(xml_text: str) -> dict[str, Any]:
     }
 
 
-def _enhanced_source(records: list[dict[str, Any]], image_uri: str) -> str:
-    """URI of the enhanced image produced from this page's source image, or "".
+def _image_variants(records: list[dict[str, Any]], image_uri: str) -> tuple[str, str]:
+    """Return ``(original_uri, enhanced_uri)`` for a page, when enhancement ran.
 
-    Derivable from the job record alone, with nothing supplied by the model: the
-    enhancer's subtask is keyed on the image it *read*, so its image_identifier
-    matches this page's source image, while its result_s3_key is the enhanced
-    object it wrote.
-
-    Returns "" when the page was never enhanced, which is the normal case for a
-    clean document — callers must treat the enhanced copy as optional.
+    The ordinary workflow correlates the original image, so the enhancer record
+    is found by its input identifier. A direct agent may instead correlate the
+    returned derivative. New enhancer records retain ``source_image_uri`` so
+    that reverse relationship remains recoverable without trusting model text.
+    Older records, which lack that field, deliberately retain their one known
+    image rather than guessing an S3 key.
     """
+    reverse: dict[str, Any] | None = None
     image_id = job_state.image_identifier(image_uri)
     for record in records:
         if record.get("specialist") != "image_enhancer":
             continue
         if record.get("status") != "COMPLETE":
             continue
-        if record.get("image_identifier") != image_id:
-            continue
         uri = str(record.get("result_s3_key") or "").strip()
-        if uri.startswith("s3://"):
-            return uri
-    return ""
+        if not uri.startswith("s3://"):
+            continue
+        if record.get("image_identifier") == image_id:
+            return image_uri, uri
+        if uri == image_uri:
+            reverse = record
+    if reverse is not None:
+        original_uri = str(reverse.get("source_image_uri") or "").strip()
+        if original_uri.startswith("s3://"):
+            return original_uri, image_uri
+    return image_uri, ""
 
 
 def _page_audit(
@@ -1304,12 +1342,17 @@ def _page_audit(
     specialists: list[dict[str, str]],
     *,
     only_results: set[str] | None = None,
+    related_image_uris: tuple[str, ...] = (),
 ) -> list[dict[str, Any]]:
-    image_id = job_state.image_identifier(image_uri)
+    image_ids = {
+        job_state.image_identifier(uri)
+        for uri in (image_uri, *related_image_uris)
+        if uri
+    }
     result_uris = {item.get("s3_uri", "") for item in specialists}
     result_uris.add(correlation_uri)
     if only_results is not None:
-        result_uris, image_id = set(only_results), None
+        result_uris, image_ids = set(only_results), set()
     return [
         {
             "specialist": str(record.get("specialist") or ""),
@@ -1323,7 +1366,7 @@ def _page_audit(
             "usage": _step_usage(record),
         }
         for record in records
-        if (image_id is not None and record.get("image_identifier") == image_id)
+        if record.get("image_identifier") in image_ids
         or record.get("result_s3_key") in result_uris
     ]
 
@@ -1712,6 +1755,19 @@ def _owner_key(user_id: str) -> str:
 def _safe_id(value: str, fallback: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9._-]", "-", value).strip("-.")
     return cleaned[:80] or fallback
+
+
+def _download_filename(
+    source_document_path: str, document_title: str, report_id: str
+) -> str:
+    """Return a portable downloaded-report name without changing its S3 key."""
+    source_name = source_document_path.rstrip("/").rsplit("/", 1)[-1]
+    candidate = source_name or document_title or report_id
+    # Strip the input document extension, not every dot in a meaningful name
+    # such as ``quarterly.v2.final.pdf``.
+    stem = candidate.rsplit(".", 1)[0] if "." in candidate else candidate
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("._-")[:96]
+    return f"{stem or 'badgers-report'}_BADGERS_report.html"
 
 
 def _response(status_code: int, **body: Any) -> dict[str, Any]:
