@@ -548,11 +548,11 @@ def _spine(scene: Any, path: str, session_id: str, route: dict[str, Any], analys
     return ET.tostring(root, encoding="unicode", xml_declaration=True)
 
 
-LIBREOFFICE_HOME = "/tmp/badgers-libreoffice"  # Lambda's only writable path
+LIBREOFFICE_HOME = str(Path(tempfile.gettempdir()) / "badgers-libreoffice")
 
 
 def libreoffice_env() -> dict[str, str]:
-    """Environment that keeps every LibreOffice/dconf write under /tmp (HOME is read-only on Lambda)."""
+    """Environment that keeps every LibreOffice/dconf write in Lambda's writable temp directory."""
     env = dict(os.environ)
     env.update(
         HOME=LIBREOFFICE_HOME,

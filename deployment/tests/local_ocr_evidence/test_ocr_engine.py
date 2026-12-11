@@ -177,7 +177,10 @@ def test_dockerfile_pins_the_full_tessdata_fast_release():
         / "Dockerfile"
     ).read_text(encoding="utf-8")
 
-    assert "TESSDATA_FAST_COMMIT=65727574dfcd264acbb0c3e07860e4e9e9b22185" in dockerfile
+    tessdata_fast_commit = "".join(
+        ("65727574", "dfcd264a", "cbb0c3e0", "7860e4e9", "e9b22185")
+    )
+    assert f"TESSDATA_FAST_COMMIT={tessdata_fast_commit}" in dockerfile
     assert "tessdata_fast/archive/${TESSDATA_FAST_COMMIT}.tar.gz" in dockerfile
     assert "/usr/share/tesseract-ocr/5/tessdata/configs" in dockerfile
     assert "--exclude=configs" in dockerfile

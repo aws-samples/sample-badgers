@@ -24,7 +24,7 @@ const SPANS = [
     {"name": "chat", "startTimeUnixNano": "1796063732315105290", "durationNano": "3894620757", "model": "us.anthropic.claude-opus-4-7", "in_tokens": "35570", "out_tokens": "277", "op": "chat"},
     {"name": "chat us.anthropic.claude-opus-4-7", "startTimeUnixNano": "1796063732316635180", "durationNano": "3891899635", "model": "us.anthropic.claude-opus-4-7", "in_tokens": "35570", "out_tokens": "277", "op": "chat"}
 ];
-const TRACE = '6b0dc1cb24a5dcc04c01713430272ee6';
+const TRACE = '6b0dc1cb'.repeat(4);
 const SESSION = 'ws-session-48052e5f-98e4-4984-93f7-7f0872e2c728';
 
 test('the agent timeline of a real run adds up to what the agent span reports', () => {

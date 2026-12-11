@@ -62,19 +62,25 @@ assertion for a simpler fixture.
 
 ## Security scan (ASH)
 
-Run only when asked; a scan takes about 12 minutes. Configuration is one tracked file, `.ash/ash.yaml`;
-output goes to `.ash-output/<run>` (ignored, never commit it). The whole command, with no override flags:
+Run only when asked. Configuration is one tracked file, `.ash/ash.yaml`; output goes to
+`.ash-output/<run>` (ignored, never commit it). Pin ASH and install its CDK extra so `cdk-nag`
+is a real scanner result, not a missing scanner:
 
 ```bash
-ash --mode local --source-dir . --config .ash/ash.yaml --output-dir .ash-output/run1
+uvx --from 'automated-security-helper[cdk] @ git+https://github.com/awslabs/automated-security-helper.git@v3.7.0' \
+  ash --mode local --source-dir . --config .ash/ash.yaml --output-dir .ash-output/run1
 ```
 
 - Exit 0 means no unsuppressed MEDIUM-or-higher finding; exit 2 means there is one. Read
-  `.ash-output/<run>/reports/ash.flat.json`.
+  `.ash-output/<run>/reports/ash.summary.md` and `ash_aggregated_results.json`. Report actionable
+  findings, suppressed findings, and missing scanners separately; never describe a passing threshold
+  as “no findings.”
 - Accepted findings go in `global_settings.suppressions` in `.ash/ash.yaml` (rule, path, reason); they
   stay in the report as suppressed. ASH deliberately ignores `gitleaks:allow` comments, `.gitleaksignore`,
   a `bandit.yaml` or `.checkov.yaml`, and `config_file` settings written in a config inside the repo, so
   those do nothing. In-source `# nosec` and `#checkov:skip=` do work.
+- Do not add an exclusion, suppression, or lower the severity threshold just to pass a scan. Fix the
+  finding, or explain and obtain approval for a lasting, documented exception.
 - Parse XML in tests and code with `defusedxml`, not `xml.etree` (bandit B314).
 - A pass does not cover the infrastructure scanners (cdk-nag, cfn-lint, cfn-guard, cfn-nag) while
   `**/cdk.out/**` is ignored: they skip with "no CloudFormation template in the scanned files".

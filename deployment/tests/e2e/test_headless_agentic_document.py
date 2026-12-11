@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import HTTPSHandler, Request, build_opener
 
 import boto3
 import pytest
@@ -28,6 +29,7 @@ REQUIRED_ENVIRONMENT = (
     "BADGERS_E2E_OUTPUT_BUCKET",
     "BADGERS_E2E_OWNER_SUB",
 )
+AWS_REGION_PATTERN = re.compile(r"^[a-z]{2}(?:-[a-z]+){1,2}-\d+$")
 
 
 def _require_environment() -> dict[str, str]:
@@ -62,6 +64,16 @@ def _decode_events(payload: bytes) -> list[dict[str, Any]]:
     return events
 
 
+def _agentcore_invocation_endpoint(region: str, runtime_arn: str) -> str:
+    """Build an HTTPS-only invocation endpoint in the AWS AgentCore namespace."""
+    if not AWS_REGION_PATTERN.fullmatch(region):
+        raise ValueError(f"Invalid AWS Region for AgentCore invocation: {region!r}")
+    return (
+        f"https://bedrock-agentcore.{region}.amazonaws.com/runtimes/"
+        f"{quote(runtime_arn, safe='')}/invocations"
+    )
+
+
 def _invoke_headless(
     *,
     region: str,
@@ -69,10 +81,7 @@ def _invoke_headless(
     oauth_token: str,
     payload: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    endpoint = (
-        f"https://bedrock-agentcore.{region}.amazonaws.com/runtimes/"
-        f"{quote(runtime_arn, safe='')}/invocations"
-    )
+    endpoint = _agentcore_invocation_endpoint(region, runtime_arn)
     request = Request(
         endpoint,
         data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),
@@ -84,7 +93,7 @@ def _invoke_headless(
         method="POST",
     )
     try:
-        with urlopen(request, timeout=90) as response:  # noqa: S310 - configured AWS endpoint
+        with build_opener(HTTPSHandler()).open(request, timeout=90) as response:
             return _decode_events(response.read())
     except HTTPError as error:
         body = error.read().decode("utf-8", errors="replace")[:1_000]

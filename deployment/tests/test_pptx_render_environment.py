@@ -2,6 +2,7 @@
 
 import importlib.util
 import sys
+import tempfile
 import types
 from pathlib import Path
 
@@ -41,6 +42,7 @@ def test_libreoffice_home_and_profile_are_under_tmp(tmp_path, monkeypatch):
     assert env["HOME"] == root
     for name in ("XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"):
         assert env[name].startswith(root) and Path(env[name]).is_dir()
-    command = module.libreoffice_command(Path("/tmp/x/source.pptx"), "/tmp/x")
+    render_temp = Path(tempfile.gettempdir()) / "pptx-render-test"
+    command = module.libreoffice_command(render_temp / "source.pptx", str(render_temp))
     assert f"-env:UserInstallation=file://{root}/profile" in command
     assert "--headless" in command and "--convert-to" in command

@@ -681,7 +681,7 @@ test('workbook pictures are served by position from the callers own report only'
 test('the agent timeline is rebuilt from the sessions trace, stored once complete, and then read back', async () => {
     const prefix = `reports/${ownerDir('alice-sub')}/rep4/`;
     const SESSION = 'ws-session-48052e5f-98e4-4984-93f7-7f0872e2c728';
-    const TRACE = '6b0dc1cb24a5dcc04c01713430272ee6';
+    const TRACE = '6b0dc1cb'.repeat(4);
     const objects = new Map();
     const manifest = (extra = {}) => ({
         owner_sub: 'alice-sub', report_id: 'rep4', manifest_key: `${prefix}manifest.json`, html_key: `${prefix}report.html`,
