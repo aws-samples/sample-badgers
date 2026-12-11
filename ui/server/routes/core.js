@@ -285,6 +285,46 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         return typeof value === 'string' && /^[A-Za-z0-9._-]{1,80}$/.test(value);
     }
 
+    // The report index deliberately contains no S3 key. It can still offer a useful
+    // catalog label by deriving a filename and human-readable file type from the
+    // report title that the finalizer recorded. This is display metadata only; the
+    // detail routes remain the source of truth for a report and its page evidence.
+    function reportDocumentMetadata(title, reportId) {
+        const documentName = String(title || reportId || 'Untitled document')
+            .split(/[\\/]/)
+            .pop()
+            .slice(0, 512) || 'Untitled document';
+        const extension = documentName.includes('.')
+            ? documentName.slice(documentName.lastIndexOf('.') + 1).toLowerCase()
+            : '';
+        const documentTypes = {
+            pdf: 'PDF',
+            docx: 'Word document',
+            pptx: 'Presentation',
+            xlsx: 'Workbook',
+            png: 'Image',
+            jpg: 'Image',
+            jpeg: 'Image',
+            tif: 'Image',
+            tiff: 'Image',
+            webp: 'Image',
+            gif: 'Image',
+        };
+        return {
+            document_name: documentName,
+            document_type: documentTypes[extension] || 'Document',
+        };
+    }
+
+    function reportDownloadFilename(manifest) {
+        // The manifest is an artifact, not a trusted HTTP-header value. Keep the
+        // browser filename useful while allowing neither path separators nor
+        // header-breaking characters to reach Content-Disposition.
+        const raw = typeof manifest?.download_filename === 'string' ? manifest.download_filename : '';
+        const cleaned = raw.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[._-]+|[._-]+$/g, '').slice(0, 128);
+        return cleaned.endsWith('.html') ? cleaned : `${cleaned || manifest.report_id}.html`;
+    }
+
     async function loadReportManifest(req, reportId) {
         if (!OUTPUT_BUCKET) throw Object.assign(new Error('S3_OUTPUT_BUCKET not configured'), { status: 503 });
         if (!validReportId(reportId)) throw Object.assign(new Error('Invalid report id'), { status: 400 });
@@ -714,6 +754,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                     reports.push({
                         report_id: item.report_id,
                         title: item.report_title || item.report_id,
+                        ...reportDocumentMetadata(item.report_title, item.report_id),
                         created_at: item.report_created_at || item.started_at,
                         page_count: item.report_page_count ?? 0,
                         doc_id: item.doc_id || '',
@@ -728,6 +769,22 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             res.json({ reports });
         } catch (e) {
             res.status(500).json({ error: e.message });
+        }
+    });
+
+    // The gallery asks only for page one. The browser never receives an object key:
+    // loadReportManifest verifies both the caller and the report namespace before
+    // this route reads the declared first-page image. A native-only document can
+    // legitimately have no page image, so it responds with 204 and the UI uses a
+    // document-type placeholder rather than treating that as a report failure.
+    app.get('/api/reports/:reportId/thumbnail', async (req, res) => {
+        try {
+            const { manifest } = await loadReportManifest(req, req.params.reportId);
+            const firstPage = (manifest.pages || [])[0];
+            if (!firstPage?.image_key) return res.status(204).end();
+            await sendReportObject(res, firstPage.image_key, 'image/jpeg');
+        } catch (e) {
+            if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });
         }
     });
 
@@ -942,7 +999,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             // Prices for the LLM Cost figures; the download still works without them.
             const prices = await listModelPrices().then(value => value.models).catch(() => null);
             const costs = { prices, steps: manifest.run_profile?.steps || [], manifest };
-            await sendReportObject(res, manifest.html_key, 'text/html; charset=utf-8', `${manifest.report_id}.html`,
+            await sendReportObject(res, manifest.html_key, 'text/html; charset=utf-8', reportDownloadFilename(manifest),
                 html => injectAgentTrace(html, trace, costs));
         } catch (e) {
             if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });
@@ -1076,6 +1133,10 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             // beside it, so remove that page directory too.
             const pages = key.match(/^((?:temp\/[^/]+|operations\/.+\/pages))\/page_\d{3}\.b64$/);
             if (pages) prefixes.add(`${pages[1]}/`);
+            // Native PDF report previews live beside the processor's page plan.
+            // The plan is a job-owned result, so its own prefix is safe to remove.
+            const nativePdf = key.match(/^(.+\/native_pdf)\/page_plan\.json$/);
+            if (nativePdf) prefixes.add(`${nativePdf[1]}/`);
         }
         return { prefixes: [...prefixes], objects: [...objects] };
     }

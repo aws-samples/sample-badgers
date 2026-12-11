@@ -52,9 +52,99 @@ function duration(start, end) {
   return ms < 60000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`
 }
 
+function downloadFilename(manifest, reportId) {
+  const raw = typeof manifest?.download_filename === 'string' ? manifest.download_filename : ''
+  const cleaned = raw.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[._-]+|[._-]+$/g, '').slice(0, 128)
+  return cleaned.endsWith('.html') ? cleaned : `${cleaned || reportId}.html`
+}
+
+function ReportThumbnail({ report, compact = false }) {
+  const [imageUrl, setImageUrl] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    let objectUrl = ''
+    setImageUrl('')
+    fetch(`/api/reports/${encodeURIComponent(report.report_id)}/thumbnail`)
+      .then(async response => {
+        if (response.status === 204) return null
+        if (!response.ok) return null
+        return response.blob()
+      })
+      .then(blob => {
+        if (!blob || cancelled) return
+        objectUrl = URL.createObjectURL(blob)
+        setImageUrl(objectUrl)
+      })
+      .catch(() => {
+        // A missing thumbnail should never make the report catalog unusable.
+      })
+    return () => {
+      cancelled = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [report.report_id])
+
+  const name = report.document_name || report.title || 'Untitled document'
+  return <div className={`report-catalog-thumbnail${compact ? ' compact' : ''}`}>
+    {imageUrl
+      ? <img src={imageUrl} alt={`First page of ${name}`} />
+      : <span aria-hidden="true">{report.document_type || 'Document'}</span>}
+  </div>
+}
+
+function ReportCatalog({ reports, catalogView, setCatalogView, onOpen, onRefresh, loading }) {
+  return <section className="report-catalog" aria-label="Completed reports">
+    <div className="report-catalog-toolbar">
+      <div>
+        <h2>Completed reports</h2>
+        <p>{reports.length ? `${reports.length} report${reports.length === 1 ? '' : 's'} available` : 'Reports appear here when an analysis completes.'}</p>
+      </div>
+      <div className="report-catalog-actions">
+        <div className="report-view-toggle" role="group" aria-label="Report view">
+          <button className={catalogView === 'gallery' ? 'tab-active' : ''} onClick={() => setCatalogView('gallery')} aria-pressed={catalogView === 'gallery'}>▦ Gallery</button>
+          <button className={catalogView === 'list' ? 'tab-active' : ''} onClick={() => setCatalogView('list')} aria-pressed={catalogView === 'list'}>☷ List</button>
+        </div>
+        <button onClick={onRefresh} disabled={loading}>🔄 Refresh</button>
+      </div>
+    </div>
+
+    {reports.length === 0
+      ? <div className="card report-empty">No generated reports yet. Complete a document analysis to create one.</div>
+      : catalogView === 'gallery'
+        ? <div className="report-gallery">
+          {reports.map(report => {
+            const name = report.document_name || report.title || report.report_id
+            return <button className="card report-gallery-card" key={report.report_id} onClick={() => onOpen(report.report_id)}>
+              <ReportThumbnail report={report} />
+              <div className="report-gallery-copy">
+                <b title={name}>{name}</b>
+                <span>{report.document_type || 'Document'}</span>
+                <small>Run {formatDate(report.created_at)}</small>
+                <small>{report.page_count || 0} page{Number(report.page_count) === 1 ? '' : 's'}</small>
+              </div>
+            </button>
+          })}
+        </div>
+        : <div className="card report-list" role="list">
+          {reports.map(report => {
+            const name = report.document_name || report.title || report.report_id
+            return <button className="report-list-row" role="listitem" key={report.report_id} onClick={() => onOpen(report.report_id)}>
+              <ReportThumbnail report={report} compact />
+              <b title={name}>{name}</b>
+              <span>{report.document_type || 'Document'}</span>
+              <time dateTime={report.created_at || undefined}>Run {formatDate(report.created_at)}</time>
+              <small>{report.page_count || 0} page{Number(report.page_count) === 1 ? '' : 's'}</small>
+            </button>
+          })}
+        </div>}
+  </section>
+}
+
 export default function Reports() {
   const [reports, setReports] = useState([])
   const [reportId, setReportId] = useState('')
+  const [catalogView, setCatalogView] = useState('gallery')
   const [manifest, setManifest] = useState(null)
   const [loadedReportId, setLoadedReportId] = useState('')
   const [view, setView] = useState('overview')
@@ -84,7 +174,10 @@ export default function Reports() {
       if (!response.ok) throw new Error(data.error || 'Could not load reports')
       const next = data.reports || []
       setReports(next)
-      setReportId(previous => previous && next.some(item => item.report_id === previous) ? previous : (next[0]?.report_id || ''))
+      // A catalog is the Reports landing view. Keep an explicitly opened report
+      // selected through refresh, but never turn the newest result into an
+      // implicit selection.
+      setReportId(previous => previous && next.some(item => item.report_id === previous) ? previous : '')
     } catch (e) {
       setReports([])
       setError(e.message)
@@ -263,7 +356,7 @@ export default function Reports() {
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = `${reportId}.html`
+      link.download = downloadFilename(manifest, reportId)
       link.click()
       URL.revokeObjectURL(url)
     } catch (e) { setError(e.message) } finally { setDownloading(false) }
@@ -293,20 +386,33 @@ export default function Reports() {
     return <div className="card report-empty">Loading reports...</div>
   }
 
+  const selectedReport = reports.find(report => report.report_id === reportId)
+
   return (
     <div className="reports-root">
-      <div className="report-toolbar">
-        <select value={reportId} onChange={event => setReportId(event.target.value)}>
-          <option value="">Select a completed report...</option>
-          {reports.map(report => <option key={report.report_id} value={report.report_id}>{report.title} — {formatDate(report.created_at)}</option>)}
-        </select>
+      {error && <div className="report-error">❌ {error}</div>}
+
+      {!reportId && <ReportCatalog
+        reports={reports}
+        catalogView={catalogView}
+        setCatalogView={setCatalogView}
+        onOpen={setReportId}
+        onRefresh={refresh}
+        loading={loading}
+      />}
+
+      {reportId && <div className="report-toolbar">
+        <button onClick={() => setReportId('')}>← All reports</button>
+        <div className="report-toolbar-title" title={selectedReport?.document_name || manifest?.title || ''}>
+          <b>{selectedReport?.document_name || manifest?.title || 'Loading report…'}</b>
+          <small>{selectedReport?.document_type || 'Document'}{selectedReport?.created_at ? ` · Run ${formatDate(selectedReport.created_at)}` : ''}</small>
+        </div>
         <button onClick={refresh}>🔄 Refresh</button>
         <button className="primary" onClick={download} disabled={!manifest || loadedReportId !== reportId || downloading} aria-busy={downloading}>{downloading ? <><Spinner /> Preparing report…</> : '⇩ Download HTML'}</button>
         <button className="danger" onClick={deleteJob} disabled={!manifest || loadedReportId !== reportId}>🗑 Delete job</button>
-      </div>
+      </div>}
 
-      {error && <div className="report-error">❌ {error}</div>}
-      {!loading && reports.length === 0 && !error && <div className="card report-empty">No generated reports yet. Complete a document analysis to create one.</div>}
+      {reportId && loading && !manifest && !error && <div className="card report-empty">Loading report…</div>}
 
       {manifest && <>
         <div className="card report-context">
@@ -603,10 +709,12 @@ function PageReader({ manifest, page, pageIndex, setPageIndex, imageUrl, enhance
     setSelectedPicture(index)
     setImageTab('pictures')
   }
+  const hasBeforeAfter = Boolean(imageUrl && enhancedImageUrl)
   const imageTabs = [
-    ['original', 'Page'],
+    ['original', 'Original'],
     ...(hasPictures ? [['pictures', `Pictures (${pictures.length})`]] : []),
     ...(enhancedImageUrl ? [['enhanced', 'Enhanced']] : []),
+    ...(hasBeforeAfter ? [['compare', 'Before / after']] : []),
     ...(selectedInspectionUrl ? [['inspection', 'Inspection']] : []),
   ]
 
@@ -615,12 +723,17 @@ function PageReader({ manifest, page, pageIndex, setPageIndex, imageUrl, enhance
     <div className="report-page-context">Spine: <code>{page.spine_key}</code> · {pageSpecialists.length} specialists · Keyboard ← → navigates pages</div>
     <div className="report-reader-grid">
       <div className="card report-image-pane">
-        <div className="report-pane-head">🖼 Analysis Image <span>{imageTab === 'inspection' && selectedInspection ? selectedInspection.region_id : pictureNote && ['native_xlsx', 'native_pptx'].includes(page.processing_mode) ? `native ${page.processing_mode === 'native_pptx' ? 'PPTX' : 'XLSX'} extraction; ${pictureNote}` : ['native_docx', 'native_xlsx', 'native_pptx'].includes(page.processing_mode) ? `native ${{ native_xlsx: 'XLSX', native_pptx: 'PPTX' }[page.processing_mode] || 'DOCX'} extraction; Vision image not required` : 'durable report copy'}</span></div>
+        <div className="report-pane-head">🖼 Analysis Image <span>{imageTab === 'compare' ? 'original and enhanced evidence' : imageTab === 'inspection' && selectedInspection ? selectedInspection.region_id : page.processing_mode === 'native_pdf' ? 'deterministic PDF preview; Vision not invoked' : pictureNote && ['native_xlsx', 'native_pptx'].includes(page.processing_mode) ? `native ${page.processing_mode === 'native_pptx' ? 'PPTX' : 'XLSX'} extraction; ${pictureNote}` : ['native_docx', 'native_xlsx', 'native_pptx'].includes(page.processing_mode) ? `native ${{ native_xlsx: 'XLSX', native_pptx: 'PPTX' }[page.processing_mode] || 'DOCX'} extraction; Vision image not required` : 'durable report copy'}</span></div>
         {imageTabs.length > 1 && <div className="report-spine-tabs">
           {imageTabs.map(([id, label]) => <button key={id} className={activeTab === id ? 'active' : ''} onClick={() => setImageTab(id)}>{label}</button>)}
         </div>}
         <div className="report-image-canvas">
-          {activeTab === 'pictures' && hasPictures
+          {imageTab === 'compare' && hasBeforeAfter
+            ? <div className="report-image-compare">
+                <figure><figcaption>Before · original</figcaption><img src={imageUrl} alt={`Original page ${page.page_number}`} /></figure>
+                <figure><figcaption>After · enhanced</figcaption><img src={enhancedImageUrl} alt={`Enhanced page ${page.page_number}`} /></figure>
+              </div>
+            : activeTab === 'pictures' && hasPictures
             ? (pictureUrls[selectedPicture]
               ? <img src={pictureUrls[selectedPicture]} alt={`Workbook picture ${pictures[selectedPicture]?.object_id || selectedPicture + 1}`} />
               : <span>Picture unavailable</span>)
@@ -629,10 +742,12 @@ function PageReader({ manifest, page, pageIndex, setPageIndex, imageUrl, enhance
             : imageTab === 'enhanced' && enhancedImageUrl
               ? <img src={enhancedImageUrl} alt={`Enhanced page ${page.page_number}`} />
               : imageUrl
-                ? <img src={imageUrl} alt={`Page ${page.page_number} as analysed`} />
+                ? <img src={imageUrl} alt={`Original page ${page.page_number}`} />
                 : ['native_docx', 'native_xlsx', 'native_pptx'].includes(page.processing_mode)
                   ? <span>Native {{ native_xlsx: 'XLSX', native_pptx: 'PPTX' }[page.processing_mode] || 'DOCX'} extraction was sufficient for this page. No page image was created{hasPictures ? `; ${pictureNote} (see the Pictures tab)` : ' and no Vision call was needed'}.</span>
-                  : <span>Loading image...</span>}
+                  : page.processing_mode === 'native_pdf'
+                    ? <span>Native PDF preview is unavailable for this older analysis. Re-run the document to retain its deterministic page preview.</span>
+                    : <span>Loading image...</span>}
         </div>
       </div>
       <div className="card report-spine-pane"><div className="report-pane-head">🌳 Correlated Page Spine <span>schema v2.0</span></div><div className="report-spine-tabs">{tabs.map(([id, label]) => <button key={id} className={spineTab === id ? 'active' : ''} onClick={() => setSpineTab(id)}>{label}</button>)}</div>

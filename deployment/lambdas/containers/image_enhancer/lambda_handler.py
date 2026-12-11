@@ -62,6 +62,11 @@ def lambda_handler(event: Dict[str, Any], _context) -> Dict[str, Any]:
             doc_id=doc_id,
             specialist=specialist_name,
             image_id=job_state.image_identifier(body.get("image_path")),
+            source_image_uri=(
+                str(body.get("image_path") or "")
+                if str(body.get("image_path") or "").startswith("s3://")
+                else ""
+            ),
             session_id=session_id,
         )
 

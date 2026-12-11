@@ -334,6 +334,7 @@ test('deleting a job removes its rows, report, package and result files, and onl
     const rows = [
         { job_id: 'job1', subtask_id: 'orchestrator', owner_sub: 'alice-sub', report_id: 'job1', status: 'COMPLETE' },
         { job_id: 'job1', subtask_id: 'pdf#1', status: 'COMPLETE', result_s3_key: bucketUri('temp/sess/page_001.b64') },
+        { job_id: 'job1', subtask_id: 'native-pdf', status: 'COMPLETE', result_s3_key: bucketUri('sess/native_pdf/page_plan.json') },
         { job_id: 'job1', subtask_id: 'table#1', status: 'COMPLETE', result_s3_key: bucketUri('sess/table/t.xml') },
         { job_id: 'job1', subtask_id: 'evil#1', status: 'COMPLETE', result_s3_key: bucketUri('reports/someone-else/x/manifest.json') },
         { job_id: 'job1', subtask_id: 'evil#2', status: 'COMPLETE', result_s3_key: bucketUri('sess/../other/x.xml') },
@@ -341,6 +342,7 @@ test('deleting a job removes its rows, report, package and result files, and onl
     ];
     const bucket = new Set([
         'temp/sess/page_001.b64', 'temp/sess/page_002.b64', 'sess/table/t.xml', 'sess/table/unrelated.xml',
+        'sess/native_pdf/page_plan.json', 'sess/native_pdf/page_001.xml', 'sess/native_pdf/page_001.preview.jpg',
         `reports/${owner}/job1/manifest.json`, `reports/${owner}/job1/pages/page-1.jpg`,
         `documents/${owner}/job1/document_manifest.xml`, 'reports/someone-else/x/manifest.json',
     ]);
@@ -364,11 +366,11 @@ test('deleting a job removes its rows, report, package and result files, and onl
         const foreign = await invoke('DELETE /api/jobs/:jobId', { user: { sub: 'bob-sub' }, params: { jobId: 'job1' }, query: {} });
         assert.equal(foreign.statusCode, 404);
         assert.equal(deletedRows.length, 0);
-        assert.equal(bucket.size, 8, 'nothing is removed for another caller');
+        assert.equal(bucket.size, 11, 'nothing is removed for another caller');
 
         const res = await invoke('DELETE /api/jobs/:jobId', { user: { sub: 'alice-sub' }, params: { jobId: 'job1' }, query: {} });
         assert.equal(res.statusCode, 200);
-        assert.equal(res.body.deleted_rows, 6);
+        assert.equal(res.body.deleted_rows, 7);
         assert.equal(deletedRows.at(-1), 'orchestrator', 'the job-level row goes last');
         assert.deepEqual([...bucket].sort(), ['reports/someone-else/x/manifest.json', 'sess/table/unrelated.xml']);
 
@@ -526,6 +528,86 @@ test('a report made of native pages, which have no page image, still loads', asy
     }
 });
 
+test('report catalog metadata and its first-page thumbnail are caller-scoped', async () => {
+    const prefix = `reports/${ownerDir('alice-sub')}/report-catalog-1/`;
+    const objects = new Map([
+        [`${prefix}manifest.json`, JSON.stringify({
+            owner_sub: 'alice-sub',
+            report_id: 'report-catalog-1',
+            manifest_key: `${prefix}manifest.json`,
+            html_key: `${prefix}report.html`,
+            pages: [{ page_number: '1', image_key: `${prefix}pages/page-1.jpg`, spine_key: `${prefix}pages/page-1.xml` }],
+        })],
+        [`${prefix}pages/page-1.jpg`, 'FIRST_PAGE_BYTES'],
+    ]);
+    const originalDdb = DynamoDBDocumentClient.prototype.send;
+    const originalS3 = S3Client.prototype.send;
+    DynamoDBDocumentClient.prototype.send = async function send(command) {
+        if (command.input.IndexName !== 'owner-index') return { Items: [] };
+        return {
+            Items: [{
+                report_id: 'report-catalog-1',
+                report_title: 'Quarterly policy.v2.PDF',
+                report_created_at: '2026-12-11T16:20:00Z',
+                report_page_count: 4,
+            }],
+        };
+    };
+    S3Client.prototype.send = async function send(command) {
+        const body = objects.get(command.input.Key);
+        if (body === undefined) throw new Error('NoSuchKey');
+        return {
+            Body: {
+                transformToString: async () => body,
+                transformToByteArray: async () => Buffer.from(body),
+            },
+        };
+    };
+    const binaryResponse = () => ({
+        statusCode: 200,
+        headers: {},
+        body: undefined,
+        headersSent: false,
+        status(code) { this.statusCode = code; return this; },
+        json(body) { this.body = body; return this; },
+        setHeader(key, value) { this.headers[key] = value; },
+        send(body) { this.body = body; return this; },
+        end() { this.ended = true; return this; },
+    });
+    try {
+        const list = await invoke('GET /api/reports', { user: { sub: 'alice-sub' } });
+        assert.deepEqual(list.body.reports, [{
+            report_id: 'report-catalog-1',
+            title: 'Quarterly policy.v2.PDF',
+            document_name: 'Quarterly policy.v2.PDF',
+            document_type: 'PDF',
+            created_at: '2026-12-11T16:20:00Z',
+            page_count: 4,
+            doc_id: '',
+            session_id: '',
+        }]);
+
+        const thumbnail = binaryResponse();
+        await routes.get('GET /api/reports/:reportId/thumbnail')({
+            user: { sub: 'alice-sub' },
+            params: { reportId: 'report-catalog-1' },
+        }, thumbnail);
+        assert.equal(thumbnail.statusCode, 200);
+        assert.equal(String(thumbnail.body), 'FIRST_PAGE_BYTES');
+        assert.match(thumbnail.headers['Content-Type'], /image\/jpeg/);
+
+        const foreign = binaryResponse();
+        await routes.get('GET /api/reports/:reportId/thumbnail')({
+            user: { sub: 'bob-sub' },
+            params: { reportId: 'report-catalog-1' },
+        }, foreign);
+        assert.equal(foreign.statusCode, 404);
+    } finally {
+        DynamoDBDocumentClient.prototype.send = originalDdb;
+        S3Client.prototype.send = originalS3;
+    }
+});
+
 test('workbook pictures are served by position from the callers own report only', async () => {
     const prefix = `reports/${ownerDir('alice-sub')}/rep3/`;
     const pictureKey = `${prefix}pages/page-1-picture-1.png`;
@@ -603,6 +685,7 @@ test('the agent timeline is rebuilt from the sessions trace, stored once complet
     const objects = new Map();
     const manifest = (extra = {}) => ({
         owner_sub: 'alice-sub', report_id: 'rep4', manifest_key: `${prefix}manifest.json`, html_key: `${prefix}report.html`,
+        download_filename: 'Quarterly-Review_BADGERS_report.html',
         session_id: SESSION, created_at: '2026-11-30T18:35:32.035927+00:00',
         run_profile: { started_at: '2026-11-30T18:34:57.066323+00:00' },
         pages: [], ...extra,
@@ -683,6 +766,7 @@ test('the agent timeline is rebuilt from the sessions trace, stored once complet
         const download = await get('GET /api/reports/:reportId/download');
         assert.ok(String(download.body).includes('Agent timeline') && !String(download.body).includes('BADGERS_AGENT_TRACE'));
         assert.ok(String(download.body).includes('before ') && String(download.body).includes(' after'));
+        assert.equal(download.headers['Content-Disposition'], 'attachment; filename="Quarterly-Review_BADGERS_report.html"');
 
         assert.equal((await get(route, 'bob-sub')).statusCode, 404, 'another user cannot reach the report or its trace');
 
