@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -191,16 +192,21 @@ def _resolve_region(region: str | None) -> str:
 def _make_clients(region: str) -> dict[str, Any]:
     try:
         import boto3  # noqa: PLC0415
+        from botocore.config import Config  # noqa: PLC0415
     except ImportError as error:
         raise DiscoveryError(
             "boto3 is not installed in this Python. Run 'uv sync' from the repository root "
             "and activate its environment."
         ) from error
     session = boto3.session.Session(region_name=region)
+    # Discovery is advisory evidence for a deployment choice. A network or
+    # service issue must become an explicit unverified result—not turn the
+    # deployment wizard into an unbounded wait.
+    config = Config(connect_timeout=5, read_timeout=8, retries={"max_attempts": 1, "mode": "standard"})
     return {
-        "bedrock": session.client("bedrock"),
-        "runtime": session.client("bedrock-runtime"),
-        "sts": session.client("sts"),
+        "bedrock": session.client("bedrock", config=config),
+        "runtime": session.client("bedrock-runtime", config=config),
+        "sts": session.client("sts", config=config),
     }
 
 
@@ -294,6 +300,8 @@ def discover(
     *,
     clients: dict[str, Any],
     probe: bool = True,
+    include_params: bool = True,
+    progress: bool = False,
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
 ) -> dict[str, Any]:
     """Return what the current credentials can use in ``region``. Changes nothing in AWS."""
@@ -340,12 +348,35 @@ def discover(
                 "hint": "Run without --no-probe to test access.",
                 "detail": "",
             }
-        else:
-            record["access"] = _probe(clients["runtime"], model_id)
-            if record["access"]["state"] == AVAILABLE:
-                record["params"] = _probe_params(clients["runtime"], model_id, spec)
         record["cross_region"] = is_cross_region(spec) and not is_mantle(spec)
         models[model_id] = record
+    if probe:
+        probe_ids = [
+            model_id
+            for model_id, spec in active_models(registry).items()
+            if not is_mantle(spec)
+        ]
+        # One slow or unavailable model must not serialize discovery for every
+        # other model. The bounded client timeout above and this small pool make
+        # the mapping check finish promptly while avoiding a burst of requests.
+        def probe_model(model_id: str) -> tuple[str, dict[str, str]]:
+            if progress:
+                print(f"Checking model access: {model_id}...", flush=True)
+            result = _probe(clients["runtime"], model_id)
+            if progress:
+                print(f"Model access: {model_id} — {result['state']}.", flush=True)
+            return model_id, result
+
+        with ThreadPoolExecutor(max_workers=min(8, len(probe_ids) or 1)) as pool:
+            access = dict(
+                pool.map(probe_model, probe_ids)
+            )
+        for model_id, result in access.items():
+            models[model_id]["access"] = result
+            if include_params and result["state"] == AVAILABLE:
+                models[model_id]["params"] = _probe_params(
+                    clients["runtime"], model_id, registry[model_id]
+                )
 
     return {
         "schema_version": SCHEMA_VERSION,

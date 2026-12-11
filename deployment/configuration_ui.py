@@ -51,6 +51,7 @@ _PROFILES = frozenset({"full", "headless", "specialists"})
 _MAX_BODY_BYTES = 64 * 1024
 _MAX_EXECUTION_OUTPUT_BYTES = 512 * 1024
 _PREFLIGHT_TTL = timedelta(minutes=15)
+_UI_REVISION = "executor-status-v3"
 _IS_WINDOWS = os.name == "nt"
 _STAGE_KEYS = (
     "layers_built",
@@ -116,9 +117,7 @@ def _execution_identity(repo_root: Path, payload: dict[str, Any]) -> tuple[str, 
     if profile not in _PROFILES:
         raise UIError("Choose a valid product profile before running deployment work.")
     path = _state_path(repo_root, deployment_id)
-    state = _read_json(path)
-    if state.get("product_profile") != profile:
-        raise UIError("The selected deployment does not match its saved product profile.")
+    _ensure_saved_profile(path, profile)
     return deployment_id, profile, path, _configuration_fingerprint(path)
 
 
@@ -219,6 +218,7 @@ class DeploymentRunner:
         self._action = ""
         self._deployment_id = ""
         self._profile = ""
+        self._fingerprint = ""
         self._started_at = ""
         self._completed_at = ""
         self._exit_code: int | None = None
@@ -231,44 +231,63 @@ class DeploymentRunner:
         while self._output and self._output_bytes > _MAX_EXECUTION_OUTPUT_BYTES:
             self._output_bytes -= len(self._output.popleft().encode("utf-8", errors="replace"))
 
+    def _finish_locked(self, exit_code: int, fingerprint: str) -> None:
+        """Record the terminal executor state exactly once while holding ``_lock``."""
+
+        if self._status != "running":
+            return
+        self._exit_code = exit_code
+        self._completed_at = _now()
+        self._status = "succeeded" if exit_code == 0 else "failed"
+        if self._action == "preflight" and exit_code == 0:
+            # deploy.sh may safely initialize deployment bookkeeping (for
+            # example a persistent stack suffix) while validating a new
+            # configuration. Attest the resulting saved state, not only
+            # the state that existed before preflight began.
+            try:
+                fingerprint = _configuration_fingerprint(
+                    _state_path(self.repo_root, self._deployment_id)
+                )
+            except (OSError, UIError):
+                self._status = "failed"
+                self._append_output(
+                    "Preflight could not retain the saved configuration fingerprint."
+                )
+                return
+            self._preflight = {
+                "deployment_id": self._deployment_id,
+                "profile": self._profile,
+                "fingerprint": fingerprint,
+                "passed_at": self._completed_at,
+                "expires_at": (_now_datetime() + _PREFLIGHT_TTL).replace(microsecond=0).isoformat(),
+            }
+
     def _complete(self, fingerprint: str) -> None:
         process = self._process
         exit_code = process.wait()
         with self._lock:
-            self._exit_code = exit_code
-            self._completed_at = _now()
-            self._status = "succeeded" if exit_code == 0 else "failed"
-            if self._action == "preflight" and exit_code == 0:
-                # deploy.sh may safely initialize deployment bookkeeping (for
-                # example a persistent stack suffix) while validating a new
-                # configuration. Attest the resulting saved state, not only
-                # the state that existed before preflight began.
-                try:
-                    fingerprint = _configuration_fingerprint(
-                        _state_path(self.repo_root, self._deployment_id)
-                    )
-                except (OSError, UIError):
-                    self._status = "failed"
-                    self._append_output(
-                        "Preflight could not retain the saved configuration fingerprint."
-                    )
-                    return
-                self._preflight = {
-                    "deployment_id": self._deployment_id,
-                    "profile": self._profile,
-                    "fingerprint": fingerprint,
-                    "passed_at": self._completed_at,
-                    "expires_at": (_now_datetime() + _PREFLIGHT_TTL).replace(microsecond=0).isoformat(),
-                }
+            self._finish_locked(exit_code, fingerprint)
 
     def _consume(self, fingerprint: str) -> None:
         process = self._process
         assert process is not None
         assert process.stdout is not None
-        for line in process.stdout:
+        try:
+            for line in process.stdout:
+                with self._lock:
+                    self._append_output(line.rstrip("\n"))
+            self._complete(fingerprint)
+        except (OSError, ValueError) as error:
+            # Never leave the browser showing a command as running when its
+            # output pipe or monitor fails. The local executor remains the
+            # authority for deployment work, but the UI must surface a
+            # terminal state instead of silently losing its reader thread.
             with self._lock:
-                self._append_output(line.rstrip("\n"))
-        self._complete(fingerprint)
+                self._finish_locked(
+                    process.poll() if process.poll() is not None else 1,
+                    fingerprint,
+                )
+                self._append_output(f"Local executor monitor failed: {error}")
 
     def _start(
         self,
@@ -310,6 +329,7 @@ class DeploymentRunner:
             self._action = action
             self._deployment_id = deployment_id
             self._profile = profile
+            self._fingerprint = fingerprint
             self._started_at = _now()
             self._completed_at = ""
             self._exit_code = None
@@ -361,6 +381,23 @@ class DeploymentRunner:
 
     def status(self) -> dict[str, Any]:
         with self._lock:
+            process = self._process
+            worker = self._worker
+            if (
+                self._status == "running"
+                and process is not None
+                and process.poll() is not None
+            ):
+                # The child process is the authority for whether work is
+                # still running. Do not leave the UI on "running" merely
+                # because the output-reader thread is delayed or fails.
+                exit_code = process.poll()
+                assert exit_code is not None
+                self._finish_locked(exit_code, self._fingerprint)
+                if worker is None or not worker.is_alive():
+                    self._append_output(
+                        "Local executor ended before the UI could collect all final output."
+                    )
             preflight = dict(self._preflight) if self._preflight else None
             if preflight:
                 try:
@@ -430,17 +467,78 @@ def _initial_state(deployment_id: str, profile: str) -> dict[str, Any]:
     }
 
 
+def _saved_component_profiles(state: dict[str, Any]) -> set[str]:
+    """Return product profiles persisted by the local desired-state components."""
+
+    profiles: set[str] = set()
+    for key in (
+        "desired_specialist_selection",
+        "desired_routing_configuration",
+        "desired_observability_configuration",
+        "desired_tag_configuration",
+        "desired_model_mapping",
+    ):
+        component = state.get(key)
+        if not isinstance(component, dict):
+            continue
+        component_profile = component.get("profile")
+        if isinstance(component_profile, str) and component_profile in _PROFILES:
+            profiles.add(component_profile)
+    return profiles
+
+
+def _deployment_has_started(state: dict[str, Any]) -> bool:
+    """Whether an unmarked legacy state could already represent a deployment."""
+
+    return any(bool(state.get(key)) for key in _STAGE_KEYS) or bool(state.get("gateway_url"))
+
+
+def _ensure_saved_profile(path: Path, profile: str) -> dict[str, Any]:
+    """Verify, or safely recover, the state-file product-profile marker.
+
+    ``deploy.sh`` historically created its progress record before it wrote
+    ``product_profile``. The local planner can therefore find a new state that
+    already has desired Full/Headless/Specialists records but lacks the shared
+    marker used by preflight. Those desired records are authoritative evidence
+    for an unstarted deployment. A legacy record with deployment progress and
+    no such evidence remains Full-only, matching deploy.sh's compatibility
+    rule rather than allowing a profile to be silently reclassified.
+    """
+
+    state = _read_json(path)
+    current = state.get("product_profile")
+    if isinstance(current, str) and current:
+        if current != profile:
+            raise UIError(
+                f"Deployment '{path.stem}' belongs to the {current} product profile."
+            )
+        return state
+
+    component_profiles = _saved_component_profiles(state)
+    if len(component_profiles) > 1:
+        raise UIError(
+            f"Deployment '{path.stem}' has conflicting saved product-profile settings."
+        )
+    if component_profiles and profile not in component_profiles:
+        saved_profile = next(iter(component_profiles))
+        raise UIError(f"Deployment '{path.stem}' belongs to the {saved_profile} product profile.")
+    if not component_profiles and profile != "full" and _deployment_has_started(state):
+        raise UIError(
+            f"Deployment '{path.stem}' is a legacy in-progress Full deployment. "
+            "Open it as Full, or use a new deployment ID for Headless or Specialists."
+        )
+
+    state["product_profile"] = profile
+    _write_json(path, state)
+    return state
+
+
 def _ensure_deployment(repo_root: Path, deployment_id: str, profile: str) -> Path:
     if profile not in _PROFILES:
         raise UIError("Choose Full, Headless, or Specialists.")
     path = _state_path(repo_root, deployment_id)
     if path.exists():
-        state = _read_json(path)
-        current = state.get("product_profile")
-        if current and current != profile:
-            raise UIError(
-                f"Deployment '{deployment_id}' belongs to the {current} product profile."
-            )
+        _ensure_saved_profile(path, profile)
     else:
         _write_json(path, _initial_state(deployment_id, profile))
     specialist_selection.load_or_create_desired(path, profile)
@@ -472,15 +570,21 @@ def _invalidate_consumers(path: Path, *, infrastructure: bool = False) -> None:
     _write_json(path, state)
 
 
-def _routing_summary(state: dict[str, Any]) -> dict[str, Any]:
+def _routing_summary(state: dict[str, Any], profile: str) -> dict[str, Any]:
     desired = state.get("desired_routing_configuration")
     applied = state.get("applied_routing_configuration")
     if not isinstance(desired, dict):
-        return {"templates": [], "in_sync": False, "error": "Routing is not configured."}
+        return {
+            "templates": [],
+            "in_sync": False,
+            "editable": profile == "headless",
+            "error": "Routing is not configured.",
+        }
     return {
         "templates": desired.get("templates", []),
         "fingerprint": desired.get("fingerprint", ""),
         "revision": state.get("routing_configuration_revision", 0),
+        "editable": profile == "headless",
         "in_sync": isinstance(applied, dict)
         and applied.get("fingerprint") == desired.get("fingerprint"),
     }
@@ -493,10 +597,10 @@ def configuration(repo_root: Path, deployment_id: str, profile: str) -> dict[str
     try:
         routing_configuration.ensure(path, profile)
         state = _read_json(path)
-        routing = _routing_summary(state)
+        routing = _routing_summary(state, profile)
     except routing_configuration.RoutingConfigurationError as error:
         state = _read_json(path)
-        routing = {**_routing_summary(state), "error": str(error)}
+        routing = {**_routing_summary(state, profile), "error": str(error)}
     observability = observability_configuration.summary(path, profile, desired)
     state = _read_json(path)
     return {
@@ -628,10 +732,7 @@ def _mapping_context(
     path = _state_path(repo_root, deployment_id)
     if not path.exists():
         raise UIError("Open the configuration first; there is nothing saved for it yet.")
-    state = _read_json(path)
-    current = state.get("product_profile")
-    if current and current != profile:
-        raise UIError(f"Deployment '{deployment_id}' belongs to the {current} product profile.")
+    state = _ensure_saved_profile(path, profile)
     region = (region or "").strip()
     if region and not _REGION.fullmatch(region):
         raise UIError("That does not look like an AWS Region. Use a name such as us-west-2.")
@@ -815,10 +916,15 @@ def save_routing(repo_root: Path, payload: dict[str, Any]) -> dict[str, Any]:
     deployment_id = str(payload.get("deployment_id") or "")
     profile = str(payload.get("profile") or "")
     path = _ensure_deployment(repo_root, deployment_id, profile)
+    if profile != "headless":
+        raise UIError(
+            "Processing templates are configured only for Headless. "
+            "Full uses conversational agent routing; Specialists callers own orchestration."
+        )
     state = _read_json(path)
     expected = payload.get("expected_revision")
     if expected is not None and expected != state.get("routing_configuration_revision", 0):
-        raise UIError("Workflow routing changed in another session; reload before saving.")
+        raise UIError("Processing templates changed in another session; reload before saving.")
     templates = _list_of_strings(payload.get("templates", []), "templates")
     _, changed = routing_configuration.save_templates(path, profile, templates)
     if changed:
@@ -977,10 +1083,10 @@ _HTML = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BADGERS local configuration</title><style>
 :root{--i:#202431;--m:#687083;--b:#f5f6fa;--p:#fff;--l:#e0e4ed;--v:#6244d6;--vs:#f0edff;--g:#16785b;--gs:#e9f8f2;--cg:#addfc4;--cg-border:#8bc9a7;--a:#a25d00;--as:#fff4df;font:14px/1.45 Inter,system-ui,sans-serif;color:var(--i);background:var(--b)}*{box-sizing:border-box}body{margin:0}.bar{height:58px;background:#211a3e;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 28px}.brand{font-size:13px;font-weight:800;letter-spacing:.11em}.brand span{font-weight:400;letter-spacing:0;color:#d3cdef;margin-left:9px}.shell{display:grid;grid-template-columns:220px 1fr;min-height:calc(100vh - 58px)}nav{padding:23px 13px;background:#fcfcfe;border-right:1px solid var(--l)}.nav{width:100%;padding:10px 11px;text-align:left;border:1px solid transparent;border-radius:8px;background:none;color:var(--m);cursor:pointer}.nav:hover{background:#fff}.nav.on{background:var(--vs);border-color:#dad1ff;color:#4c35ae;font-weight:750}.note{font-size:11px;color:var(--m);line-height:1.6;padding:17px 11px;border-top:1px solid var(--l);margin-top:15px}main{max-width:1240px;margin:auto;width:100%;padding:32px}.view{display:none}.view.on{display:block}.ey{color:var(--v);font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;margin:0 0 5px}h1{margin:0;font-size:26px;letter-spacing:-.035em}h2{margin:0;font-size:16px}.sub{max-width:730px;color:var(--m);margin:6px 0 22px}.head{display:flex;align-items:start;justify-content:space-between;gap:15px}.grid{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:19px;align-items:start}.card{background:var(--p);border:1px solid var(--l);border-radius:11px;overflow:hidden;box-shadow:0 7px 23px #252b3b0b}.pad{padding:18px}.cardhead{padding:16px 18px;border-bottom:1px solid var(--l)}.cardhead p{margin:3px 0 0;color:var(--m);font-size:12px}.row{display:flex;align-items:center;gap:11px;padding:12px 18px;border-bottom:1px solid #eff1f5}.row:last-child{border:0}.row.select{cursor:pointer}.row.select:hover{background:#fbfaff}.row.on{background:#faf8ff}.check{width:20px;height:20px;display:grid;place-items:center;flex:none;border:1px solid #b8bfcc;border-radius:5px;background:#fff;color:#fff;font-weight:900}.on .check{border-color:var(--cg-border);background:var(--cg)}.copy{flex:1}.copy b,.copy small{display:block}.copy small{color:var(--m);font-size:11px}.pill{font-size:10px;font-weight:750;border:1px solid #d6dbe5;border-radius:999px;padding:3px 7px;color:#596174;background:#fbfcfd}.pill.g{color:var(--g);background:var(--gs);border-color:#bee7d8}.pill.a{color:var(--a);background:var(--as);border-color:#eed4a1}.btn{border:1px solid #cad1dd;border-radius:7px;padding:8px 10px;background:#fff;font-size:12px;font-weight:700;cursor:pointer}.btn.primary{background:var(--v);border-color:#5036c2;color:#fff}.btn.soft{background:var(--vs);border-color:#d9d1ff;color:#4d35b3}.side{padding:18px;background:linear-gradient(145deg,#35246e,#5e42cb);color:#fff}.side p{color:#e5e1fc;font-size:12px}.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:15px 0}.stat{border:1px solid #ffffff33;border-radius:8px;padding:9px;background:#ffffff14}.stat b,.stat small{display:block}.stat b{font-size:20px}.stat small{font-size:10px;color:#e7e2fc}.detail{padding:16px 18px;border-top:1px solid var(--l)}.detail h3{margin:0 0 5px;font-size:12px}.detail p{margin:0;color:var(--m);font-size:12px}.flow{margin:10px 0 0 31px;display:flex;flex-wrap:wrap;gap:5px;align-items:center}.node{font-size:10px;font-weight:700;padding:4px 7px;border:1px solid #d9ddea;border-radius:5px;background:#fafbfc;color:#535c6e}.node.native{border-color:#d9d0ff;background:var(--vs);color:#5138b8}.arrow{color:#9aa2b2}.warn{margin:14px 18px;padding:10px;border:1px solid #f0d7a3;border-radius:8px;background:var(--as);color:#754500;font-size:12px}.hidden{display:none}.code{margin:10px 0;padding:9px;border-radius:6px;background:#17132b;color:#e9e4ff;font:12px ui-monospace,monospace}.modal{position:fixed;inset:0;background:#17132977;display:none;align-items:center;justify-content:center;padding:20px}.modal.on{display:flex}.dialog{width:min(560px,100%);background:#fff;border-radius:11px;box-shadow:0 22px 70px #0005;padding:20px}.field{margin:11px 0}.field label{display:block;font-size:11px;font-weight:800;margin-bottom:4px}.field input,.field select{width:100%;padding:9px;border:1px solid #cbd2df;border-radius:6px}.toast{position:fixed;right:22px;top:16px;z-index:100;display:block;max-width:390px;color:#fff;background:#25765d;border-radius:8px;padding:12px;box-shadow:0 6px 20px rgba(32,36,49,.22);opacity:0;visibility:hidden;transform:translateY(-6px);pointer-events:none;transition:opacity .22s ease,transform .22s ease,visibility 0s linear .22s}.toast.on{opacity:1;visibility:visible;transform:none;transition:opacity .15s ease,transform .15s ease,visibility 0s}@media(max-width:760px){.shell{grid-template-columns:1fr}nav{display:flex;overflow:auto;padding:9px;border-bottom:1px solid var(--l)}.nav{width:auto;white-space:nowrap}.note{display:none}main{padding:21px}.grid{grid-template-columns:1fr}.bar{padding:0 16px}.bar span{display:none}}
-</style></head><body><header class="bar"><div class="brand">BADGERS <span>local configuration</span></div><small id="identity">loopback only · no AWS actions</small></header><div class="shell"><nav><button class="nav on" data-v="overview">Overview</button><button class="nav" data-v="specialists">Specialists</button><button class="nav" data-v="routing">Workflow routing</button><button class="nav" data-v="packs">Pack library</button><button class="nav" data-v="review">Review &amp; publish</button><p class="note">This local console saves desired state and creates a review plan. The normal CLI performs preflight and deployment.</p></nav><main>
-<section id="overview" class="view on"><p class="ey">Deployment configuration</p><div class="head"><div><h1>Configure before deploying</h1><p class="sub">A local planning surface for packs, specialists, and reviewed workflow templates. AWS changes remain in the CLI.</p></div><button class="btn primary" data-to="review">Review update</button></div><div class="grid"><div class="card"><div class="cardhead"><h2>Choose a deployment</h2><p>New configuration creates only local state; it creates no AWS resources.</p></div><div class="pad"><div class="field"><label>Deployment ID</label><input id="deployment" value="beta"></div><div class="field"><label>Product profile</label><select id="profile"><option value="headless">Headless agent</option><option value="full">Full experience</option><option value="specialists">Specialists only</option></select></div><button class="btn primary" id="load">Load configuration</button></div></div><aside class="card"><div class="side"><p class="ey" style="color:#ddd6ff">Desired state</p><h2 id="title-id">Not loaded</h2><p id="summary">Choose a deployment to begin.</p><div class="stats"><div class="stat"><b id="s-count">—</b><small>specialists</small></div><div class="stat"><b id="w-count">—</b><small>workflows</small></div></div></div><div class="detail"><h3>Safety boundary</h3><p>No API here deploys, runs shell commands, or accesses AWS credentials.</p></div></aside></div></section>
+</style></head><body><header class="bar"><div class="brand">BADGERS <span>local configuration</span></div><small id="identity">loopback only · no AWS actions</small></header><div class="shell"><nav><button class="nav on" data-v="overview">Overview</button><button class="nav" data-v="specialists">Specialists</button><button class="nav" data-v="routing">Processing templates</button><button class="nav" data-v="packs">Pack library</button><button class="nav" data-v="review">Review &amp; publish</button><p class="note">This local console saves desired state and creates a review plan. The normal CLI performs preflight and deployment.</p></nav><main>
+<section id="overview" class="view on"><p class="ey">Deployment configuration</p><div class="head"><div><h1>Configure before deploying</h1><p class="sub">A local planning surface for packs, specialists, and Headless processing templates. AWS changes remain in the CLI.</p></div><button class="btn primary" data-to="review">Review update</button></div><div class="grid"><div class="card"><div class="cardhead"><h2>Choose a deployment</h2><p>New configuration creates only local state; it creates no AWS resources.</p></div><div class="pad"><div class="field"><label>Deployment ID</label><input id="deployment" value="beta"></div><div class="field"><label>Product profile</label><select id="profile"><option value="headless">Headless agent</option><option value="full">Full experience</option><option value="specialists">Specialists only</option></select></div><button class="btn primary" id="load">Load configuration</button></div></div><aside class="card"><div class="side"><p class="ey" style="color:#ddd6ff">Desired state</p><h2 id="title-id">Not loaded</h2><p id="summary">Choose a deployment to begin.</p><div class="stats"><div class="stat"><b id="s-count">—</b><small>specialists</small></div><div class="stat"><b id="w-count">—</b><small id="processing-template-count-label">processing templates</small></div></div></div><div class="detail"><h3>Safety boundary</h3><p>No API here deploys, runs shell commands, or accesses AWS credentials.</p></div></aside></div></section>
 <section id="specialists" class="view"><p class="ey">Capabilities</p><div class="head"><div><h1>Specialist selection</h1><p class="sub">Select packs plus explicit specialists. Any container requirement is automatically added to the reconciliation plan.</p></div><div><button class="btn" id="select-all-specialists">Select all</button> <button class="btn" id="deselect-all-specialists">Deselect all</button> <button class="btn primary" id="save-selection">Save selection</button></div></div><div class="grid"><div class="card"><div class="cardhead"><h2>Available selections</h2><p>Use the same desired-state model as the CLI picker.</p></div><div id="specialist-list"></div></div><aside class="card"><div class="side"><p class="ey" style="color:#ddd6ff">Resolved</p><h2 id="resolved">— specialists</h2><p id="container">Select a deployment first.</p></div><div class="detail"><h3>Dependency check</h3><p>Removing a specialist needed by a workflow makes routing invalid until it is updated. Nothing is silently removed in AWS.</p></div></aside></div></section>
-<section id="routing" class="view"><p class="ey">Approved execution templates</p><div class="head"><div><h1>Workflow routing</h1><p class="sub">A pack makes specialists available; a template explicitly determines execution order and source-type routing.</p></div><div><button class="btn" id="select-all-routing">Select available</button> <button class="btn" id="deselect-all-routing">Deselect all</button> <button class="btn primary" id="save-routing">Save routing</button></div></div><div class="grid"><div class="card"><div class="cardhead"><h2>Workflow templates</h2><p>Native templates become available only when their processor is selected.</p></div><div id="routing-list"></div><div id="routing-error" class="warn hidden"></div></div><aside class="card"><div class="detail"><h3>Automatic dispatch</h3><p>An omitted workflow ID is selected by configured source type. An explicit request workflow ID always wins.</p></div><div class="detail"><h3>Guarded customization</h3><p>Templates are validated and release-pinned. Arbitrary graph editing is intentionally excluded.</p></div></aside></div></section>
+<section id="routing" class="view"><p class="ey">Headless processing policy</p><div class="head"><div><h1>Processing templates</h1><p class="sub">Choose one bounded processing policy for each source type. The template establishes the durable evidence path; the supervisor decides whether visual detail work is warranted inside that boundary.</p></div><div><button class="btn" id="select-all-routing">Choose recommended available</button> <button class="btn" id="deselect-all-routing">Deselect all</button> <button class="btn primary" id="save-routing">Save templates</button></div></div><div class="grid"><div class="card"><div class="cardhead"><h2>Source-type policies</h2><p>Native processors become available only when their required pack or specialist is selected. Select one policy per source type.</p></div><div id="routing-list"></div><div id="routing-error" class="warn hidden"></div></div><aside class="card"><div class="detail"><h3>What this controls</h3><p>Input acceptance, invariant evidence stages, source-type dispatch, selected specialist bounds, and the private operation result contract. It is not an editable agent graph.</p></div><div class="detail"><h3>Automatic dispatch</h3><p>An omitted workflow ID is selected by configured source type. An explicit request workflow ID always wins.</p></div><div class="detail"><h3>Product boundary</h3><p>Full uses conversational agent routing. Specialists callers own orchestration. Only Headless exposes these durable processing-template choices.</p></div></aside></div></section>
 <section id="packs" class="view"><p class="ey">Reusable definitions</p><div class="head"><div><h1>Pack library</h1><p class="sub">Packs are reusable selection presets. Editing one does not deploy it; the next configuration load surfaces its impact.</p></div><button class="btn primary" id="new-pack">Create pack</button></div><div class="grid"><div class="card"><div class="cardhead"><h2>Pack definitions</h2><p>A pack in use cannot be deleted until dependent deployments are migrated.</p></div><div id="pack-list"></div></div><aside class="card"><div class="detail"><h3>Order is not execution</h3><p>Pack membership is a composition convenience. Workflow templates define run order and artifact contracts.</p></div></aside></div></section>
 <section id="review" class="view"><p class="ey">Reconciliation preview</p><div class="head"><div><h1>Review before the CLI applies</h1><p class="sub">The configuration service creates this local plan. The CLI re-validates it and runs preflight before any AWS mutation.</p></div><button class="btn soft" data-to="routing">Back to routing</button></div><div class="grid"><div class="card"><div class="cardhead"><h2>Required update path</h2><p id="plan-summary">Open a configuration to calculate the plan.</p></div><div id="plan-list"></div></div><aside class="card"><div class="side"><p class="ey" style="color:#ddd6ff">CLI executor</p><h2>Ready when you are</h2><p>The browser does not invoke deployment commands.</p><div class="code" id="cli-command">Open a configuration to create the CLI handoff.</div><button class="btn" id="copy">Copy CLI command</button></div><div class="detail"><h3>Return to your terminal</h3><p id="return-to-terminal">Your choices are saved locally. Copy the command, return to the terminal that opened this planner, then run it there. The CLI performs preflight and asks for confirmation.</p></div><div class="detail"><h3>Apply safely</h3><p id="apply-note">The CLI will ask you to select the deployment and confirm after fresh preflight.</p></div></aside></div></section>
 </main></div><div id="pack-modal" class="modal"><div class="dialog"><div class="head"><div><p class="ey">Pack library</p><h2>Create or update pack</h2></div><button class="btn" data-close>Close</button></div><div class="field"><label>Name</label><input id="pack-name" placeholder="accessibility-review"></div><div class="field"><label>Description</label><input id="pack-description" placeholder="Short description"></div><div class="field"><label>Members (comma-separated specialist IDs)</label><input id="pack-members" placeholder="full_text_specialist, layout_specialist"></div><button class="btn primary" id="save-pack">Save pack</button></div></div><div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -996,8 +1102,8 @@ function row(label,sub,on,tag,attrs=''){return `<div class="row select ${on?'on'
 function render(){if(!state)return;let s=state.selection,route=state.routing;document.querySelector('#title-id').textContent=`${state.deployment_id} · ${state.profile}`;document.querySelector('#summary').textContent=route.error?'Routing needs attention':'Desired state ready for review';document.querySelector('#s-count').textContent=s.resolved_specialists.length;document.querySelector('#w-count').textContent=route.templates.length;document.querySelector('#resolved').textContent=`${s.resolved_specialists.length} specialists`;document.querySelector('#container').textContent=s.container_specialists.length?`Container builds: ${s.container_specialists.join(', ')}`:'ZIP Lambda selections only.';
 let packRows=packDefs.map(p=>row(p.display_name,p.description,s.packs.includes(p.name),{text:`${p.specialists.length} specialists`,kind:'purple'},`data-pack="${esc(p.name)}"`)).join('');let directRows=catalogEntries.map(x=>row(x.name.replaceAll('_',' '),x.category,s.direct_specialists.includes(x.name),{text:x.container?'container required':'ZIP Lambda',kind:x.container?'a':''},`data-specialist="${esc(x.name)}"`)).join('');document.querySelector('#specialist-list').innerHTML='<div class="cardhead"><h2>Packs</h2></div>'+packRows+'<div class="cardhead"><h2>Individual specialists</h2></div>'+directRows;
 document.querySelectorAll('#specialist-list .row').forEach(x=>x.onclick=()=>{x.classList.toggle('on');x.querySelector('.check').textContent=x.classList.contains('on')?'✓':''});
-let templates=[['standard-document-analysis','PDF / image analysis','PDF, PNG, JPEG → page conversion → classify → approved page specialists','PDF/image',[],null],['native-docx-analysis','Native DOCX analysis','DOCX → native page evidence + embedded-picture Vision → private result artifact','DOCX',['docx_processor'],null],['agentic-native-docx-understanding','Agentic native DOCX understanding','DOCX → canonical native pages → selected visual-page sentinel → supervisor → constrained details evidence','Headless',['docx_processor','visual_sentinel','elements_specialist','image_enhancer'],'headless'],['native-pptx-analysis','Native PPTX analysis','PPTX → native processor → private result artifact','PPTX',['pptx_processor'],null],['agentic-native-pptx-understanding','Agentic native PPTX understanding','PPTX → canonical native slides → selected full-slide sentinel → supervisor → constrained details evidence','Headless',['pptx_processor','visual_sentinel','elements_specialist','image_enhancer'],'headless'],['native-xlsx-analysis','Native XLSX workbook analysis','XLSX → native workbook evidence → conditional pasted-image Vision enrichment → canonical BADGERS XML','XLSX',['xlsx_processor'],null]];document.querySelector('#routing-list').innerHTML=templates.map(t=>{let profileAvailable=!t[5]||s.profile===t[5];let enabled=profileAvailable&&t[4].every(name=>s.resolved_specialists.includes(name));let active=route.templates.includes(t[0]);let unavailable=!profileAvailable?'available in Headless only':t[0]==='native-xlsx-analysis'?'select the Workbook Analysis pack first':'select processor first';return row(t[1],t[2],active,{text:enabled?t[3]:unavailable,kind:enabled?'g':'a'},`data-template="${t[0]}" data-enabled="${enabled}"`)}).join('');
-document.querySelectorAll('#routing-list .row').forEach(x=>x.onclick=()=>{if(x.dataset.enabled==='false')return;x.classList.toggle('on');x.querySelector('.check').textContent=x.classList.contains('on')?'✓':''});let err=document.querySelector('#routing-error');err.textContent=route.error||'';err.classList.toggle('hidden',!route.error);renderPlan()}
+let templates=[['document-understanding','PDF / image — agentic understanding','PDF, PNG, JPEG → classify → fast visual sentinel → supervisor → selective details tools → canonical spine','PDF / image',['pdf_to_images_converter','classify_pdf_content','visual_sentinel','full_text_specialist','elements_specialist','correlation_specialist','image_enhancer'],'headless','pdf-image'],['document-understanding-with-local-ocr','PDF / image — agentic + local OCR evidence','PDF, PNG, JPEG → agentic understanding with optional local OCR as noncanonical evidence','PDF / image + OCR',['pdf_to_images_converter','classify_pdf_content','visual_sentinel','full_text_specialist','elements_specialist','correlation_specialist','image_enhancer','local_ocr_evidence'],'headless','pdf-image'],['standard-document-analysis','PDF / image — deterministic baseline','PDF, PNG, JPEG → conversion → classification → approved canonical specialists','Legacy PDF / image',['pdf_to_images_converter','classify_pdf_content','full_text_specialist','elements_specialist','correlation_specialist'],'headless','pdf-image'],['agentic-native-docx-understanding','DOCX — native + selective visual enrichment','DOCX → canonical native pages → selected visual-page sentinel → supervisor → constrained details evidence','DOCX agentic',['docx_processor','visual_sentinel','elements_specialist','image_enhancer'],'headless','docx'],['native-docx-analysis','DOCX — native evidence only','DOCX → native page spine and embedded-picture Vision evidence → private result artifact','DOCX',['docx_processor'],'headless','docx'],['agentic-native-pptx-understanding','PPTX — native + selective visual enrichment','PPTX → canonical native slides → selected full-slide sentinel → supervisor → constrained details evidence','PPTX agentic',['pptx_processor','visual_sentinel','elements_specialist','image_enhancer'],'headless','pptx'],['native-pptx-analysis','PPTX — native evidence only','PPTX → native slide spine and embedded-picture Vision evidence → private result artifact','PPTX',['pptx_processor'],'headless','pptx'],['native-xlsx-analysis','XLSX — native workbook + embedded-image Vision','XLSX → native cells, formulas, charts, tables, and anchors + bounded per-picture Vision evidence → canonical BADGERS XML','XLSX',['xlsx_processor'],'headless','xlsx']];document.querySelector('#routing-list').innerHTML=templates.map(t=>{let profileAvailable=s.profile===t[5];let enabled=profileAvailable&&t[4].every(name=>s.resolved_specialists.includes(name));let active=route.templates.includes(t[0]);let unavailable=!profileAvailable?'available in Headless only':t[0]==='native-xlsx-analysis'?'select the Workbook Analysis pack first':'select the required pack or specialist first';return row(t[1],t[2],active,{text:enabled?t[3]:unavailable,kind:enabled?'g':'a'},`data-template="${t[0]}" data-enabled="${enabled}" data-source-group="${t[6]}"`)}).join('');
+document.querySelectorAll('#routing-list .row').forEach(x=>x.onclick=()=>{if(x.dataset.enabled==='false')return;let choosing=!x.classList.contains('on');if(choosing)document.querySelectorAll(`#routing-list [data-source-group="${x.dataset.sourceGroup}"]`).forEach(other=>{other.classList.remove('on');other.querySelector('.check').textContent=''});x.classList.toggle('on',choosing);x.querySelector('.check').textContent=choosing?'✓':''});let err=document.querySelector('#routing-error');err.textContent=route.error||'';err.classList.toggle('hidden',!route.error);renderPlan()}
 function renderPlan(){if(!state)return;api(`/api/plan?id=${encodeURIComponent(state.deployment_id)}&profile=${state.profile}`).then(p=>{document.querySelector('#plan-summary').textContent=`${p.required_stages.length} controlled stages are required before desired and applied state match.`;document.querySelector('#plan-list').innerHTML=p.required_stages.map((x,i)=>`<div class="row"><span class="pill purple">${i+1}</span><div class="copy"><b>${x}</b><small>${i===0?'Validated by a fresh preflight before AWS changes.':'Runs only if the reviewed configuration requires it.'}</small></div></div>`).join('');document.querySelector('#cli-command').textContent=p.cli_next_step;document.querySelector('#return-to-terminal').textContent=`Your choices for "${state.deployment_id}" are saved locally. Copy the command, return to the terminal that opened this planner, then run it there and select "${state.deployment_id}" when prompted.`;document.querySelector('#apply-note').textContent=`${p.apply_note} Select "${state.deployment_id}" when prompted.`}).catch(e=>toast(e.message))}
 async function load(){let deploymentId=document.querySelector('#deployment').value.trim(),profile=document.querySelector('#profile').value;if(!deploymentId)return toast('Enter a deployment ID to open or create local configuration.');if(!profile)return toast('Choose a product profile first.');try{let data=await Promise.all([api(`/api/configuration?id=${encodeURIComponent(deploymentId)}&profile=${profile}`),loadPacks(),loadCatalog()]);state=data[0];render();toast('Local desired state loaded.')}catch(e){toast(e.message)}}
 async function loadPacks(){let profile=state?state.profile:document.querySelector('#profile').value;packDefs=await api(`/api/packs?profile=${encodeURIComponent(profile)}`);document.querySelector('#pack-list').innerHTML=packDefs.map(x=>`<div class="row"><div class="copy"><b>${esc(x.display_name)}</b><small>${x.specialists.length} members · version ${esc(x.version)} · ${esc(x.description)}</small></div><button class="btn" data-edit="${esc(x.name)}">Edit</button><button class="btn" data-delete="${esc(x.name)}">Delete</button></div>`).join('');document.querySelectorAll('[data-edit]').forEach(x=>x.onclick=()=>openPack(x.dataset.edit));document.querySelectorAll('[data-delete]').forEach(x=>x.onclick=()=>deletePack(x.dataset.delete))}
@@ -1005,7 +1111,7 @@ async function loadCatalog(){catalogEntries=await api('/api/catalog')}
 document.querySelector('#load').onclick=load;document.querySelector('#save-selection').onclick=async()=>{if(!state)return toast('Load a deployment first.');try{let packs=[...document.querySelectorAll('[data-pack].on')].map(x=>x.dataset.pack),specialists=[...document.querySelectorAll('[data-specialist].on')].map(x=>x.dataset.specialist);state=await api('/api/selection',{method:'POST',body:JSON.stringify({deployment_id:state.deployment_id,profile:state.profile,packs,specialists,expected_revision:state.state.specialist_revision})});render();toast('Specialist desired state saved; dependent stages are pending.')}catch(e){toast(e.message)}};
 document.querySelector('#save-routing').onclick=async()=>{if(!state)return toast('Load a deployment first.');try{let templates=[...document.querySelectorAll('[data-template].on')].map(x=>x.dataset.template);state=await api('/api/routing',{method:'POST',body:JSON.stringify({deployment_id:state.deployment_id,profile:state.profile,templates,expected_revision:state.state.routing_revision})});render();toast('Routing desired state saved; release consumers are pending.')}catch(e){toast(e.message)}};
 function toggleAll(selector,on){if(!state)return toast('Load a deployment first.');document.querySelectorAll(selector).forEach(row=>setSelectionRow(row,on));syncSpecialistSectionToggles()}
-document.querySelector('#select-all-specialists').onclick=()=>toggleAll('[data-pack],[data-specialist]',true);document.querySelector('#deselect-all-specialists').onclick=()=>toggleAll('[data-pack],[data-specialist]',false);document.querySelector('#select-all-routing').onclick=()=>toggleAll('[data-template][data-enabled="true"]',true);document.querySelector('#deselect-all-routing').onclick=()=>toggleAll('[data-template]',false);
+document.querySelector('#select-all-specialists').onclick=()=>toggleAll('[data-pack],[data-specialist]',true);document.querySelector('#deselect-all-specialists').onclick=()=>toggleAll('[data-pack],[data-specialist]',false);document.querySelector('#select-all-routing').onclick=()=>{let rows=[...document.querySelectorAll('[data-template]')],chosen=new Set();rows.forEach(row=>setSelectionRow(row,false));rows.filter(row=>row.dataset.enabled==='true').forEach(row=>{if(chosen.has(row.dataset.sourceGroup))return;chosen.add(row.dataset.sourceGroup);setSelectionRow(row,true)});};document.querySelector('#deselect-all-routing').onclick=()=>toggleAll('[data-template]',false);
 function openPack(name=''){editingPack=name||null;let current=packDefs.find(x=>x.name===name);document.querySelector('#pack-name').value=current?current.name:'';document.querySelector('#pack-name').readOnly=Boolean(current);document.querySelector('#pack-description').value=current?current.description:'';document.querySelector('#pack-members').value=current?current.specialists.join(', '):'';document.querySelector('#pack-modal').classList.add('on')}
 async function deletePack(name){let confirmation=prompt(`Deleting "${name}" only removes a local pack definition. Type the exact pack name to continue.`);if(confirmation===null)return;try{await api('/api/packs/delete',{method:'POST',body:JSON.stringify({name,confirmation})});await loadPacks();if(state)render();toast('Pack deleted.')}catch(e){toast(e.message)}}
 document.querySelector('#new-pack').onclick=()=>openPack();document.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>document.querySelector('#pack-modal').classList.remove('on'));document.querySelector('#save-pack').onclick=async()=>{try{await api('/api/packs',{method:'POST',body:JSON.stringify({name:document.querySelector('#pack-name').value,description:document.querySelector('#pack-description').value,specialists:document.querySelector('#pack-members').value.split(',').map(x=>x.trim()).filter(Boolean)})});document.querySelector('#pack-modal').classList.remove('on');editingPack=null;await loadPacks();if(state)render();toast('Pack saved; it is not deployed until selected.')}catch(e){toast(e.message)}};document.querySelector('#copy').onclick=()=>navigator.clipboard.writeText(document.querySelector('#cli-command').textContent).then(()=>toast('CLI command copied.'));if(['overview','specialists','routing','packs','review'].includes(requestedView))switchTo(requestedView);Promise.all([loadPacks(),loadCatalog()]).catch(e=>toast(e.message));
@@ -1034,9 +1140,13 @@ _DEPLOYMENT_WIZARD_CSS = r"""
 
 _DEPLOYMENT_WIZARD_SCRIPT = r"""
 let executionPoller=null;
+let executionMayBeRunning=false;
 const executionPayload=()=>state?{deployment_id:state.deployment_id,profile:state.profile}:{};
 function setFlow(id,stateName){let node=document.querySelector(id);node.classList.remove('active','done');if(stateName)node.classList.add(stateName)}
-function renderExecution(run){let hasState=Boolean(state),isRunning=run.status==='running',preflight=run.preflight,ready=Boolean(preflight&&preflight.matches_current_configuration);let executor=run.executor||{ok:true};document.querySelector('#executor-note').textContent=executor.ok?`Deployment steps run with ${executor.bash||'bash'} (${executor.source}). Nothing to configure.`:executor.message;document.querySelector('#run-preflight').disabled=!hasState||isRunning||!executor.ok;document.querySelector('#run-preflight').textContent=isRunning&&run.action==='preflight'?'Running preflight…':'Run preflight';setExecutionOutput(run.output||'No deployment output yet.');document.querySelector('#execution-heading').textContent=isRunning?(run.action==='preflight'?'Checking deployment readiness':'Deploying saved configuration'):run.status==='succeeded'?(run.action==='preflight'?'Preflight passed':'Deployment complete'):run.status==='failed'?'Action needs attention':'Ready for preflight';document.querySelector('#execution-summary').textContent=isRunning?'Follow the live progress below.':run.status==='failed'?'Review technical details, make the needed change, and run preflight again.':ready?'Preflight passed for the current saved configuration. Confirm deployment when ready.':'No AWS work has started.';document.querySelector('#preflight-state').textContent=ready?'Preflight passed':'Preflight required';document.querySelector('#preflight-note').textContent=ready?`Passed at ${preflight.passed_at}. It expires after 15 minutes or when configuration changes.`:'Run preflight after every configuration change.';document.querySelector('#deploy-confirmation').classList.toggle('hidden',!ready||isRunning);document.querySelector('#confirm-deployment-id').textContent=state?state.deployment_id:'—';document.querySelector('#public-access-choice').classList.toggle('hidden',!state||state.profile!=='full');setFlow('#flow-config',hasState?'done':'');setFlow('#flow-preflight',ready?'done':isRunning&&run.action==='preflight'?'active':'');setFlow('#flow-deploy',isRunning&&run.action==='resume'?'active':run.status==='succeeded'&&run.action==='resume'?'done':'');if(isRunning){window.clearTimeout(executionPoller);executionPoller=window.setTimeout(refreshExecution,700)}}
+function scheduleExecutionRefresh(delay=700){window.clearTimeout(executionPoller);executionPoller=window.setTimeout(refreshExecution,delay)}
+function renderExecution(run){let hasState=Boolean(state),isRunning=run.status==='running';let preflight=run.preflight,ready=Boolean(preflight&&preflight.matches_current_configuration);let executor=run.executor||{ok:true};document.querySelector('#executor-note').textContent=executor.ok?`Deployment steps run with ${executor.bash||'bash'} (${executor.source}). Nothing to configure.`:executor.message;document.querySelector('#run-preflight').disabled=!hasState||isRunning||!executor.ok;document.querySelector('#run-preflight').textContent=isRunning&&run.action==='preflight'?'Running preflight…':'Run preflight';setExecutionOutput(run.output||'No deployment output yet.');document.querySelector('#execution-heading').textContent=isRunning?(run.action==='preflight'?'Checking deployment readiness':'Deploying saved configuration'):run.status==='succeeded'?(run.action==='preflight'?'Preflight passed':'Deployment complete'):run.status==='failed'?'Action needs attention':'Ready for preflight';document.querySelector('#execution-summary').textContent=isRunning?'Follow the live progress below.':run.status==='failed'?'Review technical details, make the needed change, and run preflight again.':ready?'Preflight passed for the current saved configuration. Confirm deployment when ready.':'No AWS work has started.';document.querySelector('#preflight-state').textContent=ready?'Preflight passed':'Preflight required';document.querySelector('#preflight-note').textContent=ready?`Passed at ${preflight.passed_at}. It expires after 15 minutes or when configuration changes.`:'Run preflight after every configuration change.';document.querySelector('#deploy-confirmation').classList.toggle('hidden',!ready||isRunning);document.querySelector('#confirm-deployment-id').textContent=state?state.deployment_id:'—';document.querySelector('#public-access-choice').classList.toggle('hidden',!state||state.profile!=='full');setFlow('#flow-config',hasState?'done':'');setFlow('#flow-preflight',ready?'done':isRunning&&run.action==='preflight'?'active':'');setFlow('#flow-deploy',isRunning&&run.action==='resume'?'active':run.status==='succeeded'&&run.action==='resume'?'done':'')}
+function renderExecutionFallback(run){let heading=document.querySelector('#execution-heading'),summary=document.querySelector('#execution-summary'),output=document.querySelector('#execution-output');if(heading)heading.textContent=run.status==='succeeded'?(run.action==='preflight'?'Preflight passed':'Deployment complete'):run.status==='failed'?'Action needs attention':'Executor status update';if(summary)summary.textContent=run.status==='failed'?'The local executor finished with an error. Review technical details.':run.status==='succeeded'?'The local executor finished.':'The local executor is still running.';if(output){output.dataset.raw=run.output||'';output.textContent=run.output||'No deployment output yet.'}}
+function showExecution(run){executionMayBeRunning=run.status==='running';try{renderExecution(run)}catch(error){console.error('Could not render deployment status.',error);renderExecutionFallback(run);toast('The executor is still being monitored. Refreshing its status…')}if(executionMayBeRunning)scheduleExecutionRefresh();else window.clearTimeout(executionPoller)}
 const ANSI_COLORS={30:'#9aa3b8',31:'#ff7b8a',32:'#5fd9a2',33:'#ffd36b',34:'#8fb4ff',35:'#d6a2ff',36:'#6fe3f0',37:'#e9e4ff'};
 function ansiNodes(text){let parts=text.split(String.fromCharCode(27)),nodes=[],color='',bold=false;let push=chunk=>{if(!chunk)return;let span=document.createElement('span');span.textContent=chunk;if(color)span.style.color=color;if(bold)span.style.fontWeight='700';nodes.push(span)};push(parts[0]);for(let i=1;i<parts.length;i++){let part=parts[i],end=part.indexOf('m');if(part[0]==='['&&end>0&&/^[0-9;]*$/.test(part.slice(1,end))){part.slice(1,end).split(';').forEach(code=>{let n=code===''?0:Number(code);if(n===0){color='';bold=false}else if(n===1)bold=true;else if(n===22)bold=false;else if(n===39)color='';else if(n>=30&&n<=37)color=ANSI_COLORS[n];else if(n>=90&&n<=97)color=ANSI_COLORS[n-60]});push(part.slice(end+1))}else push(part)}return nodes}
 function setExecutionOutput(text){let box=document.querySelector('#execution-output');if(box.dataset.raw===text)return;box.dataset.raw=text;let follow=box.scrollHeight-box.scrollTop-box.clientHeight<24;box.replaceChildren(...ansiNodes(text));if(follow)box.scrollTop=box.scrollHeight}
@@ -1044,9 +1154,10 @@ function setOutputPopout(open){let box=document.querySelector('#output-box'),but
 document.querySelector('#expand-output').onclick=()=>setOutputPopout(!document.querySelector('#output-box').classList.contains('popout'));
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.querySelector('#output-box').classList.contains('popout'))setOutputPopout(false)});
 document.querySelector('.technical-details details').addEventListener('toggle',event=>{if(event.target.open){let box=document.querySelector('#execution-output');box.scrollTop=box.scrollHeight}});
-async function refreshExecution(){try{renderExecution(await api('/api/deployment/status'))}catch(e){toast(e.message)}}
-document.querySelector('#run-preflight').onclick=async()=>{if(!state)return toast('Open a saved configuration before running preflight.');switchTo('deploy');try{renderExecution(await api('/api/deployment/preflight',{method:'POST',body:JSON.stringify(executionPayload())}))}catch(e){toast(e.message)}};
-document.querySelector('#start-deployment').onclick=async()=>{if(!state)return toast('Open a saved configuration before deploying.');let confirmation=document.querySelector('#deployment-confirmation').value.trim();try{renderExecution(await api('/api/deployment/apply',{method:'POST',body:JSON.stringify({...executionPayload(),confirmation,ui_public_access:document.querySelector('#ui-public-access').checked})}))}catch(e){toast(e.message)}};
+async function refreshExecution(){try{showExecution(await api('/api/deployment/status'))}catch(e){toast(e.message);if(executionMayBeRunning)scheduleExecutionRefresh(1000)}}
+async function beginExecution(endpoint,payload){executionMayBeRunning=true;try{showExecution(await api(endpoint,{method:'POST',body:JSON.stringify(payload)}))}catch(e){toast(e.message);scheduleExecutionRefresh(1000)}}
+document.querySelector('#run-preflight').onclick=async()=>{if(!state)return toast('Open a saved configuration before running preflight.');switchTo('deploy');await beginExecution('/api/deployment/preflight',executionPayload())};
+document.querySelector('#start-deployment').onclick=async()=>{if(!state)return toast('Open a saved configuration before deploying.');let confirmation=document.querySelector('#deployment-confirmation').value.trim();await beginExecution('/api/deployment/apply',{...executionPayload(),confirmation,ui_public_access:document.querySelector('#ui-public-access').checked})};
 document.querySelectorAll('[data-v="deploy"],[data-to="deploy"]').forEach(button=>button.addEventListener('click',refreshExecution));document.querySelector('#copy-output').onclick=async()=>{let text=document.querySelector('#execution-output').textContent;if(!text||text==='No deployment output yet.')return toast('There is no output to copy yet.');try{await navigator.clipboard.writeText(text)}catch(e){let area=document.createElement('textarea');area.value=text;area.style.position='fixed';area.style.opacity='0';document.body.appendChild(area);area.select();let ok=false;try{ok=document.execCommand('copy')}catch(error){}area.remove();if(!ok)return toast('Copy failed. Select the output text and copy it manually.')}toast('Output copied to clipboard.')};
 let configurationSaveTimer=null;
 function saveProgress(selector){if(!state)return;window.clearTimeout(configurationSaveTimer);configurationSaveTimer=window.setTimeout(()=>document.querySelector(selector)?.click(),550)}
@@ -1063,8 +1174,8 @@ _LINEAR_WIZARD_CSS = r"""
 _LINEAR_WIZARD_SCRIPT = r"""
 const wizardSteps=[
   {view:'overview',next:'specialists',label:'Step 1 of 7',title:'Validate deployment details',detail:'Confirm the deployment ID and product profile, then create or open its saved local configuration.'},
-  {view:'specialists',next:'routing',previous:'overview',label:'Step 2 of 7',title:'Save specialist choices',detail:'Choose the capabilities this deployment needs, then validate and continue to workflow routing.'},
-  {view:'routing',next:'tags',previous:'specialists',label:'Step 3 of 7',title:'Validate workflow routing',detail:'Save only workflow templates whose required processors are selected.'},
+  {view:'specialists',next:'routing',previous:'overview',label:'Step 2 of 7',title:'Save specialist choices',detail:'Choose the capabilities this deployment needs, then validate and continue to processing templates.'},
+  {view:'routing',next:'tags',previous:'specialists',label:'Step 3 of 7',title:'Validate processing templates',detail:'Save one compatible policy per source type after selecting its required processors.'},
   {view:'tags',next:'observability',previous:'routing',label:'Step 4 of 7',title:'Save resource tags',detail:'Add any required organization tags, then continue.'},
   {view:'observability',next:'review',previous:'tags',label:'Step 5 of 7',title:'Save monitoring choice',detail:'Choose the CloudWatch posture and optional notification handoff for this deployment.'},
   {view:'review',next:'deploy',previous:'observability',label:'Step 6 of 7',title:'Review the deployment plan',detail:'Confirm the change set before running the required preflight.'}
@@ -1114,7 +1225,7 @@ function addWizardFooter(step){
 }
 wizardSteps.forEach(addWizardFooter);
 const wizardOrder=['overview','specialists','routing','tags','observability','review','deploy'];
-const wizardNames={overview:'Deployment details',specialists:'Specialists',routing:'Workflow routing',tags:'Resource tags',observability:'Observability',review:'Review',deploy:'Preflight & deploy'};
+const wizardNames={overview:'Deployment details',specialists:'Specialists',routing:'Processing templates',tags:'Resource tags',observability:'Observability',review:'Review',deploy:'Preflight & deploy'};
 const wizardGatedControls={specialists:['[data-wizard-next="specialists"]','#save-selection'],routing:['[data-wizard-next="routing"]','#save-routing'],tags:['[data-wizard-next="tags"]','#save-tags'],observability:['[data-wizard-next="observability"]','#save-observability'],review:['[data-wizard-next="review"]'],deploy:['#run-preflight','#start-deployment']};
 const completedSteps=new Map();
 function wizardKey(){return state?`${state.deployment_id}|${state.profile}`:''}
@@ -1142,6 +1253,40 @@ applyStepGate();
 document.querySelector('#load').textContent='Validate & continue to specialists';
 document.querySelector('#load').onclick=()=>document.querySelector('[data-wizard-next="overview"]').click();
 document.querySelectorAll('[data-config-intent="guided"]').forEach(button=>button.onclick=()=>{showWizardStep('overview');window.setTimeout(()=>document.querySelector('#deployment').focus(),0)});
+"""
+
+_PROCESSING_TEMPLATES_SCRIPT = r"""
+function hasHeadlessProcessingTemplates(){return Boolean(state&&state.profile==='headless')}
+function setWorkflowTemplateNavigation(){
+  let headless=hasHeadlessProcessingTemplates(),routing=document.querySelector('#routing');
+  routing.hidden=!headless;
+  document.querySelectorAll('.nav[data-v="routing"]').forEach(button=>button.hidden=!headless);
+  document.querySelectorAll('[data-to="routing"],[data-original-to="routing"]').forEach(button=>{
+    button.dataset.originalTo=button.dataset.originalTo||button.dataset.to;
+    button.dataset.to=headless?'routing':'specialists';
+    if(button.dataset.originalText===undefined)button.dataset.originalText=button.textContent;
+    button.textContent=headless?button.dataset.originalText:'Back to specialists';
+  });
+  let specialistStep=wizardSteps.find(step=>step.view==='specialists'),tagsStep=wizardSteps.find(step=>step.view==='tags');
+  specialistStep.next=headless?'routing':'tags';
+  tagsStep.previous=headless?'routing':'specialists';
+  let tagsBack=document.querySelector('#tags [data-wizard-back]');
+  if(tagsBack)tagsBack.dataset.wizardBack=tagsStep.previous;
+  let templateFooter=document.querySelector('#routing .wizard-footer');
+  if(templateFooter)templateFooter.hidden=!headless;
+  let activeSteps=headless?['overview','specialists','routing','tags','observability','review']:['overview','specialists','tags','observability','review'];
+  activeSteps.forEach((view,index)=>{
+    let step=wizardSteps.find(candidate=>candidate.view===view),footer=document.querySelector(`#${view} .wizard-footer p`);
+    if(!step||!footer)return;
+    let detail=step.detail;
+    if(view==='specialists')detail=headless?'Choose the capabilities this deployment needs, then validate and continue to processing templates.':'Choose the capabilities this deployment needs, then continue to resource tags.';
+    footer.innerHTML=`<b>Step ${index+1} of ${activeSteps.length+1} · ${step.title}</b><br>${detail}`;
+  });
+  wizardOrder.splice(0,wizardOrder.length,...[...activeSteps,'deploy']);
+  document.querySelector('#processing-template-count-label').textContent=headless?'processing templates':'agent path';
+}
+{let baseRender=render;render=function(){baseRender.apply(this,arguments);setWorkflowTemplateNavigation();applyStepGate()}}
+setWorkflowTemplateNavigation();
 """
 
 _OBSERVABILITY_SCRIPT = r"""
@@ -1194,8 +1339,8 @@ loadConfigurations();
 
 _HTML = (
     _HTML.replace(
-        '<button class="nav on" data-v="overview">Overview</button><button class="nav" data-v="specialists">Specialists</button><button class="nav" data-v="routing">Workflow routing</button><button class="nav" data-v="packs">Pack library</button><button class="nav" data-v="review">Review &amp; publish</button>',
-        '<button class="nav" data-v="overview">1. Deployment details</button><button class="nav" data-v="specialists">2. Specialists</button><button class="nav" data-v="routing">3. Workflow routing</button><button class="nav" data-v="tags">4. Resource tags</button><button class="nav" data-v="observability">5. Observability <span>(optional)</span></button><button class="nav" data-v="review">6. Review</button><button class="nav" data-v="deploy">7. Preflight &amp; deploy</button><p class="nav-group">Manage</p><button class="nav" data-v="packs">Pack library</button><button class="nav" data-v="tutorial">How it works</button>',
+        '<button class="nav on" data-v="overview">Overview</button><button class="nav" data-v="specialists">Specialists</button><button class="nav" data-v="routing">Processing templates</button><button class="nav" data-v="packs">Pack library</button><button class="nav" data-v="review">Review &amp; publish</button>',
+        '<button class="nav" data-v="overview">1. Deployment details</button><button class="nav" data-v="specialists">2. Specialists</button><button class="nav" data-v="routing">3. Processing templates</button><button class="nav" data-v="tags">4. Resource tags</button><button class="nav" data-v="observability">5. Observability <span>(optional)</span></button><button class="nav" data-v="review">6. Review</button><button class="nav" data-v="deploy">7. Preflight &amp; deploy</button><p class="nav-group">Manage</p><button class="nav" data-v="packs">Pack library</button><button class="nav" data-v="tutorial">How it works</button>',
     )
     .replace(
         '<main>\n<section id="overview" class="view on">',
@@ -1329,6 +1474,7 @@ _HTML = (
     .replace("</script></body></html>", _CONFIGURATION_INDEX_SCRIPT + "\n</script></body></html>")
     .replace("</script></body></html>", _DEPLOYMENT_WIZARD_SCRIPT + "\n</script></body></html>")
     .replace("</script></body></html>", _LINEAR_WIZARD_SCRIPT + "\n</script></body></html>")
+    .replace("</script></body></html>", _PROCESSING_TEMPLATES_SCRIPT + "\n</script></body></html>")
 )
 
 
@@ -1602,6 +1748,7 @@ def main() -> int:
     server = ConfigurationServer(repo_root)
     url = f"{server.origin}/?token={server.session_token}"
     print("BADGERS local deployment wizard")
+    print(f"Local UI revision: {_UI_REVISION}")
     print("Listening only on 127.0.0.1; deployments require fresh preflight and confirmation.")
     print(f"Open: {url}")
     print("Press Ctrl-C to stop.")

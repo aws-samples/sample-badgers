@@ -90,6 +90,33 @@ def test_local_ui_executor_has_a_constrained_noninteractive_entry_point() -> Non
     assert "step_resume" in deploy_script
 
 
+def test_preflight_announces_each_check_before_running_it() -> None:
+    preflight = (DEPLOYMENT_DIR / "scripts" / "preflight.sh").read_text(encoding="utf-8")
+    runner = preflight[preflight.index("_preflight_run() {") :]
+    runner = runner[: runner.index("\n}", runner.index("_preflight_run() {"))]
+
+    assert 'log_info "Preflight: checking ${label}..."' in runner
+    assert '"$@" 2>&1 | tee "${output}" | sed' in runner
+    assert runner.index('log_info "Preflight: checking ${label}..."') < runner.index(
+        '"$@" 2>&1 | tee "${output}" | sed'
+    )
+
+
+def test_model_preflight_names_each_model_before_its_network_call() -> None:
+    common = COMMON_SH.read_text(encoding="utf-8")
+    assert 'echo "    Checking availability: ${model_id}..."' in common
+    assert 'echo "    Testing invocation: ${model_id}..."' in common
+
+
+def test_preflight_does_not_repeat_profile_resolution_after_saved_selection_loads() -> None:
+    preflight = (DEPLOYMENT_DIR / "scripts" / "preflight.sh").read_text(encoding="utf-8")
+    body = preflight[preflight.index("run_preflight() {") :]
+    body = body[: body.index("\n}", body.index("run_preflight() {"))]
+
+    assert '_preflight_record profile-resolution "Profile configuration" PASS' in body
+    assert "_preflight_run profile-resolution" not in body
+
+
 def test_a_resumed_deploy_reuses_the_runtime_image_tag_that_was_pushed() -> None:
     common = (DEPLOYMENT_DIR / "scripts" / "common.sh").read_text(encoding="utf-8")
     export = common[common.index("export_cdk_env() {") :]

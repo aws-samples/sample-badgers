@@ -1938,6 +1938,7 @@ preflight_model_access() {
     fi
 
     local profile_status="" catalog_status=""
+    echo "    Checking availability: ${model_id}..."
     profile_status="$(aws bedrock get-inference-profile \
       --inference-profile-identifier "${model_id}" \
       --region "${AWS_REGION}" \
@@ -1997,19 +1998,19 @@ preflight_model_access() {
 # version, which passed raw JSON to `invoke-model --body`; under AWS CLI v2 that
 # fails base64 decoding, and the resulting error matched none of the greps
 # below, so the test reported success no matter what.
-# Map every selected specialist onto a model this account verifiably can use. The account is
-# always checked afresh here (--discover). A saved check is trusted for the wizard's page and for
-# hand remaps, but a deployment must not be decided on it: an SCP change since the last check
-# left a preflight reporting models as blocked that a direct call showed were available, and it
-# baked the missing fallbacks into the release. It stops the deployment when a specialist has no
-# usable model (for example no model that accepts images for a specialist that reads pages),
-# and saves the result so the release and the CDK app use exactly the models verified here.
+# Save the canonical, shipped model selections for the selected specialists.
+# Account access is then checked afresh—but only for the exact selected models—by
+# preflight_model_access and preflight_model_invocation. A catalog-wide discovery
+# belongs in the explicit `./deploy.sh models discover` workflow, not a deployment
+# gate, because an exploratory scan must not prevent the canonical mapping from
+# being created.
 preflight_model_mapping() {
-  log_info "Mapping specialists onto the models this account can use..."
-  python3 "${DEPLOYMENT_DIR}/model_mapping.py" resolve --discover \
+  log_info "Saving the shipped model selections for the selected specialists..."
+  python3 "${DEPLOYMENT_DIR}/model_mapping.py" bootstrap \
     --state "$(state_file)" --profile "${BADGERS_PROFILE}" --region "${AWS_REGION}" \
-    "${SPECIALIST_PACK_ARGS[@]}" "${SPECIALIST_DIRECT_ARGS[@]}" || {
-    log_error "A specialist has no model it can run on. See the report above."
+    ${SPECIALIST_PACK_ARGS[@]+"${SPECIALIST_PACK_ARGS[@]}"} \
+    ${SPECIALIST_DIRECT_ARGS[@]+"${SPECIALIST_DIRECT_ARGS[@]}"} || {
+    log_error "Could not save the selected specialists' model configuration."
     return 1
   }
 }
@@ -2035,6 +2036,7 @@ preflight_model_invocation() {
       continue
     fi
     local response rc=0
+    echo "    Testing invocation: ${model_id}..."
     # `|| rc=$?` rather than a bare assignment: deploy.sh runs under `set -e`, and although
     # errexit is suspended inside a function invoked as `preflight || return 1`, a caller
     # that invokes this directly would otherwise abort on the first failing model instead
