@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -29,6 +30,7 @@ from deployment.configuration_ui import (
     delete_configuration,
     models_overview,
     plan,
+    save_routing,
     save_observability,
     save_tags,
 )
@@ -51,6 +53,51 @@ def test_configuration_creates_local_desired_state_with_private_permissions(
     assert result["tags"]["tags"] == {}
     if sys.platform != "win32":  # Windows does not honour POSIX file modes
         assert stat.S_IMODE(state_path.stat().st_mode) == 0o600
+
+
+def test_unmarked_new_state_recovers_its_profile_for_preflight(tmp_path: Path) -> None:
+    state_dir = tmp_path / ".deploy-state"
+    state_dir.mkdir()
+    state_path = state_dir / "beta.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "deployment_id": "beta",
+                "started_at": "2026-12-09T17:57:00+00:00",
+                "stack_suffix": "001",
+                **{key: False for key in configuration_ui._STAGE_KEYS},
+                "gateway_url": "",
+                "desired_specialist_selection": {"profile": "full"},
+                "desired_routing_configuration": {"profile": "full"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    deployment_id, profile, _path, _fingerprint = configuration_ui._execution_identity(
+        tmp_path, {"deployment_id": "beta", "profile": "full"}
+    )
+
+    assert (deployment_id, profile) == ("beta", "full")
+    assert json.loads(state_path.read_text(encoding="utf-8"))["product_profile"] == "full"
+
+
+def test_unmarked_legacy_progress_cannot_be_reclassified(tmp_path: Path) -> None:
+    state_dir = tmp_path / ".deploy-state"
+    state_dir.mkdir()
+    (state_dir / "beta.json").write_text(
+        json.dumps(
+            {
+                "deployment_id": "beta",
+                "infra_complete": True,
+                "gateway_url": "",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(UIError, match="legacy in-progress Full deployment"):
+        configuration(tmp_path, "beta", "headless")
 
 
 def test_plan_describes_the_local_wizard_and_cli_fallback(tmp_path: Path) -> None:
@@ -99,9 +146,26 @@ def test_configurations_lists_valid_local_deployment_records(tmp_path: Path) -> 
 
 def test_local_planner_offers_xlsx_as_one_processor_workflow() -> None:
     assert "native-xlsx-analysis" in _HTML
-    # Available in every product, like DOCX and PPTX; not restricted to Headless.
-    assert "XLSX',['xlsx_processor'],null" in _HTML
+    assert "XLSX — native workbook + embedded-image Vision" in _HTML
+    assert "data-source-group" in _HTML
+    assert "hasHeadlessProcessingTemplates" in _HTML
     assert "Workbook Analysis pack first" in _HTML
+
+
+def test_processing_templates_are_editable_only_for_headless(tmp_path: Path) -> None:
+    full = configuration(tmp_path, "full-demo", "full")
+
+    assert full["routing"]["editable"] is False
+    with pytest.raises(UIError, match="configured only for Headless"):
+        save_routing(
+            tmp_path,
+            {
+                "deployment_id": "full-demo",
+                "profile": "full",
+                "templates": ["standard-document-analysis"],
+                "expected_revision": full["state"]["routing_revision"],
+            },
+        )
 
 
 def test_specialist_bulk_selection_is_independent_and_reactive() -> None:
@@ -240,6 +304,22 @@ def test_local_deployment_requires_typed_confirmation_and_current_preflight(
         assert "exact deployment ID" in str(error)
     else:
         raise AssertionError("Deployment must require typed confirmation.")
+
+
+def test_runner_uses_the_child_process_as_the_terminal_state_authority(tmp_path: Path) -> None:
+    class ExitedProcess:
+        def poll(self) -> int:
+            return 1
+
+    runner = DeploymentRunner(tmp_path)
+    runner._status = "running"
+    runner._process = ExitedProcess()
+
+    status = runner.status()
+
+    assert status["status"] == "failed"
+    assert status["exit_code"] == 1
+    assert "ended before the UI could collect" in status["output"]
 
 
 def test_observability_plan_is_local_and_validates_notification_handoff(tmp_path: Path) -> None:
@@ -655,6 +735,9 @@ def test_model_region_input_explains_what_to_enter() -> None:
 
 def test_wizard_steps_are_gated_until_the_previous_step_is_complete() -> None:
     assert "const wizardOrder=['overview','specialists','routing','tags','observability','review','deploy']" in _HTML
+    assert "hasHeadlessProcessingTemplates" in _HTML
+    assert "routing.hidden=!headless" in _HTML
+    assert "specialistStep.next=headless?'routing':'tags'" in _HTML
     # Every save/continue control is named, so none can be used out of turn.
     for control in ("#save-selection", "#save-routing", "#save-tags", "#save-observability", "#run-preflight", "#start-deployment"):
         assert control in _HTML.split("const wizardGatedControls=", 1)[1].split("};", 1)[0]
@@ -674,6 +757,13 @@ def test_executor_output_follows_the_bottom_unless_the_reader_scrolled_up() -> N
     assert "box.scrollHeight-box.scrollTop-box.clientHeight<24" in body
     assert "box.scrollTop=box.scrollHeight" in body
     assert "setExecutionOutput(run.output||'No deployment output yet.')" in _HTML
+    # Rendering is isolated from the polling loop, so a UI rendering failure
+    # cannot leave a terminal child process shown as "running".
+    execution = _HTML[_HTML.index("function renderExecution(run){") : _HTML.index("const ANSI_COLORS")]
+    assert "window.setTimeout(refreshExecution,700)" not in execution
+    assert "function showExecution(run)" in _HTML
+    assert "function renderExecutionFallback(run)" in _HTML
+    assert "if(executionMayBeRunning)scheduleExecutionRefresh(1000)" in _HTML
     # Opening the collapsed details has to jump to the end: a closed box has no height to follow.
     assert "addEventListener('toggle'" in _HTML[start:]
 

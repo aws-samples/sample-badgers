@@ -4,8 +4,7 @@
 A manifest names an ordered list of preferred models for its specialist: ``model_selections``
 holds a primary and a fallback list. Whether those models can be invoked depends on the
 account (service control policies, Marketplace subscriptions, Region), which only a real call
-shows, so the deployer first runs ``./deploy.sh models discover`` (or lets this tool run it).
-This tool then walks each specialist's preference list against the result and keeps the
+shows. This tool can walk each specialist's preference list against discovery evidence and keeps the
 entries that
 
 * the account can invoke (access ``available``),
@@ -20,13 +19,16 @@ is *unresolved*, and an unresolved specialist stops the deployment: every specia
 on a model. The deployer then remaps it (``set``), confirms an unverified model (``confirm``),
 or removes the specialist.
 
-The result is saved in the deployment's state file as ``desired_model_mapping`` and baked into
-the staged copy of each manifest at release time, so the deployed specialists use exactly the
-mapping that was verified. The source manifests are never edited.
+The deployment preflight first uses ``bootstrap`` to save the shipped selections as the
+canonical mapping, then checks only those selected models directly. ``resolve`` remains the
+explicit account-discovery and remapping workflow. The result is saved in the deployment's
+state file as ``desired_model_mapping`` and baked into the staged copy of each manifest at
+release time. The source manifests are never edited.
 
 Commands (each takes ``--state``, the deployment state file)::
 
     model_mapping.py resolve --state S --profile full [--region R] [--discover]
+    model_mapping.py bootstrap --state S --profile full
     model_mapping.py set     --state S NAME ID[,ID...] | --clear
     model_mapping.py set     --state S agent_runtime ID | --clear      (the agent's own model)
     model_mapping.py confirm --state S [--unverified ID ...] [--unknown-vision ID ...]
@@ -443,6 +445,47 @@ def update_mapping(
     return mapping
 
 
+def bootstrap_mapping(state_path: Path, profile: str, specialists: list[str]) -> dict[str, Any]:
+    """Save shipped model selections without performing account-wide discovery.
+
+    Account access is verified by the later, bounded preflight checks against
+    the exact models this deployment will invoke. This keeps fresh deployments
+    from blocking on an exploratory catalog scan before they have a mapping.
+    """
+
+    bodies = load_bodies(specialists)
+    previous = load_mapping(state_path)
+    if (
+        isinstance(previous, dict)
+        and previous.get("profile") == profile
+        and set((previous.get("specialists") or {}).keys()) == set(bodies)
+    ):
+        return previous
+    mapping: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "profile": profile,
+        "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "region": "",
+        "account": "",
+        "availability_generated_at": "",
+        "overrides": {},
+        "confirmed": {"unverified": [], "unknown_vision": []},
+        "specialists": {
+            name: {
+                "model_selections": body["model_selections"],
+                "requires": requirements_from(body),
+                "source": "manifest",
+                "notices": [],
+            }
+            for name, body in sorted(bodies.items())
+        },
+        "unresolved": {},
+    }
+    mapping["agent"] = agent_record(mapping)
+    save_mapping(state_path, mapping)
+    return mapping
+
+
 def override_for(
     name: str, primary: str, bodies: dict[str, dict[str, Any]], registry: dict[str, dict[str, Any]]
 ) -> list[str]:
@@ -666,7 +709,16 @@ def _availability(
                 f"{int(MAX_AVAILABILITY_AGE.total_seconds() // 3600)} hours; checking again.",
                 file=sys.stderr,
             )
-    result = md.discover(registry, region, clients=md._make_clients(region))
+    # Mapping needs a bounded answer about basic model access. Parameter
+    # compatibility is checked later for the selected models; probing it here
+    # for every registry model makes preflight scale with the whole catalog.
+    result = md.discover(
+        registry,
+        region,
+        clients=md._make_clients(region),
+        include_params=False,
+        progress=bool(args.discover),
+    )
     md.save_availability(REPO_ROOT, result)
     return result
 
@@ -721,6 +773,12 @@ def _parser() -> argparse.ArgumentParser:
 
     resolve_cmd = commands.add_parser("resolve", help="resolve and save the mapping")
     _add_common(resolve_cmd, profile=True)
+
+    bootstrap_cmd = commands.add_parser(
+        "bootstrap",
+        help="save shipped model selections without an account-wide discovery",
+    )
+    _add_common(bootstrap_cmd, profile=True)
 
     set_cmd = commands.add_parser("set", help="choose the models for one specialist")
     _add_common(set_cmd, profile=True)
@@ -789,7 +847,13 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(render_report(mapping, md.load_registry()))
             return 1 if mapping.get("unresolved") else 0
 
-        if args.command == "resolve":
+        if args.command == "bootstrap":
+            mapping = bootstrap_mapping(Path(args.state), args.profile, _profile_specialists(args))
+            print(
+                f"Saved shipped model selections for {len(mapping['specialists'])} specialists; "
+                "the selected models are checked next."
+            )
+        elif args.command == "resolve":
             mapping = _resolve_into_state(args)
         elif args.command == "set":
             registry = md.load_registry()

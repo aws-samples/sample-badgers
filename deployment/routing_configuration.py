@@ -575,9 +575,20 @@ def ensure(state_path: Path, profile: str) -> tuple[dict[str, Any], bool]:
 def save_templates(
     state_path: Path, profile: str, templates: list[str]
 ) -> tuple[dict[str, Any], bool]:
-    """Validate and persist an explicit set of reviewed workflow templates."""
+    """Validate and persist Headless processing-template choices.
+
+    Full uses its conversational agent path and Specialists delegates
+    orchestration to the caller. Both still receive the release configuration
+    required by their selected components, but neither exposes a customer
+    processing-template choice.
+    """
 
     state = _read(state_path)
+    if profile != "headless":
+        raise RoutingConfigurationError(
+            "Processing templates are configurable only for the Headless product. "
+            "Full uses conversational agent routing; Specialists callers own orchestration."
+        )
     desired = _routing_payload(profile, templates, _selection(state))
     prior = state.get("desired_routing_configuration")
     changed = not isinstance(prior, dict) or prior.get("fingerprint") != desired["fingerprint"]
@@ -612,6 +623,11 @@ def _clear_terminal() -> None:
 
 
 def configure(state_path: Path, profile: str) -> tuple[dict[str, Any], bool]:
+    """Interactively configure Headless processing templates only."""
+
+    if profile != "headless":
+        return ensure(state_path, profile)
+
     state = _read(state_path)
     saved = state.get("desired_routing_configuration")
     templates = (
@@ -648,8 +664,6 @@ def configure(state_path: Path, profile: str) -> tuple[dict[str, Any], bool]:
             )
         )
     )
-    if profile == "specialists":
-        return _routing_payload(profile, [], _selection(state)), False
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise RoutingConfigurationError("Interactive routing configuration requires a terminal.")
     selected = _selection(state)

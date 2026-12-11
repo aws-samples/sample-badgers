@@ -146,6 +146,24 @@ def test_discover_without_probe_makes_no_test_calls() -> None:
     assert {m["access"]["state"] for m in result["models"].values()} == {md.UNVERIFIED}
 
 
+def test_discover_can_report_each_bounded_baseline_probe_without_parameter_probes(capsys) -> None:
+    registry = _registry()
+    clients, _ = _clients(registry)
+
+    result = md.discover(
+        registry,
+        "us-west-2",
+        clients=clients,
+        include_params=False,
+        progress=True,
+    )
+
+    output = capsys.readouterr().out
+    assert "Checking model access:" in output
+    assert "Model access:" in output
+    assert all("params" not in record for record in result["models"].values())
+
+
 def test_model_missing_from_catalog_has_unknown_vision() -> None:
     registry = _registry()
     clients, _ = _clients(registry, missing_from_catalog={"qwen.qwen3-vl-235b-a22b"})

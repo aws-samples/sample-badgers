@@ -12,6 +12,7 @@ from deployment.routing_configuration import (
     RoutingConfigurationError,
     _routing_payload,
     ensure,
+    save_templates,
 )
 from deployment.specialist_selection import load_or_create_desired
 
@@ -189,3 +190,15 @@ def test_native_xlsx_route_is_available_in_full_like_docx_and_pptx() -> None:
 def test_native_xlsx_route_still_requires_the_xlsx_processor() -> None:
     with pytest.raises(RoutingConfigurationError, match="requires selected specialists"):
         _routing_payload("full", ["native-xlsx-analysis"], set())
+
+
+def test_only_headless_can_save_customer_processing_template_choices(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "demo.json"
+    load_or_create_desired(state, "full")
+
+    with pytest.raises(
+        RoutingConfigurationError, match="configurable only for the Headless product"
+    ):
+        save_templates(state, "full", ["standard-document-analysis"])

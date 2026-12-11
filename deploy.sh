@@ -263,7 +263,10 @@ export BADGERS_PROFILE
 PROFILE_RESOLVER_ARGS=("${BADGERS_PROFILE}")
 if [ "${SPECIALIST_SELECTION_FROM_CLI}" = "1" ]; then
   PROFILE_RESOLVER_ARGS+=(--selection-override)
-  PROFILE_RESOLVER_ARGS+=("${SPECIALIST_PACK_ARGS[@]}" "${SPECIALIST_DIRECT_ARGS[@]}")
+  PROFILE_RESOLVER_ARGS+=(
+    ${SPECIALIST_PACK_ARGS[@]+"${SPECIALIST_PACK_ARGS[@]}"}
+    ${SPECIALIST_DIRECT_ARGS[@]+"${SPECIALIST_DIRECT_ARGS[@]}"}
+  )
 fi
 if ! python3 "${SCRIPT_DIR}/deployment/profile_resolver.py" "${PROFILE_RESOLVER_ARGS[@]}" >/dev/null; then
   log_error "Profile '${BADGERS_PROFILE}' is invalid. Fix its profile or specialist-pack configuration before deploying."
@@ -342,7 +345,10 @@ load_specialist_selection() {
     --state "$(state_file)" --profile "${BADGERS_PROFILE}" --lines
   )
   if [ "${use_cli}" = "1" ]; then
-    command+=("${SPECIALIST_PACK_ARGS[@]}" "${SPECIALIST_DIRECT_ARGS[@]}")
+    command+=(
+      ${SPECIALIST_PACK_ARGS[@]+"${SPECIALIST_PACK_ARGS[@]}"}
+      ${SPECIALIST_DIRECT_ARGS[@]+"${SPECIALIST_DIRECT_ARGS[@]}"}
+    )
   fi
   if ! "${command[@]}" >"${output_file}"; then
     sed 's/^/  /' "${output_file}" >&2
@@ -432,7 +438,7 @@ load_routing_configuration() {
     invalidate_state "gateway_complete"
     invalidate_state "runtime_image_pushed"
     invalidate_state "runtime_deployed"
-    log_warn "Workflow routing changed for deployment '${DEPLOYMENT_ID}'."
+    log_warn "Processing-template configuration changed for deployment '${DEPLOYMENT_ID}'."
     log_info "Publish a new configuration release and redeploy its enabled consumers."
   fi
 }
@@ -726,7 +732,9 @@ _sync_profile_config() {
 
   local release_id
   release_id="$(python3 "${DEPLOYMENT_DIR}/release_artifact.py" "${BADGERS_PROFILE}" \
-      --selection-override "${SPECIALIST_PACK_ARGS[@]}" "${SPECIALIST_DIRECT_ARGS[@]}" \
+      --selection-override \
+      ${SPECIALIST_PACK_ARGS[@]+"${SPECIALIST_PACK_ARGS[@]}"} \
+      ${SPECIALIST_DIRECT_ARGS[@]+"${SPECIALIST_DIRECT_ARGS[@]}"} \
       --routing-state "$(state_file)" \
       --destination "${stage_dir}")" || {
     rm -rf -- "${stage_dir}"
@@ -1471,8 +1479,13 @@ manage_specialist_packs() {
 }
 
 configure_routing() {
+  if [ "${BADGERS_PROFILE}" != "headless" ]; then
+    log_info "Processing templates are configured only for Headless."
+    log_info "Full uses conversational agent routing; Specialists callers own orchestration."
+    return 0
+  fi
   load_routing_configuration configure || return 1
-  log_success "Saved desired workflow routing for deployment '${DEPLOYMENT_ID}'."
+  log_success "Saved desired processing templates for deployment '${DEPLOYMENT_ID}'."
 }
 
 show_status() {
@@ -1696,7 +1709,11 @@ EOF
   echo -e "  ${GREEN}▶${NC} ${BOLD} 9)${NC} Run complete deployment"
   echo -e "  ${GREEN}▶${NC} ${BOLD} r)${NC} Resume remaining stages only"
   echo ""
-  echo -e "  ${BOLD}SELECTION${NC}   s) Configure specialists   w) Configure workflow routing   k) Manage reusable packs"
+  if [ "${BADGERS_PROFILE}" = "headless" ]; then
+    echo -e "  ${BOLD}SELECTION${NC}   s) Configure specialists   w) Configure processing templates   k) Manage reusable packs"
+  else
+    echo -e "  ${BOLD}SELECTION${NC}   s) Configure specialists   k) Manage reusable packs"
+  fi
   echo -e "  ${BOLD}TOOLS${NC}       c) Open local deployment wizard   p) Preflight report   10) Status"
   echo -e "               11) Reset local state (does not delete AWS)   m) Model registry   0) Exit"
   echo ""

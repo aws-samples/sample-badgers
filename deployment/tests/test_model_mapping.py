@@ -297,6 +297,24 @@ def test_saving_the_mapping_keeps_everything_else_in_the_state(tmp_path: Path) -
     assert not list(tmp_path.glob("*.tmp"))
 
 
+def test_bootstrap_mapping_saves_shipped_selections_without_account_discovery(tmp_path: Path) -> None:
+    state = _state(tmp_path)
+    specialists = ["elements_specialist", "image_enhancer"]
+
+    mapping = mm.bootstrap_mapping(state, "full", specialists)
+
+    bodies = mm.load_bodies(specialists)
+    assert mapping["profile"] == "full"
+    assert mapping["unresolved"] == {}
+    assert mapping["specialists"]["elements_specialist"]["model_selections"] == bodies[
+        "elements_specialist"
+    ]["model_selections"]
+    assert mapping["specialists"]["image_enhancer"]["requires"] == requirements_from(
+        bodies["image_enhancer"]
+    )
+    assert mm.load_mapping(state) == mapping
+
+
 def test_a_missing_or_corrupt_state_is_a_clear_error(tmp_path: Path) -> None:
     with pytest.raises(mm.MappingError, match="Could not read"):
         mm.load_mapping(tmp_path / "gone.json")
@@ -546,8 +564,9 @@ def test_deploy_routes_models_map_and_preflight_runs_the_mapping() -> None:
     assert "model-mapping" in preflight and "preflight_model_mapping" in preflight
     common = (DEPLOYMENT_DIR / "scripts" / "common.sh").read_text(encoding="utf-8")
     assert "preflight_model_mapping()" in common and "model_mapping.py" in common
-    # A deployment is never decided on a saved account check.
-    assert 'model_mapping.py" resolve --discover' in common
+    # Deployment saves a canonical mapping first, then checks only its selected
+    # models directly rather than blocking on an account-wide catalog discovery.
+    assert 'model_mapping.py" bootstrap' in common
 
 
 # --- the agent runtime's own model ---

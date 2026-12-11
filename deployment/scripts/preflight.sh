@@ -12,6 +12,8 @@ PREFLIGHT_REPORT_VERSION=1
 _preflight_init() {
   PREFLIGHT_FAILURES=0
   PREFLIGHT_WARNINGS=0
+  PREFLIGHT_LAST_RC=0
+  PREFLIGHT_LAST_DETAIL=""
   PREFLIGHT_ROWS="$(mktemp "${TMPDIR:-/tmp}/badgers-preflight.XXXXXX")"
   PREFLIGHT_REPORT_PATH="${REPO_ROOT}/.deploy-state/${DEPLOYMENT_ID}.preflight.json"
   export PREFLIGHT_READ_ONLY=1
@@ -38,16 +40,24 @@ _preflight_record() {
 
 _preflight_run() {
   local id label output rc
+  local -a pipeline_status
   id="$1"; label="$2"; shift 2
   output="$(mktemp "${TMPDIR:-/tmp}/badgers-preflight-output.XXXXXX")"
   rc=0
-  "$@" >"${output}" 2>&1 || rc=$?
-  sed 's/^/    /' "${output}"
+  log_info "Preflight: checking ${label}..."
+  if "$@" 2>&1 | tee "${output}" | sed 's/^/    /'; then
+    rc=0
+  else
+    pipeline_status=("${PIPESTATUS[@]}")
+    rc="${pipeline_status[0]}"
+  fi
+  PREFLIGHT_LAST_RC="${rc}"
+  PREFLIGHT_LAST_DETAIL="$(awk 'NF { line=$0 } END { print line }' "${output}")"
   rm -f "${output}"
   case "${rc}" in
     0) _preflight_record "${id}" "${label}" PASS ;;
     2) _preflight_record "${id}" "${label}" WARN "An explicit decision is required during deployment." ;;
-    *) _preflight_record "${id}" "${label}" FAIL "Run the displayed remediation, then run preflight again." ;;
+    *) _preflight_record "${id}" "${label}" FAIL "${PREFLIGHT_LAST_DETAIL:-Run the displayed remediation, then run preflight again.}" ;;
   esac
 }
 
@@ -63,7 +73,9 @@ preflight_config_release() {
   local stage_dir release_id rc=0
   stage_dir="$(mktemp -d "${TMPDIR:-/tmp}/badgers-preflight-config.XXXXXX")" || return 1
   release_id="$(python3 "${DEPLOYMENT_DIR}/release_artifact.py" "${BADGERS_PROFILE}" \
-    --selection-override "${SPECIALIST_PACK_ARGS[@]}" "${SPECIALIST_DIRECT_ARGS[@]}" \
+    --selection-override \
+    ${SPECIALIST_PACK_ARGS[@]+"${SPECIALIST_PACK_ARGS[@]}"} \
+    ${SPECIALIST_DIRECT_ARGS[@]+"${SPECIALIST_DIRECT_ARGS[@]}"} \
     --routing-state "$(state_file)" \
     --destination "${stage_dir}")" || rc=$?
   rm -rf -- "${stage_dir}"
@@ -121,7 +133,9 @@ preflight_stack_output() {
 
 preflight_profile_resolution() {
   python3 "${DEPLOYMENT_DIR}/profile_resolver.py" "${BADGERS_PROFILE}" \
-    --selection-override "${SPECIALIST_PACK_ARGS[@]}" "${SPECIALIST_DIRECT_ARGS[@]}" \
+    --selection-override \
+    ${SPECIALIST_PACK_ARGS[@]+"${SPECIALIST_PACK_ARGS[@]}"} \
+    ${SPECIALIST_DIRECT_ARGS[@]+"${SPECIALIST_DIRECT_ARGS[@]}"} \
     >/dev/null
   log_success "${BADGERS_PROFILE} profile resolves safely."
 }
@@ -168,14 +182,19 @@ _preflight_scope_has() {
 }
 
 run_preflight() {
-  local scope="${1:-all}"
+  local scope="${1:-all}" model_mapping_ready=1
   _preflight_init
   echo ""
   log_info "══════════════════════════════════════════════════════════"
   log_info "  PREFLIGHT — ${BADGERS_PROFILE} / ${DEPLOYMENT_ID} / ${AWS_REGION}"
   log_info "══════════════════════════════════════════════════════════"
 
-  _preflight_run profile-resolution "Profile configuration" preflight_profile_resolution
+  # deploy.sh has already resolved the product profile and the saved
+  # specialist selection before it reaches run_preflight. Re-running the
+  # same local resolver here adds no new evidence and previously allowed the
+  # UI executor to block before the first visible preflight result.
+  _preflight_record profile-resolution "Profile configuration" PASS \
+    "Resolved before preflight."
   _preflight_record target-identity "Target account, Region, and deployment identity" PASS \
     "${ACCOUNT_ID} / ${AWS_REGION} / ${DEPLOYMENT_ID}"
 
@@ -184,8 +203,14 @@ run_preflight() {
     _preflight_run service-quotas "Applicable service quota headroom" preflight_service_quotas
     # The mapping first: the two checks below test only the models it (and the agent) will call.
     _preflight_run model-mapping "Model for every selected specialist" preflight_model_mapping
-    _preflight_run model-access "Configured model availability" preflight_model_access
-    _preflight_run model-invocation "Configured model invocation" preflight_model_invocation
+    if [ "${PREFLIGHT_LAST_RC}" -eq 0 ]; then
+      _preflight_run model-access "Configured model availability" preflight_model_access
+      _preflight_run model-invocation "Configured model invocation" preflight_model_invocation
+    else
+      model_mapping_ready=0
+      _preflight_defer model-access "Configured model availability (model mapping did not complete)"
+      _preflight_defer model-invocation "Configured model invocation (model mapping did not complete)"
+    fi
     if [ "${BADGERS_SKIP_XRAY:-}" = "1" ]; then
       _preflight_skip xray-decision "X-Ray tracing capacity"
     else
@@ -198,7 +223,11 @@ run_preflight() {
     _preflight_run configuration-release "Deterministic configuration release" preflight_config_release
   elif [ "${scope}" = "all" ]; then
     _preflight_defer config-bucket "Configuration bucket availability (built by stage 2)"
-    _preflight_run configuration-release "Deterministic configuration release" preflight_config_release
+    if [ "${model_mapping_ready}" -eq 1 ]; then
+      _preflight_run configuration-release "Deterministic configuration release" preflight_config_release
+    else
+      _preflight_defer configuration-release "Deterministic configuration release (model mapping did not complete)"
+    fi
   fi
 
   if _preflight_scope_has "${scope}" specialists; then
