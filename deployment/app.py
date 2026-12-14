@@ -636,6 +636,7 @@ if CAPABILITIES.get("ui", False):
         output_bucket_name=s3_stack.output_bucket.bucket_name,
         source_bucket_name=s3_stack.source_bucket.bucket_name,
         jobs_table_arn=dynamodb_stack.jobs_table.table_arn,
+        chat_turns_table_arn=dynamodb_stack.chat_turns_table.table_arn,
         kms_key_arn=s3_stack.s3_kms_key.key_arn,
         private_subnet_ids=(
             vpc_stack.public_subnet_ids

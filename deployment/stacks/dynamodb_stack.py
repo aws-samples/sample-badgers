@@ -1,4 +1,4 @@
-"""DynamoDB Stack for BADGERS job tracking.
+"""DynamoDB Stack for BADGERS job tracking and Chat turn idempotency.
 
 Derived from the media-contracts (MC) reference implementation, extended from
 MC's two-level (job, specialist) model to the three-level hierarchy BADGERS
@@ -87,7 +87,7 @@ from constructs import Construct
 
 
 class DynamoDBStack(Stack):
-    """DynamoDB table for specialist job state and checkpointing."""
+    """DynamoDB tables for specialist job state and chat-turn idempotency."""
 
     def __init__(
         self,
@@ -147,6 +147,28 @@ class DynamoDBStack(Stack):
                 "error",
                 "completed_at",
             ],
+        )
+
+        # A chat turn is not an analysis job: a conversational answer may never
+        # call a specialist, and must not appear in job/status indexes merely to
+        # make a browser retry safe.  This small, private ledger holds one row
+        # per (hashed caller, client-minted turn UUID), then expires it after a
+        # day.  It intentionally has no secondary indexes.
+        self.chat_turns_table = dynamodb.Table(
+            self,
+            "ChatTurnLedger",
+            table_name=f"badgers-chat-turns-{deployment_id}",
+            partition_key=dynamodb.Attribute(
+                name="turn_key",
+                type=dynamodb.AttributeType.STRING,
+            ),
+            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
+                point_in_time_recovery_enabled=True,
+            ),
+            encryption=dynamodb.TableEncryption.AWS_MANAGED,
+            removal_policy=RemovalPolicy.DESTROY,
+            time_to_live_attribute="ttl",
         )
 
         # GSI to list every job and subtask belonging to one document
@@ -218,11 +240,23 @@ class DynamoDBStack(Stack):
             string_value=self.jobs_table.table_name,
             description="DynamoDB jobs table name",
         )
+        ssm.StringParameter(
+            self,
+            "ChatTurnLedgerTableParam",
+            parameter_name=f"/badgers-{deployment_id}/chat-turns-table-name",
+            string_value=self.chat_turns_table.table_name,
+            description="DynamoDB TTL-backed Chat turn idempotency ledger name",
+        )
 
         self._apply_resource_tags(
             self.jobs_table,
             "specialist-jobs-table",
             "DynamoDB table for BADGERS specialist job tracking",
+        )
+        self._apply_resource_tags(
+            self.chat_turns_table,
+            "chat-turn-idempotency-ledger",
+            "DynamoDB TTL-backed idempotency ledger for BADGERS Chat turns",
         )
 
         # ── Outputs ────────────────────────────────────────────────

@@ -41,8 +41,10 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
   tokens (`by_model`) need 1 and 4; cost on each page and in the downloaded report's own tables needs 4 (the
   report Lambda reads `config/model_registry.json` with the role it already has). Older reports show "—" where
   usage was never stored. No step 3.
-- Chat tool selection (`tool_selection.py`, `enabled_tools`): 6 (runtime image), then 7 and 8. No step 3 or 5; the
-  Gateway and the prompt are unchanged.
+- Chat tool selection or turn idempotency (`tool_selection.py`, `job_state.py`, `enabled_tools`, `turn_id`): 1, 2,
+  4, 6, then 7 and 8. The tool scope is persisted only on an analysis job's orchestrator row; the separate
+  TTL-backed Chat turn ledger and the ECS task role arrive in step 2. No step 3 or 5; the Gateway and the
+  release-pinned prompt are unchanged.
 - Chat run survives a browser disconnect (`stream_relay.py`, turn lock, `TURN_TIMEOUT_MINUTES`) and the idle/turn
   timeouts (`RUNTIME_IDLE_TIMEOUT_MINUTES`, `RUNTIME_TURN_TIMEOUT_MINUTES`, read at synth): 6, then 7 and 8 for the
   "Connection lost" notice. Rebuild the layer first if it is stale. The disconnect behaviour is unproven until a long run

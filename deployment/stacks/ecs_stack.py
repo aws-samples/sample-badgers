@@ -13,6 +13,7 @@ SSM parameters read at task startup (prefix ``/badgers-{deployment_id}``):
   /agentcore-runtime-websocket-arn  (written here from the runtime stack value)
   /agentcore-gateway-id             (written here from the gateway stack value)
   /jobs-table-name                  (written by DynamoDBStack)
+  /chat-turns-table-name            (written by DynamoDBStack)
   /config-bucket-name               (written here)
   /output-bucket-name               (written here)
   /source-bucket-name               (written here)
@@ -32,6 +33,7 @@ The task role is scoped to exactly what the UI server calls:
   - bedrock:InvokeModel on the one model the Create Specialist wizard writes
     prompts with (WIZARD_GENERATOR_MODEL_ID) -- profile and foundation model
   - dynamodb Query/GetItem/DeleteItem on the jobs table (+ GSI)
+  - dynamodb PutItem/GetItem/UpdateItem on the private Chat turn ledger
   - s3 Get/Put/List on the config, source and output buckets
   - logs StartQuery/GetQueryResults (observability tab)
   - kms Decrypt/GenerateDataKey for the S3 CMK
@@ -93,6 +95,7 @@ class ECSStack(Stack):
         output_bucket_name: str,
         source_bucket_name: str,
         jobs_table_arn: str,
+        chat_turns_table_arn: str,
         kms_key_arn: str,
         private_subnet_ids: list[str],
         ui_task_sg_id: str,
@@ -252,6 +255,15 @@ class ECSStack(Stack):
                     "dynamodb:DeleteItem",
                 ],
                 resources=[jobs_table_arn, f"{jobs_table_arn}/index/*"],
+            )
+        )
+        # A separate short-lived ledger makes Chat delivery idempotent without
+        # masquerading a tool-free conversational turn as an analysis job.
+        self.task_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="DynamoDBChatTurnLedger",
+                actions=["dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:UpdateItem"],
+                resources=[chat_turns_table_arn],
             )
         )
 
@@ -462,6 +474,10 @@ class ECSStack(Stack):
                     ecs.CfnExpressGatewayService.SecretProperty(
                         name="JOBS_TABLE_NAME",
                         value_from=_ssm_arn(f"{ssm_prefix}/jobs-table-name"),
+                    ),
+                    ecs.CfnExpressGatewayService.SecretProperty(
+                        name="CHAT_TURN_LEDGER_TABLE_NAME",
+                        value_from=_ssm_arn(f"{ssm_prefix}/chat-turns-table-name"),
                     ),
                     ecs.CfnExpressGatewayService.SecretProperty(
                         name="COGNITO_USER_POOL_ID",

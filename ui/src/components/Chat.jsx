@@ -593,6 +593,7 @@ function ChatInner({ onNewSession }) {
 
       // null leaves every deployed tool on; a list is the subset the user left checked.
       const enabledTools = enabledToolsPayload(toolsRef.current, disabledToolsRef.current)
+      const turnId = crypto.randomUUID()
       if (enabledTools && enabledTools.length === 0) {
         yield { content: [{ type: 'text', text: '❌ Every tool is unchecked. Check at least one tool in the Tools list, or choose Reset.' }] }
         return
@@ -608,6 +609,7 @@ function ChatInner({ onNewSession }) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             message: messageText,
+            turn_id: turnId,
             session_id: sessionId,
             audit_mode: auditMode,
             dynamic_tokens: dynamicTokens,
@@ -622,6 +624,11 @@ function ChatInner({ onNewSession }) {
         // A refused request is plain JSON, not an event stream.
         if (!res.ok) {
           const failure = await res.json().catch(() => ({}))
+          if (res.status === 409 && failure.turn_id === turnId) {
+            if (failure.job_id) setJobId(failure.job_id)
+            yield { content: [{ type: 'text', text: `⚠️ This turn is already ${String(failure.status || 'in progress').toLowerCase()}. Its existing status is shown instead of starting duplicate work.` }] }
+            return
+          }
           yield { content: [{ type: 'text', text: `❌ ${failure.error || `Request failed (${res.status})`}` }] }
           return
         }

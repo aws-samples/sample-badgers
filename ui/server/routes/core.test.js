@@ -7,11 +7,13 @@ import test, { after } from 'node:test';
 import { S3Client } from '@aws-sdk/client-s3';
 import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { mountCoreRoutes, parseEnabledTools } from './core.js';
+import { chatRequestFingerprint, mountCoreRoutes, parseEnabledTools, parseTurnId } from './core.js';
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'badgers-core-routes-'));
 process.env.CHAT_LOGS_DIR = join(tempRoot, 'chat_sessions');
 process.env.JOBS_TABLE_NAME = 'test-jobs';
+process.env.CHAT_TURN_LEDGER_TABLE_NAME = 'test-chat-turns';
+process.env.AGENTCORE_RUNTIME_WEBSOCKET_ARN = 'arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/test';
 process.env.S3_OUTPUT_BUCKET = 'test-output';
 
 const routes = new Map();
@@ -965,10 +967,50 @@ test('the per-turn tool selection is absent, a cleaned list, or rejected', () =>
     assert.equal(parseEnabledTools(Array.from({ length: 201 }, (_, i) => `t${i}`)), false);
 });
 
+test('a chat turn id is a UUID and its fingerprint binds the normalized request', () => {
+    const turn = '123e4567-e89b-42d3-a456-426614174000';
+    assert.equal(parseTurnId(turn.toUpperCase()), turn);
+    assert.equal(parseTurnId('not-a-turn'), null);
+    const request = { message: 'analyze', sessionId: 'sess-1', docId: 'doc-1', auditMode: false, dynamicTokens: false, enabledTools: ['table'] };
+    assert.equal(chatRequestFingerprint(request), chatRequestFingerprint({ ...request }));
+    assert.notEqual(chatRequestFingerprint(request), chatRequestFingerprint({ ...request, enabledTools: ['elements'] }));
+});
+
+test('a duplicate chat turn returns its ledger status without opening another runtime', async () => {
+    const originalDdb = DynamoDBDocumentClient.prototype.send;
+    const turnId = '123e4567-e89b-42d3-a456-426614174000';
+    const body = { message: 'analyze', session_id: 'sess-1', turn_id: turnId, enabled_tools: ['table'] };
+    const requestHash = chatRequestFingerprint({ message: body.message, sessionId: body.session_id, docId: '', auditMode: undefined, dynamicTokens: undefined, enabledTools: body.enabled_tools });
+    DynamoDBDocumentClient.prototype.send = async function send(command) {
+        assert.equal(command.input.TableName, 'test-chat-turns');
+        if (command.input.ConditionExpression) {
+            const error = new Error('duplicate');
+            error.name = 'ConditionalCheckFailedException';
+            throw error;
+        }
+        return { Item: { request_hash: requestHash, job_id: 'job-1', status: 'RUNNING' } };
+    };
+    try {
+        const duplicate = await invoke('POST /api/chat', { user: { sub: 'alice-sub' }, body });
+        assert.equal(duplicate.statusCode, 409);
+        assert.deepEqual(duplicate.body, {
+            error: 'This turn already started; use its existing job status instead of retrying.',
+            turn_id: turnId,
+            job_id: 'job-1',
+            status: 'RUNNING',
+        });
+        const changed = await invoke('POST /api/chat', { user: { sub: 'alice-sub' }, body: { ...body, message: 'different' } });
+        assert.equal(changed.statusCode, 409);
+        assert.equal(changed.body.error, 'turn_id was already used for a different request');
+    } finally {
+        DynamoDBDocumentClient.prototype.send = originalDdb;
+    }
+});
+
 test('chat refuses a malformed tool selection before it opens a stream', async () => {
     const res = await invoke('POST /api/chat', {
         user: { sub: 'alice-sub' },
-        body: { message: 'hi', session_id: 'sess-1', enabled_tools: [] },
+        body: { message: 'hi', session_id: 'sess-1', turn_id: '123e4567-e89b-42d3-a456-426614174000', enabled_tools: [] },
     });
     assert.equal(res.statusCode, 400);
     assert.equal(res.body.error, 'Invalid enabled_tools');

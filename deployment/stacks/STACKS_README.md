@@ -17,7 +17,7 @@ branch is an untagged private beta candidate; see the
 | ------------------ | -------------------------------------- | ---------------------------------------------------------- |
 | S3                 | `s3_stack.py`                          | Config, source, and output buckets                         |
 | Cognito            | `cognito_stack.py`                     | User pool with UI (OIDC/PKCE) and Gateway (M2M) clients    |
-| DynamoDB           | `dynamodb_stack.py`                    | Jobs table for doc/job/subtask tracking                    |
+| DynamoDB           | `dynamodb_stack.py`                    | Jobs table plus private Chat turn-idempotency ledger       |
 | IAM                | `iam_stack.py`                         | Lambda execution role with Bedrock/S3/DynamoDB permissions |
 | ECR                | `agentcore_ecr_stack.py`               | Container registry for agent and container Lambda images   |
 | Inference Profiles | `inference_profiles_stack.py`          | Application inference profiles for cost tracking           |
@@ -113,7 +113,7 @@ turns into a role — see [UI](../../ui/UI_README.md).
 > loads from `deployment/assets/cognito-branding-definitions.json` when present.
 
 ### DynamoDB (`dynamodb_stack.py`)
-Single table, `badgers-jobs-{deployment_id}`, holding the doc/job/subtask hierarchy:
+The jobs table, `badgers-jobs-{deployment_id}`, holds the doc/job/subtask hierarchy:
 - `job_id` (PK) / `subtask_id` (SK), on-demand billing, 30-day TTL via `ttl`
 - Point-in-time recovery enabled, AWS-managed encryption
 - `status-index` GSI for ops monitoring and UI status filters
@@ -122,6 +122,13 @@ Single table, `badgers-jobs-{deployment_id}`, holding the doc/job/subtask hierar
   one user. Sparse: `owner_sub` is written only on the job-level row, so a job whose
   owner was never recorded is absent from the index and its reports do not list.
 - Table name published to SSM at `/badgers-{deployment_id}/jobs-table-name`
+
+The separate `badgers-chat-turns-{deployment_id}` table is a private, one-row-per-
+`(hashed caller, turn UUID)` idempotency ledger for Chat. It has no secondary indexes,
+uses an AWS-managed key and point-in-time recovery, and expires each row after 24 hours
+via `ttl`. Its name is published at `/badgers-{deployment_id}/chat-turns-table-name`.
+Keeping it separate prevents tool-free Chat turns and transport status from appearing in
+analysis-job indexes or reports.
 
 See [Lambda Specialists](../lambdas/LAMBDA_SPECIALISTS.md#-job-tracking) for the record
 shape and who writes it.
@@ -227,7 +234,8 @@ The unified UI, running as an ECS Express Gateway service:
   `ListGatewayTargets`, `bedrock:InvokeModel` on the single model the Create Specialist
   wizard writes prompts with (`WIZARD_GENERATOR_MODEL_ID`, granted through
   `InferenceProfilesStack.grant_invoke_to_role(..., models=[...])`), DynamoDB
-  Query/GetItem/DeleteItem on the jobs table and its GSIs, S3 on the three buckets,
+  Query/GetItem/DeleteItem on the jobs table and PutItem/GetItem/UpdateItem on the
+  private Chat turn ledger, S3 on the three buckets,
   CloudWatch Logs Insights queries, KMS for the S3 CMK, and SSM reads on the deployment
   prefix
 - After the service exists, an `AwsCustomResource` re-points the Cognito UI client's

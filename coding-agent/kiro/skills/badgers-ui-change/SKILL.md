@@ -42,8 +42,11 @@ npm run build    # vite build; must pass before commit
 - The server image ships `server/` and `dist/` only (see `ui/Dockerfile`), not `src/`. Server code must never import
   from `src/`: put shared helpers in `server/` and let the client re-export them (`src/llmCost.js` does this for
   `server/llmCost.js`). A server import of `../src/...` passes `npm test` and crashes the container.
-- Chat sends `enabled_tools` (the Gateway targets left checked in the Tools list); `core.js` validates it with
-  `parseEnabledTools`. Reports show LLM Cost from `GET /api/model-prices` (`models.js`) through `llmCost.js`.
+- Chat sends `enabled_tools` (the Gateway targets left checked in the Tools list) and a client-minted UUID `turn_id`.
+  `core.js` validates them with `parseEnabledTools` and `parseTurnId`, then conditionally claims the same caller's
+  turn in the private TTL-backed ledger. A duplicate with the same request fingerprint returns its existing status
+  and job ID; reusing an ID for a different request is a conflict. Reports show LLM Cost from
+  `GET /api/model-prices` (`models.js`) through `llmCost.js`.
 - Do not commit `ui/dist/` or `node_modules/`.
 
 ## Reaching AWS

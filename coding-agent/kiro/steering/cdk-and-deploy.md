@@ -22,4 +22,5 @@ fileMatchPattern: ["deployment/stacks/**", "deployment/app.py", "deployment/prof
   packs. A selected container causes ECR build/push work at deployment, but
   local synth is never authorization to publish it.
 - Shell scripts run under bash; keep them POSIX-friendly and quote paths.
+- Keep short-lived Chat turn idempotency records in their dedicated TTL table, never in the analysis jobs table or its indexes.
 - Never commit `cdk.out`, `layer.zip`, credentials or scan reports.

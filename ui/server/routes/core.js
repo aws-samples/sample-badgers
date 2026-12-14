@@ -11,7 +11,7 @@ import { BedrockAgentCoreControlClient, ListGatewayTargetsCommand } from '@aws-s
 import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command, DeleteObjectsCommand } from '@aws-sdk/client-s3';
 import { CloudWatchLogsClient, StartQueryCommand, GetQueryResultsCommand } from '@aws-sdk/client-cloudwatch-logs';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, QueryCommand, DeleteCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, QueryCommand, DeleteCommand, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import multer from 'multer';
 import { listModels, listModelPrices } from './models.js';
 import { isInside } from '../pathSafety.js';
@@ -29,6 +29,19 @@ export function parseEnabledTools(raw) {
         if (!cleaned.includes(item)) cleaned.push(item);
     }
     return cleaned;
+}
+
+const TURN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function parseTurnId(raw) {
+    return typeof raw === 'string' && TURN_ID.test(raw) ? raw.toLowerCase() : null;
+}
+
+export function chatRequestFingerprint({ message, sessionId, docId, auditMode, dynamicTokens, enabledTools }) {
+    return createHash('sha256').update(JSON.stringify({
+        message: String(message || ''), session_id: sessionId, doc_id: docId,
+        audit_mode: Boolean(auditMode), dynamic_tokens: Boolean(dynamicTokens), enabled_tools: enabledTools || null,
+    })).digest('hex');
 }
 
 export function mountCoreRoutes(app, PROJECT_ROOT) {
@@ -97,6 +110,33 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
     const cwLogsClient = new CloudWatchLogsClient({ region: REGION, credentials });
     const ddbClient = DynamoDBDocumentClient.from(new DynamoDBClient({ region: REGION, credentials }));
     const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
+
+    const turnLedgerTable = () => ENV.CHAT_TURN_LEDGER_TABLE_NAME || '';
+    const turnLedgerKey = (user, turnId) => `turn#${createHash('sha256').update(String(user?.sub || 'local')).digest('hex').slice(0, 24)}#${turnId}`;
+    async function claimChatTurn(user, turnId, requestHash, sessionId) {
+        const table = turnLedgerTable();
+        if (!table) throw new Error('CHAT_TURN_LEDGER_TABLE_NAME not configured');
+        const key = turnLedgerKey(user, turnId);
+        try {
+            await ddbClient.send(new PutCommand({ TableName: table, Item: {
+                turn_key: key, record_type: 'chat_turn', turn_id: turnId,
+                request_hash: requestHash, session_id: sessionId, status: 'STARTED', started_at: new Date().toISOString(),
+                ttl: Math.floor(Date.now() / 1000) + 86400,
+            }, ConditionExpression: 'attribute_not_exists(turn_key)' }));
+            return { claimed: true, key };
+        } catch (error) {
+            if (error.name !== 'ConditionalCheckFailedException') throw error;
+            const existing = await ddbClient.send(new GetCommand({ TableName: table, Key: { turn_key: key } }));
+            return { claimed: false, key, existing: existing.Item || {} };
+        }
+    }
+    async function updateChatTurn(key, fields) {
+        const table = turnLedgerTable();
+        if (!table || !key) return;
+        const names = {}; const values = {}; const sets = [];
+        for (const [field, value] of Object.entries(fields)) { names[`#${field}`] = field; values[`:${field}`] = value; sets.push(`#${field} = :${field}`); }
+        try { await ddbClient.send(new UpdateCommand({ TableName: table, Key: { turn_key: key }, UpdateExpression: `SET ${sets.join(', ')}`, ExpressionAttributeNames: names, ExpressionAttributeValues: values, ConditionExpression: 'attribute_exists(turn_key)' })); } catch { }
+    }
 
     console.log(`Region: ${REGION}`);
     console.log(`Profile: ${AWS_PROFILE || 'default'}`);
@@ -576,6 +616,8 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
 
     app.post('/api/chat', async (req, res) => {
         const { message, session_id, audit_mode, dynamic_tokens, doc_id: requestDocId } = req.body;
+        const turnId = parseTurnId(req.body.turn_id);
+        if (!turnId) return res.status(400).json({ error: 'Invalid turn_id' });
         if (!session_id || !/^[a-zA-Z0-9_-]+$/.test(session_id)) return res.status(400).json({ error: 'Invalid session_id' });
         // Optional per-turn tool selection: Gateway target names the user left checked.
         // null/absent means "every deployed tool". The runtime ignores names that are
@@ -598,9 +640,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             return res.status(400).json({ error: 'doc_id does not match the uploaded document URI' });
         }
         const doc_id = requestDocId || inferredDocId;
-
-        const chatStarted = Date.now();
-        console.log(`${new Date().toISOString()} User chat send session=${session_id}`);
+        if (!RUNTIME_ARN) return res.status(503).json({ error: 'AGENTCORE_RUNTIME_WEBSOCKET_ARN not configured' });
 
         const safeSessionId = session_id.replace(/[^a-zA-Z0-9_-]/g, '');
         // The session ID is a correlation identifier, never an access token.
@@ -615,6 +655,16 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         if (!ownerLogDir) return res.status(403).json({ error: 'Forbidden' });
         const logFile = resolve(ownerLogDir, `${safeSessionId}.log`);
         if (!isInside(ownerLogDir, logFile)) return res.status(403).json({ error: 'Forbidden' });
+        const requestHash = chatRequestFingerprint({ message, sessionId: session_id, docId: doc_id, auditMode: audit_mode, dynamicTokens: dynamic_tokens, enabledTools });
+        let turn;
+        try { turn = await claimChatTurn(req.user, turnId, requestHash, session_id); } catch { return res.status(503).json({ error: 'Could not establish idempotency for this turn' }); }
+        if (!turn.claimed) {
+            if (turn.existing.request_hash !== requestHash) return res.status(409).json({ error: 'turn_id was already used for a different request' });
+            return res.status(409).json({ error: 'This turn already started; use its existing job status instead of retrying.', turn_id: turnId, job_id: turn.existing.job_id || '', status: turn.existing.status || 'STARTED' });
+        }
+
+        const chatStarted = Date.now();
+        console.log(`${new Date().toISOString()} User chat send session=${session_id}`);
         const log = (line) => { appendFile(logFile, line + '\n').catch(() => { }); };
         log(`\n${'='.repeat(60)}`);
         log(`[${new Date().toISOString()}] USER: ${message}`);
@@ -630,8 +680,6 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             res.write(`data: ${JSON.stringify({ type, text })}\n\n`);
             if (type === 'text' || type === 'thinking' || type === 'error') log(`[${type}] ${text}`);
         };
-
-        if (!RUNTIME_ARN) { send('error', 'AGENTCORE_RUNTIME_WEBSOCKET_ARN not configured'); res.end(); return; }
 
         // An SSE comment line. The client parser ignores anything not starting with
         // "data: ", so the content is irrelevant — the bytes are the point.
@@ -676,7 +724,11 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                     audit_mode: audit_mode || false,
                     dynamic_tokens_enabled: dynamic_tokens || false,
                     doc_id: doc_id || '',
+                    turn_id: turnId,
                     ...(enabledTools ? { enabled_tools: enabledTools } : {}),
+                    tool_override: enabledTools
+                        ? { source: 'chat_ui', mode: 'restricted', enabled_targets: enabledTools }
+                        : { source: 'chat_ui', mode: 'all' },
                 }));
             });
 
@@ -703,6 +755,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                     // the first specialist tool call. Logging it is what makes a
                     // chat session traceable back to its job record.
                     if (data.type === 'job') {
+                        updateChatTurn(turn.key, { status: 'RUNNING', job_id: data.job_id, updated_at: new Date().toISOString() });
                         log(`[job] job_id=${data.job_id} doc_id=${data.doc_id || 'none'}`);
                         res.write(`data: ${JSON.stringify({ type: 'job', job_id: data.job_id, doc_id: data.doc_id || '' })}\n\n`);
                         return;
@@ -710,6 +763,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                     if (data.current_tool_use) { send('status', `Using ${data.current_tool_use.name || 'tool'}`); log(`[tool] ${data.current_tool_use.name || 'unknown'}`); }
                     else if (data.init_event_loop || data.start_event_loop) { send('status', 'Thinking...'); }
                     if (data.complete || data.force_stop || data.type === 'error' || (data.result != null)) {
+                        updateChatTurn(turn.key, { status: data.type === 'error' ? 'FAILED' : 'COMPLETE', completed_at: new Date().toISOString() });
                         if (data.type === 'error') send('error', data.message || 'Unknown error');
                         if (!ended) console.log(`${new Date().toISOString()} Assistant final response session=${session_id} ${Date.now() - chatStarted}ms${data.type === 'error' ? ' (error)' : ''}`);
                         log(`[done] ${new Date().toISOString()}`);
@@ -718,7 +772,10 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                 } catch (e) { /* parse error — skip */ }
             });
 
-            ws.on('error', (e) => { send('error', e.message); finish(); });
+            ws.on('error', (e) => {
+                if (!ended) updateChatTurn(turn.key, { status: 'FAILED', completed_at: new Date().toISOString() });
+                send('error', e.message); finish();
+            });
             ws.on('close', () => { finish(); });
             req.on('close', () => {
                 clearInterval(heartbeat);
@@ -733,6 +790,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             });
         } catch (e) {
             clearInterval(heartbeat);
+            updateChatTurn(turn.key, { status: 'FAILED', completed_at: new Date().toISOString() });
             send('error', e.message); res.end();
         }
     });
