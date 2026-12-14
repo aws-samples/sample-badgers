@@ -37,26 +37,27 @@ const SPECIALIST_CATALOG = {
   },
 }
 
-function categorizeSpecialists(names) {
+function categorizeSpecialists(specialists) {
   const grouped = {}
   const uncategorized = []
-  for (const name of names) {
+  for (const specialist of specialists) {
+    const { name, source } = specialist
     let found = false
     for (const [cat, map] of Object.entries(SPECIALIST_CATALOG)) {
       if (map[name]) {
         if (!grouped[cat]) grouped[cat] = []
-        grouped[cat].push({ key: name, label: map[name] })
+        grouped[cat].push({ key: name, label: map[name], source })
         found = true
         break
       }
     }
-    if (!found) uncategorized.push({ key: name, label: name })
+    if (!found) uncategorized.push({ key: name, label: name, source })
   }
-  if (uncategorized.length) grouped['Other'] = uncategorized
+  if (uncategorized.length) grouped['Custom and other'] = uncategorized
   return grouped
 }
 
-export default function SpecialistEditor({ dirtyRef }) {
+export default function SpecialistEditor({ dirtyRef, runSSE, running }) {
   const [specialists, setSpecialists] = useState([])
   const [selected, setSelected] = useState(null)
   const [prompts, setPrompts] = useState({})
@@ -87,8 +88,9 @@ export default function SpecialistEditor({ dirtyRef }) {
     try {
       const res = await fetch(`/api/specialists/${name}/prompts`, { signal: controller.signal })
       const data = await res.json()
-      setPrompts(data)
-      setEditing(data)
+      const loadedPrompts = data.prompts || {}
+      setPrompts(loadedPrompts)
+      setEditing(loadedPrompts)
     } catch (e) {
       if (e.name === 'AbortError') return
       setPrompts({}); setEditing({})
@@ -111,6 +113,8 @@ export default function SpecialistEditor({ dirtyRef }) {
   }
 
   const promptKeys = Object.keys(editing).sort()
+  const selectedSpecialist = specialists.find((specialist) => specialist.name === selected)
+  const isCustomInline = selectedSpecialist?.source === 'custom_inline'
 
   return (
     <div>
@@ -119,7 +123,11 @@ export default function SpecialistEditor({ dirtyRef }) {
           <option value="">Select an specialist...</option>
           {Object.entries(categorizeSpecialists(specialists)).map(([cat, items]) => (
             <optgroup key={cat} label={cat}>
-              {items.map(a => <option key={a.key} value={a.key}>{a.label}</option>)}
+              {items.map(a => (
+                <option key={a.key} value={a.key}>
+                  {a.label}{a.source === 'custom_inline' ? ' — custom inline' : ''}
+                </option>
+              ))}
             </optgroup>
           ))}
         </select>
@@ -129,6 +137,29 @@ export default function SpecialistEditor({ dirtyRef }) {
           {saving ? 'Saving...' : 'Save'}
         </button>
       </div>
+
+      {selectedSpecialist && (
+        <div className="card" style={{ padding: 12, marginBottom: 12, fontSize: 12 }}>
+          {isCustomInline ? (
+            <>
+              <strong>Custom Inline Lambda</strong>
+              <div style={{ color: 'var(--text-dim)', marginTop: 4 }}>
+                Save updates the local custom-specialist source. Deploy the Custom Specialists stack to publish the change.
+              </div>
+              <button style={{ marginTop: 8 }} onClick={() => runSSE?.('/api/wizard/deploy', {})} disabled={running}>
+                {running ? 'Deploying…' : 'Deploy custom stack'}
+              </button>
+            </>
+          ) : (
+            <>
+              <strong>Built-in specialist source</strong>
+              <div style={{ color: 'var(--text-dim)', marginTop: 4 }}>
+                Save updates the local release-pinned source. Cut configuration release step 3 and redeploy its consumers before AWS uses it.
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {selected && promptKeys.length > 0 ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

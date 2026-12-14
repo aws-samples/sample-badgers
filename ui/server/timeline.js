@@ -221,7 +221,7 @@ export function timelineHtml(model) {
     }).join('');
     const idleNote = s.idle_seconds > 0 ? ` Idle gaps (marked with a dashed line) are time when nothing was running, such as waiting for a later message; ${formatClock(s.idle_seconds)} is left out of the clock.` : '';
     return `<article class="card audit-card"><h2>Timeline</h2><div class="stats">${tiles}</div>`
-        + `<div class="tlv"><div class="tlv-lane tlv-phases"><span class="tlv-label">Phases</span><div class="tlv-track">${phases}</div></div>${lanes}`
-        + `<div class="tlv-lane tlv-axis"><span class="tlv-label"></span><div class="tlv-track">${axis}</div></div></div>`
+        + `<div class="tlv-scroll" tabindex="0" role="region" aria-label="Timeline; scroll horizontally to inspect the full clock"><div class="tlv tlv-canvas"><div class="tlv-lane tlv-phases"><span class="tlv-label">Phases</span><div class="tlv-track">${phases}</div></div>${lanes}`
+        + `<div class="tlv-lane tlv-axis"><span class="tlv-label"></span><div class="tlv-track">${axis}</div></div></div></div><p class="tlv-scroll-hint">↔ Scroll horizontally to inspect the full clock.</p>`
         + `<p class="muted">One clock from the first step. Each row is a page; bars that sit side by side ran at the same time. Hover a bar for its time, model calls, tokens and LLM Cost.${escapeHtml(idleNote)}</p></article>`;
 }

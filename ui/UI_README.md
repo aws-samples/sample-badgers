@@ -34,14 +34,12 @@ shortcut, so requests fail rather than silently running unauthenticated.
 
 | Row     | Tabs                                                                                                          | Who sees it       |
 | ------- | ------------------------------------------------------------------------------------------------------------- | ----------------- |
-| Testing | 🏠 Home, 💬 Chat, ✏️ Edit Specialist, 🧙 Create Specialist, 🧪 Evaluations, 💰 Pricing, 📊 Observability, 📝 Chat Log | All users         |
+| Testing | 🏠 Home, 💬 Chat, ✏️ Edit Specialist, 🧙 Create Specialist, 🧪 Evaluation Bench, 💰 Pricing | All users         |
 | Deploy  | 📦 Stacks, 🔬 Specialists, 📄 S3 Configs, 🏷️ Deployment Tags                                                     | `admin` role only |
 
-The application **Observability** tab is a trace and CloudWatch Logs Insights
-view for application sessions. It is separate from the local deployment
-planner's CloudWatch dashboard and alarms. Choose deployment tags and the
-monitoring posture with `./deploy.sh configure --ui`, then run the planner's
-CLI handoff to apply them.
+Choose deployment tags and the monitoring posture with `./deploy.sh configure
+--ui`, then run the planner's CLI handoff to apply them. CloudWatch views and
+alarms are deployment operations rather than browser-workbench tabs.
 
 The admin **Stacks** tab is a read-only inventory of the deployment hosting
 the application. Run deployment, resume, and teardown actions through the
@@ -61,7 +59,12 @@ users; deployment tabs are restricted to the `admin` role.
 | Evaluate | Observe |
 | --- | --- |
 | ![Evaluations](../.github/assets/BADGERS-screenshot-evaluations.png) | ![Observability](../.github/assets/BADGERS-screenshot-observability.png) |
-| Review specialist output by session and score accuracy, element identification, and contextual understanding. | Inspect traces, spans, token usage, and a session event timeline. |
+| Review each caller-owned XML, JSON, HTML, or text artifact by session with the specialist's declared rubric. Ratings are keyed to an opaque artifact identity, not an S3 key. | The planning calculator estimates an evidence-led route: native and optional OCR evidence, then conditional supervisor and details-model calls. CloudWatch remains an operational deployment concern. |
+
+The custom-specialist editor includes wizard-created Inline Lambda specialists
+alongside built-ins. It identifies the local source and the required release or
+Custom Specialists deployment handoff; container-specialist creation is shown
+as unavailable rather than creating an undeployable definition.
 
 | Review results | Inspect page evidence |
 | --- | --- |
@@ -410,9 +413,8 @@ ui/
 │       ├── Reports.jsx            # Report index and Page Reader
 │       ├── SpecialistEditor.jsx   # Manifest/prompt editor
 │       ├── SpecialistWizard.jsx   # New specialist wizard (consumes the SSE stream)
-│       ├── Evaluator.jsx          # Test runner
+│       ├── Evaluator.jsx          # Artifact evaluation workbench
 │       ├── PricingCalculator.jsx  # Cost estimator
-│       ├── Observability.jsx      # CloudWatch queries
 │       ├── ChatLog.jsx            # Session log viewer
 │       ├── StackList.jsx          # Read-only deployed stack inventory
 │       ├── SpecialistSelector.jsx # Specialist browser

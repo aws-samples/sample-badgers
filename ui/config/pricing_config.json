@@ -1,195 +1,98 @@
 {
-    "ingestion": {
-        "characters_per_token": 4.5,
-        "avg_characters_per_word": 5,
-        "avg_words_per_page": 500,
-        "avg_pages_per_document": 15,
-        "avg_tokens_per_image": 1600
+  "ingestion": {
+    "avg_pages_per_document": 15
+  },
+  "presets": {
+    "default": {
+      "name": "General business documents",
+      "description": "A mixed set of digital documents, forms, tables, and occasional embedded visuals.",
+      "recommended_model": "Claude Sonnet 4.6",
+      "pages_per_document": 15
     },
-    "presets": {
-        "default": {
-            "name": "Default",
-            "description": "General purpose defaults",
-            "recommended_model": "Claude Sonnet 4.6",
-            "words_per_page": 500,
-            "pages_per_document": 15,
-            "tokens_per_image": 1600,
-            "output_ratio": 0.5
-        },
-        "insurance_claims": {
-            "name": "Insurance Claims",
-            "description": "High-volume claim forms, structured extraction",
-            "recommended_model": "GPT-5.6 Luna",
-            "words_per_page": 350,
-            "pages_per_document": 5,
-            "tokens_per_image": 1200,
-            "output_ratio": 0.3
-        },
-        "legal_contracts": {
-            "name": "Legal Contracts",
-            "description": "Complex contracts requiring nuanced interpretation",
-            "recommended_model": "Claude Sonnet 4.6",
-            "words_per_page": 450,
-            "pages_per_document": 25,
-            "tokens_per_image": 1600,
-            "output_ratio": 0.4
-        },
-        "medical_records": {
-            "name": "Medical Records",
-            "description": "Clinical notes, lab results, imaging reports",
-            "recommended_model": "Claude Sonnet 4.6",
-            "words_per_page": 400,
-            "pages_per_document": 20,
-            "tokens_per_image": 2000,
-            "output_ratio": 0.5
-        },
-        "financial_documents": {
-            "name": "Financial Documents",
-            "description": "Statements, trading docs, audit materials",
-            "recommended_model": "Claude Sonnet 4.6",
-            "words_per_page": 300,
-            "pages_per_document": 10,
-            "tokens_per_image": 1800,
-            "output_ratio": 0.4
-        },
-        "invoices_receipts": {
-            "name": "Invoices & Receipts",
-            "description": "High-volume transactional documents",
-            "recommended_model": "GPT-5.6 Luna",
-            "words_per_page": 200,
-            "pages_per_document": 2,
-            "tokens_per_image": 1000,
-            "output_ratio": 0.25
-        },
-        "engineering_diagrams": {
-            "name": "Engineering Diagrams",
-            "description": "Technical drawings, schematics, architecture diagrams",
-            "recommended_model": "Claude Sonnet 4.6",
-            "words_per_page": 100,
-            "pages_per_document": 8,
-            "tokens_per_image": 2500,
-            "output_ratio": 0.6
-        },
-        "regulatory_filings": {
-            "name": "Regulatory Filings",
-            "description": "SEC filings, compliance documents, government forms",
-            "recommended_model": "Claude Sonnet 4.6",
-            "words_per_page": 550,
-            "pages_per_document": 50,
-            "tokens_per_image": 1600,
-            "output_ratio": 0.35
-        }
+    "insurance_claims": {
+      "name": "Insurance claims",
+      "description": "High-volume forms and attachments, with a comparatively high amount of structured native evidence.",
+      "recommended_model": "GPT-5.6 Luna",
+      "pages_per_document": 5
     },
-    "specialist_defaults": {
-        "charts_specialist": {
-            "prompt_tokens": 6372,
-            "expected_output_tokens": 4000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "classify_pdf_content": {
-            "prompt_tokens": 3656,
-            "expected_output_tokens": 500,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "code_block_specialist": {
-            "prompt_tokens": 3889,
-            "expected_output_tokens": 3000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "correlation_specialist": {
-            "prompt_tokens": 2308,
-            "expected_output_tokens": 20000,
-            "default_model": "Claude Opus 4.7"
-        },
-        "decision_tree_specialist": {
-            "prompt_tokens": 6762,
-            "expected_output_tokens": 2500,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "diagram_specialist": {
-            "prompt_tokens": 6387,
-            "expected_output_tokens": 3500,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "editorial_specialist": {
-            "prompt_tokens": 950,
-            "expected_output_tokens": 3000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "edu_transcript_specialist": {
-            "prompt_tokens": 6266,
-            "expected_output_tokens": 5000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "elements_specialist": {
-            "prompt_tokens": 4296,
-            "expected_output_tokens": 2500,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "full_text_specialist": {
-            "prompt_tokens": 4820,
-            "expected_output_tokens": 6000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "general_visual_analysis": {
-            "prompt_tokens": 3753,
-            "expected_output_tokens": 4000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "handwriting_math_specialist": {
-            "prompt_tokens": 12700,
-            "expected_output_tokens": 3000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "handwriting_specialist": {
-            "prompt_tokens": 6935,
-            "expected_output_tokens": 3000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "keyword_topic_specialist": {
-            "prompt_tokens": 6332,
-            "expected_output_tokens": 1500,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "layout_specialist": {
-            "prompt_tokens": 3777,
-            "expected_output_tokens": 1500,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "metadata_generic_specialist": {
-            "prompt_tokens": 3208,
-            "expected_output_tokens": 1500,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "metadata_mads_specialist": {
-            "prompt_tokens": 8461,
-            "expected_output_tokens": 2000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "metadata_mods_specialist": {
-            "prompt_tokens": 5735,
-            "expected_output_tokens": 2000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "page_specialist": {
-            "prompt_tokens": 1837,
-            "expected_output_tokens": 1000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "robust_elements_specialist": {
-            "prompt_tokens": 3014,
-            "expected_output_tokens": 3500,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "table_specialist": {
-            "prompt_tokens": 6833,
-            "expected_output_tokens": 10000,
-            "default_model": "Claude Sonnet 4.6"
-        },
-        "war_map_specialist": {
-            "prompt_tokens": 8631,
-            "expected_output_tokens": 6000,
-            "default_model": "Claude Opus 4.7"
-        }
+    "legal_contracts": {
+      "name": "Legal contracts",
+      "description": "Long, primarily digital text with headings, clauses, tables, and selected pages that need closer review.",
+      "recommended_model": "Claude Sonnet 4.6",
+      "pages_per_document": 25
+    },
+    "medical_records": {
+      "name": "Medical records",
+      "description": "Mixed clinical notes, structured results, and occasional scanned or handwritten material.",
+      "recommended_model": "Claude Sonnet 4.6",
+      "pages_per_document": 20
+    },
+    "financial_documents": {
+      "name": "Financial documents",
+      "description": "Statements, transaction records, tables, and reconciliation-oriented document sets.",
+      "recommended_model": "Claude Sonnet 4.6",
+      "pages_per_document": 10
+    },
+    "invoices_receipts": {
+      "name": "Invoices and receipts",
+      "description": "Short, high-volume transactional documents that are often well served by native or local OCR evidence.",
+      "recommended_model": "GPT-5.6 Luna",
+      "pages_per_document": 2
+    },
+    "engineering_diagrams": {
+      "name": "Engineering diagrams",
+      "description": "Drawings, schematics, diagrams, and image-heavy pages where visual adjudication is more likely.",
+      "recommended_model": "Claude Sonnet 4.6",
+      "pages_per_document": 8
+    },
+    "regulatory_filings": {
+      "name": "Regulatory filings",
+      "description": "Long-form digital filing packages with mostly native text and selected schedules, exhibits, and tables.",
+      "recommended_model": "Claude Sonnet 4.6",
+      "pages_per_document": 50
     }
+  },
+  "routing_profiles": {
+    "native_first": {
+      "name": "Native-first",
+      "description": "Use native evidence wherever possible; inspect only pages that look incomplete or risky.",
+      "native_evidence_rate": 85,
+      "ocr_evidence_rate": 15,
+      "supervisor_rate": 20,
+      "detail_rate": 5,
+      "vision_share_of_detail": 35
+    },
+    "balanced": {
+      "name": "Balanced",
+      "description": "A mixed batch of ordinary documents, forms, tables, and occasional visually complex pages.",
+      "native_evidence_rate": 60,
+      "ocr_evidence_rate": 25,
+      "supervisor_rate": 50,
+      "detail_rate": 15,
+      "vision_share_of_detail": 45
+    },
+    "vision_intensive": {
+      "name": "Vision-intensive",
+      "description": "Image-heavy, scanned, diagrammatic, or ambiguous material where more pages need visual adjudication.",
+      "native_evidence_rate": 25,
+      "ocr_evidence_rate": 35,
+      "supervisor_rate": 90,
+      "detail_rate": 45,
+      "vision_share_of_detail": 65
+    }
+  },
+  "route_assumptions": {
+    "supervisor": {
+      "input_tokens": 1500,
+      "output_tokens": 180
+    },
+    "elements": {
+      "input_tokens": 4200,
+      "output_tokens": 1500
+    },
+    "vision": {
+      "input_tokens": 6200,
+      "output_tokens": 2200
+    }
+  }
 }

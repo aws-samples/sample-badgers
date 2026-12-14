@@ -1,10 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import ShikiHighlighter from 'react-shiki'
 
-const LIKERT = ['Failed', 'Major errors', 'Partial success', 'Minor issues', 'Perfect']
-
-// Specialists declare output_extension in their manifest: 22 emit xml, 4 json,
-// 1 html, 1 png. Derive the grammar from the filename rather than assuming XML.
+const DEFAULT_LIKERT = ['Failed', 'Major errors', 'Partial success', 'Minor issues', 'Perfect']
 const EXTENSION_LANGUAGES = { xml: 'xml', json: 'json', html: 'html', htm: 'html' }
 
 function languageFor(filename) {
@@ -14,277 +11,277 @@ function languageFor(filename) {
 
 function ResultOutput({ content, filename }) {
   if (!content) return <pre className="eval-result-output">No content</pre>
-
   const language = languageFor(filename)
-
-  // No grammar for this extension (or a binary artifact such as png): show it
-  // verbatim rather than asking Shiki to guess.
   if (!language) return <pre className="eval-result-output">{content}</pre>
-
-  return (
-    <div className="eval-result-output">
-      <ShikiHighlighter language={language} theme="github-dark">{content}</ShikiHighlighter>
-    </div>
-  )
+  return <div className="eval-result-output"><ShikiHighlighter language={language} theme="github-dark">{content}</ShikiHighlighter></div>
 }
 
-function formatMetadata(meta) {
-  if (!meta) return null
-  const lines = []
-  const f = meta.input_file || {}
-  if (f.name) lines.push(`**File:** \`${f.name}\``)
-  if (meta.timestamp_completed) {
-    try {
-      const d = new Date(meta.timestamp_completed)
-      lines.push(`**Processed:** ${d.toISOString().slice(0, 19).replace('T', ' ')} UTC`)
-    } catch { lines.push(`**Processed:** ${meta.timestamp_completed}`) }
+function rubricFrom(evaluation) {
+  const questions = evaluation?.questions || {}
+  const core = Array.isArray(questions.core) ? questions.core : []
+  const toolSpecific = Array.isArray(questions.tool_specific) ? questions.tool_specific : []
+  return {
+    labels: Array.isArray(evaluation?.likert_labels) && evaluation.likert_labels.length === 5
+      ? evaluation.likert_labels
+      : DEFAULT_LIKERT,
+    passThreshold: Number.isFinite(evaluation?.pass_threshold) ? evaluation.pass_threshold : null,
+    questions: [
+      ...core.map(question => ({ ...question, group: 'Core review' })),
+      ...toolSpecific.map((question, index) => ({ ...question, group: 'Specialist review', legacyField: `tool_q${index + 1}` })),
+    ].filter(question => question?.id && question?.text),
   }
-  const s = meta.stats || {}
-  if (s.total_analyses_performed != null)
-    lines.push(`**Analyses:** ${s.successful_analyses || 0}/${s.total_analyses_performed} successful across ${s.pages_with_content || 0} pages`)
-  const cs = meta.content_summary || {}
-  if (Object.keys(cs).length) {
-    lines.push('', '**Content Detected:**')
-    for (const [tool, info] of Object.entries(cs)) {
-      const count = info.count || 0
-      const pages = [...new Set(info.pages || [])].sort((a, b) => a - b)
-      lines.push(`- \`${tool}\`: ${count} on pages [${pages.join(', ')}]`)
-    }
-  }
-  return lines.join('\n')
+}
+
+function ratingFor(rating, question, index) {
+  if (rating[question.id] != null) return rating[question.id]
+  // Older reviews stored specialist questions by position. Keep those answers
+  // visible while new reviews use the manifest's stable question IDs.
+  if (question.group === 'Specialist review') return rating[question.legacyField]
+  return undefined
+}
+
+function scorecard(rating, rubric) {
+  const likert = rubric.questions
+    .map((question, index) => ({ question, value: ratingFor(rating, question, index) }))
+    .filter(({ question, value }) => question.type === 'likert' && Number.isFinite(value))
+    .map(({ value }) => value)
+  const answered = rubric.questions.filter((question, index) => {
+    const value = ratingFor(rating, question, index)
+    return typeof value === 'string' ? Boolean(value.trim()) : value != null
+  }).length
+  const average = likert.length ? likert.reduce((total, value) => total + value, 0) / likert.length : null
+  return { answered, average }
 }
 
 export default function Evaluator() {
   const [sessions, setSessions] = useState([])
   const [loading, setLoading] = useState(false)
-  const [selected, setSelected] = useState(null)
+  const [selected, setSelected] = useState('')
   const [results, setResults] = useState([])
-  const [metadata, setMetadata] = useState(null)
+  const [run, setRun] = useState(null)
   const [allRatings, setAllRatings] = useState({})
   const [index, setIndex] = useState(0)
   const [content, setContent] = useState('')
   const [loadingContent, setLoadingContent] = useState(false)
-  const [toolQuestions, setToolQuestions] = useState([])
+  const [rubric, setRubric] = useState(() => rubricFrom(null))
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
 
   const currentResult = results[index] || null
-  const currentRating = currentResult ? (allRatings[currentResult.filename] || {}) : {}
+  const currentRating = currentResult ? (allRatings[currentResult.artifact_id] || {}) : {}
+  const currentScore = scorecard(currentRating, rubric)
 
   const refreshSessions = async () => {
     setLoading(true)
     try {
-      const r = await fetch('/api/eval/sessions')
-      setSessions(await r.json())
-    } catch { setSessions([]) }
-    setLoading(false)
+      const response = await fetch('/api/eval/sessions')
+      if (!response.ok) throw new Error('Could not load evaluation runs')
+      setSessions(await response.json())
+    } catch {
+      setSessions([])
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => { refreshSessions() }, [])
 
-  const loadSession = async (sid) => {
-    setSelected(sid)
+  const loadSession = async (sessionId) => {
+    setSelected(sessionId)
     setIndex(0)
     setContent('')
-    setToolQuestions([])
+    setRun(null)
+    setRubric(rubricFrom(null))
     setSaveMsg('')
     try {
-      const r = await fetch(`/api/eval/sessions/${sid}`)
-      const data = await r.json()
+      const response = await fetch(`/api/eval/sessions/${encodeURIComponent(sessionId)}`)
+      if (!response.ok) throw new Error('Could not load this evaluation run')
+      const data = await response.json()
       setResults(data.results || [])
-      setMetadata(data.metadata || null)
+      setRun(data.run || null)
       setAllRatings(data.ratings || {})
     } catch {
       setResults([])
-      setMetadata(null)
       setAllRatings({})
     }
   }
 
-  const loadResultContent = useCallback(async (result) => {
-    if (!result) { setContent(''); setToolQuestions([]); return }
+  const loadResult = useCallback(async (result) => {
+    if (!result || !selected) {
+      setContent('')
+      setRubric(rubricFrom(null))
+      return
+    }
     setLoadingContent(true)
     try {
-      const r = await fetch(
-        `/api/eval/sessions/${encodeURIComponent(selected)}/results/${result.result_index}`
-      )
-      const data = await r.json()
-      setContent(data.content || '')
-    } catch { setContent('Error loading content') }
-    // Load tool-specific eval questions from manifest
-    try {
-      const r = await fetch(`/api/eval/manifest-eval/${result.specialist}`)
-      const data = await r.json()
-      const qs = data.evaluation?.questions?.tool_specific || []
-      setToolQuestions(qs)
-    } catch { setToolQuestions([]) }
-    setLoadingContent(false)
+      const [outputResponse, manifestResponse] = await Promise.all([
+        fetch(`/api/eval/sessions/${encodeURIComponent(selected)}/results/${result.result_index}`),
+        fetch(`/api/eval/manifest-eval/${encodeURIComponent(result.specialist)}`),
+      ])
+      const output = outputResponse.ok ? await outputResponse.json() : { content: 'Error loading artifact' }
+      const manifest = manifestResponse.ok ? await manifestResponse.json() : { evaluation: null }
+      setContent(output.content || '')
+      setRubric(rubricFrom(manifest.evaluation))
+    } catch {
+      setContent('Error loading artifact')
+      setRubric(rubricFrom(null))
+    } finally {
+      setLoadingContent(false)
+    }
   }, [selected])
 
   useEffect(() => {
-    if (results.length > 0 && results[index]) loadResultContent(results[index])
-  }, [index, results, loadResultContent])
+    if (currentResult) loadResult(currentResult)
+  }, [currentResult, loadResult])
 
   const setField = (field, value) => {
     if (!currentResult) return
-    setAllRatings(prev => ({
-      ...prev,
-      [currentResult.filename]: { ...(prev[currentResult.filename] || {}), [field]: value }
+    setAllRatings(previous => ({
+      ...previous,
+      [currentResult.artifact_id]: { ...(previous[currentResult.artifact_id] || {}), [field]: value },
     }))
   }
 
-  const autoSave = async () => {
-    if (!selected || !currentResult) return
-    const responses = allRatings[currentResult.filename] || {}
-    if (responses.overall_accuracy == null && responses.element_identification == null) return
+  const save = async ({ quiet = false } = {}) => {
+    if (!selected || !currentResult) return true
+    const responses = allRatings[currentResult.artifact_id] || {}
+    if (!Object.keys(responses).length) return true
+    if (!quiet) {
+      setSaving(true)
+      setSaveMsg('')
+    }
     try {
-      await fetch(`/api/eval/sessions/${selected}/ratings`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      const response = await fetch(`/api/eval/sessions/${encodeURIComponent(selected)}/ratings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ result_index: currentResult.result_index, responses }),
       })
-    } catch {}
+      const data = await response.json()
+      if (!response.ok || !data.ok) throw new Error(data.error || 'Could not save evaluation')
+      if (!quiet) setSaveMsg('Saved')
+      return true
+    } catch (error) {
+      if (!quiet) setSaveMsg(`Not saved: ${error.message}`)
+      return false
+    } finally {
+      if (!quiet) setSaving(false)
+    }
   }
 
-  const navigate = async (dir) => {
-    await autoSave()
+  const navigate = async (direction) => {
+    if (!await save({ quiet: true })) {
+      setSaveMsg('Not saved — stay on this artifact and retry.')
+      return
+    }
     setSaveMsg('')
-    setIndex(prev => Math.max(0, Math.min(results.length - 1, prev + dir)))
+    setIndex(previous => Math.max(0, Math.min(results.length - 1, previous + direction)))
   }
 
-  const save = async () => {
-    if (!selected || !currentResult) return
-    setSaving(true)
-    setSaveMsg('')
-    const responses = allRatings[currentResult.filename] || {}
-    try {
-      const r = await fetch(`/api/eval/sessions/${selected}/ratings`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ result_index: currentResult.result_index, responses }),
-      })
-      const data = await r.json()
-      setSaveMsg(data.ok ? '✅ Saved' : `❌ ${data.error || 'Failed'}`)
-    } catch (e) { setSaveMsg(`❌ ${e.message}`) }
-    setSaving(false)
-  }
-
-  const metaText = formatMetadata(metadata)
+  const reviewedArtifacts = results.reduce((total, result) => (
+    total + (Object.keys(allRatings[result.artifact_id] || {}).length ? 1 : 0)
+  ), 0)
 
   return (
-    <div>
-      {/* Session selector */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, alignItems: 'center' }}>
-        <select value={selected || ''} onChange={e => e.target.value && loadSession(e.target.value)} style={{ flex: 1 }}>
-          <option value="">Select a session to evaluate...</option>
-          {sessions.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <button onClick={refreshSessions} disabled={loading}>
-          {loading ? 'Loading...' : '🔄 Refresh'}
-        </button>
+    <div className="evaluation-bench">
+      <div className="evaluation-bench-header">
+        <div>
+          <span className="evaluation-kicker">REVIEW WORKBENCH</span>
+          <h2>Evaluation Bench</h2>
+          <p>Review real specialist artifacts with their declared rubric. Use Reports alongside this view for source evidence and the canonical spine.</p>
+        </div>
+        <button onClick={refreshSessions} disabled={loading}>{loading ? 'Loading…' : 'Refresh runs'}</button>
       </div>
 
-      {/* Session metadata */}
-      {metaText && (
-        <div className="card" style={{ padding: 12, marginBottom: 12, fontSize: 12, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
-          {metaText}
+      <div className="evaluation-selector card">
+        <label htmlFor="evaluation-session">Completed run</label>
+        <select id="evaluation-session" value={selected} onChange={event => event.target.value && loadSession(event.target.value)}>
+          <option value="">Select a run to review…</option>
+          {sessions.map(session => <option key={session} value={session}>{session}</option>)}
+        </select>
+      </div>
+
+      {selected && run && (
+        <div className="evaluation-metrics">
+          <Metric label="Artifacts" value={run.artifact_count} />
+          <Metric label="Specialists" value={run.specialist_count} />
+          <Metric label="Pages represented" value={run.page_count || '—'} />
+          <Metric label="Artifacts reviewed" value={`${reviewedArtifacts}/${results.length}`} />
         </div>
       )}
 
-      {/* Navigation */}
-      {results.length > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-          <button onClick={() => navigate(-1)} disabled={index === 0}>◀ Previous</button>
-          <span style={{ fontSize: 20, fontWeight: 700, flex: 1, textAlign: 'center' }}>
-            {index + 1} / {results.length}
-          </span>
-          <button onClick={() => navigate(1)} disabled={index >= results.length - 1}>Next ▶</button>
-        </div>
-      )}
-
-      {currentResult && (
-        <div style={{ fontSize: 12, marginBottom: 8, color: 'var(--text-dim)' }}>
-          <span style={{ marginRight: 16 }}>File: <code>{currentResult.filename}</code></span>
-          <span>Specialist: <code>{currentResult.specialist}</code></span>
-        </div>
-      )}
-
-      {/* Two-column: result + evaluation */}
-      {results.length > 0 ? (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          {/* Left: result content */}
-          <div className="card" style={{ padding: 12 }}>
-            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 8 }}>📄 Result Output</div>
-            {loadingContent ? (
-              <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-dim)' }}>Loading...</div>
-            ) : (
-              <ResultOutput content={content} filename={currentResult?.filename} />
-            )}
+      {results.length > 0 && currentResult && (
+        <>
+          <div className="evaluation-navigation">
+            <div>
+              <b>{currentResult.specialist}</b>
+              <span>{currentResult.page_number ? `Page ${currentResult.page_number}` : 'Document-level'} · {currentResult.output_type?.toUpperCase()} · {currentResult.filename}</span>
+            </div>
+            <select aria-label="Select artifact" value={index} onChange={event => setIndex(Number(event.target.value))}>
+              {results.map((result, resultIndex) => (
+                <option key={result.artifact_id} value={resultIndex}>
+                  {resultIndex + 1}. {result.specialist}{result.page_number ? ` · p${result.page_number}` : ''} · {result.output_type}
+                </option>
+              ))}
+            </select>
+            <button onClick={() => navigate(-1)} disabled={index === 0}>Previous</button>
+            <span>{index + 1} / {results.length}</span>
+            <button onClick={() => navigate(1)} disabled={index >= results.length - 1}>Next</button>
           </div>
 
-          {/* Right: evaluation form */}
-          <div className="card" style={{ padding: 12 }}>
-            <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 12 }}>✅ Evaluation</div>
+          <div className="evaluation-grid">
+            <section className="card evaluation-output">
+              <div className="evaluation-section-heading">
+                <div><span>ARTIFACT</span><h3>Specialist output</h3></div>
+                <small>Compare this with the page evidence and canonical spine in Reports.</small>
+              </div>
+              {loadingContent ? <div className="evaluation-loading">Loading artifact and rubric…</div> : <ResultOutput content={content} filename={currentResult.filename} />}
+            </section>
 
-            <LikertQuestion label="Overall accuracy" field="overall_accuracy" value={currentRating.overall_accuracy} onChange={setField} />
-            <LikertQuestion label="Were all visual elements correctly identified?" field="element_identification" value={currentRating.element_identification} onChange={setField} />
-            <LikertQuestion label="Was content understood within surrounding context?" field="contextual_understanding" value={currentRating.contextual_understanding} onChange={setField} />
+            <section className="card evaluation-rubric">
+              <div className="evaluation-section-heading">
+                <div><span>RUBRIC</span><h3>Review judgement</h3></div>
+                <div className="evaluation-score"><b>{currentScore.answered}/{rubric.questions.length || '—'}</b><small>answered</small></div>
+              </div>
 
-            <div style={{ marginBottom: 12 }}>
-              <label style={{ fontSize: 12, display: 'block', marginBottom: 4, color: 'var(--text-dim)' }}>
-                What elements were missed or incorrectly represented?
-              </label>
-              <textarea rows={3} value={currentRating.issues_noted || ''} onChange={e => setField('issues_noted', e.target.value)}
-                style={{ width: '100%', fontSize: 12, fontFamily: 'SF Mono, Menlo, monospace', resize: 'vertical' }} />
-            </div>
+              {rubric.passThreshold && <div className="evaluation-note">Pass threshold: {rubric.passThreshold}/5. {currentScore.average != null && `Current average: ${currentScore.average.toFixed(1)}/5${currentScore.average >= rubric.passThreshold ? ' — meets threshold.' : ' — below threshold.'}`}</div>}
+              {!loadingContent && !rubric.questions.length && <div className="evaluation-empty">This specialist has no declared evaluation rubric. Add one to its manifest before using this artifact for a scored review.</div>}
 
-            {/* Tool-specific questions */}
-            {toolQuestions.length > 0 && (
-              <>
-                <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 8, marginTop: 8, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-                  Tool-Specific Questions
-                </div>
-                {toolQuestions.map((q, qi) => (
-                  <LikertQuestion key={qi} label={q.text} field={`tool_q${qi + 1}`} value={currentRating[`tool_q${qi + 1}`]} onChange={setField} />
-                ))}
-              </>
-            )}
+              {rubric.questions.map((question, questionIndex) => (
+                <RubricQuestion key={question.id} question={question} labels={rubric.labels} value={ratingFor(currentRating, question, questionIndex)} onChange={setField} />
+              ))}
 
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
-              <button className="primary" onClick={save} disabled={saving}>
-                {saving ? 'Saving...' : '💾 Save Evaluation'}
-              </button>
-              {saveMsg && <span style={{ fontSize: 12 }}>{saveMsg}</span>}
-            </div>
+              <div className="evaluation-save">
+                <button className="primary" onClick={() => save()} disabled={saving || !rubric.questions.length}>{saving ? 'Saving…' : 'Save review'}</button>
+                {saveMsg && <span>{saveMsg}</span>}
+              </div>
+            </section>
           </div>
-        </div>
-      ) : (
-        <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)', fontSize: 13 }}>
-          {selected ? 'No results found for this session' : 'Click Refresh to load sessions from S3, then select one'}
-        </div>
+        </>
       )}
+
+      {!results.length && <div className="card evaluation-empty-state">{selected ? 'This run has no reviewable XML, JSON, HTML, or text specialist artifacts.' : 'Choose a completed run to review its specialist artifacts.'}</div>}
     </div>
   )
 }
 
-function LikertQuestion({ label, field, value, onChange }) {
+function Metric({ label, value }) {
+  return <div className="card evaluation-metric"><span>{label}</span><b>{value}</b></div>
+}
+
+function RubricQuestion({ question, labels, value, onChange }) {
+  if (question.type === 'text') {
+    return <div className="evaluation-question"><label htmlFor={`evaluation-${question.id}`}>{question.text}</label><textarea id={`evaluation-${question.id}`} rows={3} value={value || ''} onChange={event => onChange(question.id, event.target.value)} /></div>
+  }
+
   return (
-    <div style={{ marginBottom: 10 }}>
-      <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 4 }}>{label}</div>
-      <div style={{ display: 'flex', gap: 2 }}>
-        {LIKERT.map((lbl, i) => (
-          <button key={i} onClick={() => onChange(field, i + 1)}
-            title={lbl}
-            style={{
-              fontSize: 11, padding: '2px 8px',
-              background: value === i + 1 ? 'var(--accent)' : 'var(--surface)',
-              borderColor: value === i + 1 ? 'var(--accent)' : 'var(--border)',
-              color: value === i + 1 ? '#fff' : 'inherit',
-            }}>
-            {i + 1}
-          </button>
-        ))}
-        <span style={{ fontSize: 10, color: 'var(--text-dim)', marginLeft: 4, alignSelf: 'center' }}>
-          {value ? LIKERT[value - 1] : ''}
-        </span>
+    <div className="evaluation-question">
+      <label>{question.text}</label>
+      <div className="evaluation-likert" role="group" aria-label={question.text}>
+        {labels.map((label, index) => {
+          const score = index + 1
+          return <button key={label} type="button" className={value === score ? 'selected' : ''} onClick={() => onChange(question.id, score)} title={label}>{score}</button>
+        })}
+        <span>{value ? labels[value - 1] : 'Not scored'}</span>
       </div>
     </div>
   )

@@ -16,7 +16,7 @@ export default function SpecialistWizard({ runSSE, running }) {
   const [form, setForm] = useState({
     displayName: '', description: '', details: '',
     primaryModel: DEFAULT_PRIMARY, fallback1: DEFAULT_FALLBACK_1, fallback2: DEFAULT_FALLBACK_2,
-    enhancement: false,
+    enhancement: false, implementation: 'inline_lambda',
   })
   const [prompts, setPrompts] = useState({})
   const [generating, setGenerating] = useState(false)
@@ -225,6 +225,39 @@ export default function SpecialistWizard({ runSSE, running }) {
       {step === 0 && (
         <div className="card" style={{ padding: 16 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div>
+              <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 6 }}>Choose implementation path</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                <button
+                  type="button"
+                  onClick={() => set('implementation', 'inline_lambda')}
+                  style={{
+                    textAlign: 'left', padding: 12,
+                    border: `1px solid ${form.implementation === 'inline_lambda' ? 'var(--accent)' : 'var(--border)'}`,
+                    background: form.implementation === 'inline_lambda' ? 'var(--accent-subtle)' : 'var(--surface)',
+                  }}
+                >
+                  <strong style={{ display: 'block', marginBottom: 4 }}>Inline Lambda</strong>
+                  <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+                    Supported now. Generate a custom image-analysis Lambda using the shared foundation layer.
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  title="Container Lambda creation is not available yet"
+                  style={{ textAlign: 'left', padding: 12, opacity: 0.5, cursor: 'not-allowed' }}
+                >
+                  <strong style={{ display: 'block', marginBottom: 4 }}>Container Lambda</strong>
+                  <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+                    Planned for native processors and large dependencies. Not available yet.
+                  </span>
+                </button>
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6 }}>
+                Inline specialists are custom Gateway tools. They are not automatically added to Headless workflows, packs, or the canonical spine.
+              </div>
+            </div>
             <div>
               <label style={{ fontSize: 12, color: 'var(--text-dim)', display: 'block', marginBottom: 4 }}>Specialist Name</label>
               <input value={form.displayName} onChange={e => set('displayName', e.target.value)} placeholder="e.g., Medical Form, Invoice, Blueprint" />

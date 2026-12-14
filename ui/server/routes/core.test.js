@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
@@ -76,9 +76,57 @@ test('chat transcript routes are scoped to the authenticated caller', async () =
     assert.deepEqual(foreignTrace.body, { error: 'Session not found' });
 });
 
+test('specialist editor lists and edits wizard-created Inline Lambda specialists', async () => {
+    const builtinManifestDir = join(tempRoot, 'deployment', 's3_files', 'manifests');
+    const builtinPromptDir = join(tempRoot, 'deployment', 's3_files', 'prompts', 'builtin_example');
+    const customManifestDir = join(tempRoot, 'deployment', 'custom_specialists', 'manifests');
+    const customPromptDir = join(tempRoot, 'deployment', 'custom_specialists', 'prompts', 'custom_example');
+    mkdirSync(builtinManifestDir, { recursive: true });
+    mkdirSync(builtinPromptDir, { recursive: true });
+    mkdirSync(customManifestDir, { recursive: true });
+    mkdirSync(customPromptDir, { recursive: true });
+
+    writeFileSync(join(builtinManifestDir, 'builtin_example.json'), JSON.stringify({
+        specialist: { prompt_files: ['gestalt.xml'] },
+    }));
+    writeFileSync(join(builtinPromptDir, 'gestalt.xml'), '<builtin/>');
+    writeFileSync(join(customManifestDir, 'custom_example.json'), JSON.stringify({
+        specialist: { prompt_files: ['gestalt.xml'] },
+    }));
+    writeFileSync(join(customPromptDir, 'gestalt.xml'), '<custom-original/>');
+
+    const catalog = await invoke('GET /api/specialists', {});
+    assert.equal(catalog.statusCode, 200);
+    assert.deepEqual(catalog.body, [
+        { name: 'builtin_example', source: 'built_in' },
+        { name: 'custom_example', source: 'custom_inline', implementation: 'inline_lambda' },
+    ]);
+
+    const prompt = await invoke('GET /api/specialists/:name/prompts', {
+        params: { name: 'custom_example' },
+    });
+    assert.equal(prompt.statusCode, 200);
+    assert.deepEqual(prompt.body, {
+        source: 'custom_inline',
+        prompts: { 'gestalt.xml': '<custom-original/>' },
+    });
+
+    const save = await invoke('PUT /api/specialists/:name/prompts', {
+        params: { name: 'custom_example' },
+        body: {
+            'gestalt.xml': '<custom-updated/>',
+            '../outside.xml': '<must-not-write/>',
+        },
+    });
+    assert.equal(save.statusCode, 200);
+    assert.deepEqual(save.body, { ok: true, source: 'custom_inline' });
+    assert.equal(readFileSync(join(customPromptDir, 'gestalt.xml'), 'utf-8'), '<custom-updated/>');
+});
+
 test('evaluator routes are scoped to the authenticated caller and never accept an S3 key', async () => {
     const objects = new Map([
         ['alice-eval/full_text_specialist/result.xml', '<alice-private-document/>'],
+        ['alice-eval/keyword_topic_specialist/keywords.json', '{"topics":["private"]}'],
         ['bob-eval/full_text_specialist/result.xml', '<bob-private-document/>'],
         ['shared-eval/full_text_specialist/alice.xml', '<alice-shared-session-document/>'],
         ['shared-eval/full_text_specialist/bob.xml', '<bob-shared-session-document/>'],
@@ -119,6 +167,11 @@ test('evaluator routes are scoped to the authenticated caller and never accept a
                         job_id: 'alice-eval-job',
                         subtask_id: 'full-text#1',
                         result_s3_key: 's3://test-output/alice-eval/full_text_specialist/result.xml',
+                    },
+                    {
+                        job_id: 'alice-eval-job',
+                        subtask_id: 'keyword-topic#page_001',
+                        result_s3_key: 's3://test-output/alice-eval/keyword_topic_specialist/keywords.json',
                     },
                 ],
             };
@@ -206,11 +259,25 @@ test('evaluator routes are scoped to the authenticated caller and never accept a
             params: { sid: 'alice-eval' },
         });
         assert.equal(session.statusCode, 200);
-        assert.deepEqual(session.body.results, [{
-            filename: 'result.xml',
-            specialist: 'full_text_specialist',
-            result_index: 0,
-        }]);
+        assert.deepEqual(session.body.results, [
+            {
+                artifact_id: createHash('sha256').update('alice-eval/full_text_specialist/result.xml').digest('hex').slice(0, 24),
+                filename: 'result.xml',
+                specialist: 'full_text_specialist',
+                page_number: '1',
+                output_type: 'xml',
+                result_index: 0,
+            },
+            {
+                artifact_id: createHash('sha256').update('alice-eval/keyword_topic_specialist/keywords.json').digest('hex').slice(0, 24),
+                filename: 'keywords.json',
+                specialist: 'keyword_topic_specialist',
+                page_number: '1',
+                output_type: 'json',
+                result_index: 1,
+            },
+        ]);
+        assert.deepEqual(session.body.run, { artifact_count: 2, specialist_count: 2, page_count: 1 });
         assert.equal('key' in session.body.results[0], false, 'the browser never receives an S3 key');
 
         const sharedSession = await invoke('GET /api/eval/sessions/:sid', {
@@ -232,6 +299,11 @@ test('evaluator routes are scoped to the authenticated caller and never accept a
         });
         assert.equal(ownResult.statusCode, 200);
         assert.deepEqual(ownResult.body, { content: '<alice-private-document/>' });
+        const jsonResult = await invoke('GET /api/eval/sessions/:sid/results/:resultIndex', {
+            user: { sub: 'alice-sub' },
+            params: { sid: 'alice-eval', resultIndex: '1' },
+        });
+        assert.deepEqual(jsonResult.body, { content: '{"topics":["private"]}' });
         const sharedResult = await invoke('GET /api/eval/sessions/:sid/results/:resultIndex', {
             user: { sub: 'alice-sub' },
             params: { sid: 'shared-eval', resultIndex: '0' },

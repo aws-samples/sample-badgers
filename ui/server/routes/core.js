@@ -232,6 +232,8 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         return jobsBySession;
     }
 
+    const EVALUATION_TEXT_EXTENSIONS = new Set(["xml", "json", "html", "htm", "txt"]);
+
     function outputKeyFromUri(uri) {
         const bucketUri = `s3://${OUTPUT_BUCKET}/`;
         if (typeof uri !== 'string' || !uri.startsWith(bucketUri)) return '';
@@ -244,13 +246,21 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         return key;
     }
 
+    function evaluationPageNumber(subtaskId) {
+        const value = String(subtaskId || "");
+        const match = value.match(/(?:^|[^a-z0-9])page[_-]?0*(\d+)(?:[^0-9]|$)/i)
+            || value.match(/#0*(\d+)(?:$|[^0-9])/);
+        return match ? String(Number(match[1])) : "";
+    }
+
     function evaluationSessionResults(jobRecords) {
         const results = [];
         const seen = new Set();
         for (const records of jobRecords) {
             for (const item of records) {
                 const key = outputKeyFromUri(item.result_s3_key);
-                if (!key || !key.endsWith('.xml') || seen.has(key)) continue;
+                const extension = key.split(".").pop().toLowerCase();
+                if (!key || !EVALUATION_TEXT_EXTENSIONS.has(extension) || seen.has(key)) continue;
                 seen.add(key);
                 const parts = key.split('/');
                 const filename = parts[parts.length - 1];
@@ -258,7 +268,14 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
                 const specialist = specialistIndex >= 0
                     ? parts[specialistIndex + 1]
                     : (parts.length >= 3 ? parts[1] : filename.split('_')[0] + '_specialist');
-                results.push({ key, filename, specialist });
+                results.push({
+                    key,
+                    artifact_id: createHash("sha256").update(key).digest("hex").slice(0, 24),
+                    filename,
+                    specialist,
+                    page_number: evaluationPageNumber(item.subtask_id),
+                    output_type: extension,
+                });
             }
         }
 
@@ -273,6 +290,14 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         // resolves that position server-side, preventing arbitrary bucket
         // reads/writes.
         return results.map(({ key, ...result }) => result);
+    }
+
+    function evaluationRunSummary(results) {
+        return {
+            artifact_count: results.length,
+            specialist_count: new Set(results.map(result => result.specialist)).size,
+            page_count: new Set(results.map(result => result.page_number).filter(Boolean)).size,
+        };
     }
 
     const MAX_RATING_RESPONSES_BYTES = 64 * 1024;
@@ -1284,54 +1309,112 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
 
     // ── Specialists ──
 
+    const BUILTIN_MANIFESTS_DIR = resolve(DEPLOY_DIR, 's3_files', 'manifests');
+    const BUILTIN_PROMPTS_DIR = resolve(DEPLOY_DIR, 's3_files', 'prompts');
+    const CUSTOM_SPECIALISTS_DIR = resolve(DEPLOY_DIR, 'custom_specialists');
+    const CUSTOM_MANIFESTS_DIR = resolve(CUSTOM_SPECIALISTS_DIR, 'manifests');
+    const CUSTOM_PROMPTS_DIR = resolve(CUSTOM_SPECIALISTS_DIR, 'prompts');
+
+    const specialistName = (raw) => {
+        const name = String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '');
+        return name || null;
+    };
+
+    function specialistFiles(rawName) {
+        const name = specialistName(rawName);
+        if (!name) return null;
+        const builtinManifest = resolve(BUILTIN_MANIFESTS_DIR, `${name}.json`);
+        const customManifest = resolve(CUSTOM_MANIFESTS_DIR, `${name}.json`);
+        if (isInside(BUILTIN_MANIFESTS_DIR, builtinManifest) && existsSync(builtinManifest)) {
+            return {
+                manifestPath: builtinManifest,
+                promptsDir: resolve(BUILTIN_PROMPTS_DIR, name),
+                promptsBase: BUILTIN_PROMPTS_DIR,
+                source: 'built_in',
+            };
+        }
+        if (isInside(CUSTOM_MANIFESTS_DIR, customManifest) && existsSync(customManifest)) {
+            return {
+                manifestPath: customManifest,
+                promptsDir: resolve(CUSTOM_PROMPTS_DIR, name),
+                promptsBase: CUSTOM_PROMPTS_DIR,
+                source: 'custom_inline',
+            };
+        }
+        return null;
+    }
+
     app.get('/api/specialists', async (_req, res) => {
-        const manifestDir = resolve(DEPLOY_DIR, 's3_files', 'manifests');
         try {
-            const names = (await readdir(manifestDir)).filter(f => f.endsWith('.json')).map(f => f.replace('.json', '')).sort();
-            res.json(names);
-        } catch { res.json([]); }
+            const list = async (dir, source) => {
+                try {
+                    return (await readdir(dir))
+                        .filter((file) => file.endsWith('.json'))
+                        .map((file) => ({
+                            name: file.replace('.json', ''),
+                            source,
+                            ...(source === 'custom_inline'
+                                ? { implementation: 'inline_lambda' }
+                                : {}),
+                        }));
+                } catch {
+                    return [];
+                }
+            };
+            const builtin = await list(BUILTIN_MANIFESTS_DIR, 'built_in');
+            const custom = await list(CUSTOM_MANIFESTS_DIR, 'custom_inline');
+            const builtinNames = new Set(builtin.map((item) => item.name));
+            res.json([...builtin, ...custom.filter((item) => !builtinNames.has(item.name))]
+                .sort((left, right) => left.name.localeCompare(right.name)));
+        } catch {
+            res.json([]);
+        }
     });
 
     app.get('/api/specialists/:name/prompts', async (req, res) => {
-        const name = req.params.name.replace(/[^a-zA-Z0-9_-]/g, '');
-        const manifestPath = resolve(DEPLOY_DIR, 's3_files', 'manifests', `${name}.json`);
-        const promptsBase = resolve(DEPLOY_DIR, 's3_files', 'prompts');
-        if (!manifestPath.startsWith(resolve(DEPLOY_DIR, 's3_files', 'manifests'))) return res.status(403).json({ error: 'Forbidden' });
+        const files = specialistFiles(req.params.name);
+        if (!files) return res.status(404).json({ error: 'Specialist not found' });
         try {
-            const manifest = JSON.parse(await readFile(manifestPath, 'utf-8'));
+            const manifest = JSON.parse(await readFile(files.manifestPath, 'utf-8'));
             const promptFiles = manifest.specialist?.prompt_files || [];
-            const specialistPromptDir = resolve(promptsBase, name);
             const result = {};
             for (const relPath of promptFiles) {
                 // 'shared/<file>' is rooted at prompts/shared; every other entry is the specialist's own.
-                const fullPath = relPath.startsWith('shared/') ? resolve(promptsBase, relPath) : resolve(specialistPromptDir, relPath);
+                const fullPath = relPath.startsWith('shared/')
+                    ? resolve(files.promptsBase, relPath)
+                    : resolve(files.promptsDir, relPath);
                 const normalizedPath = realpathSync(fullPath);
+                const normalizedBase = realpathSync(files.promptsBase);
                 // Verify the normalized path is within the allowed prompts directory
-                if (!isInside(promptsBase, normalizedPath)) continue;
+                if (!isInside(normalizedBase, normalizedPath)) continue;
                 const fileName = relPath;
                 try { result[fileName] = await readFile(fullPath, 'utf-8'); } catch { }
             }
-            res.json(result);
-        } catch (e) { res.json({}); }
+            res.json({ source: files.source, prompts: result });
+        } catch {
+            res.json({ source: files.source, prompts: {} });
+        }
     });
 
     app.put('/api/specialists/:name/prompts', async (req, res) => {
-        const name = req.params.name.replace(/[^a-zA-Z0-9_-]/g, '');
-        const promptsBase = resolve(DEPLOY_DIR, 's3_files', 'prompts');
-        const specialistPromptDir = resolve(promptsBase, name);
-        if (!specialistPromptDir.startsWith(promptsBase)) return res.status(403).json({ error: 'Forbidden' });
+        const files = specialistFiles(req.params.name);
+        if (!files) return res.status(404).json({ error: 'Specialist not found' });
         try {
             const edits = req.body || {};
+            const manifest = JSON.parse(await readFile(files.manifestPath, 'utf-8'));
+            const allowed = new Set(manifest.specialist?.prompt_files || []);
             for (const [fileName, content] of Object.entries(edits)) {
-                // Reject paths with ".." or absolute paths to prevent path traversal
-                if (fileName.includes('..') || fileName.startsWith('/')) continue;
-                const fullPath = fileName.startsWith('shared/') ? resolve(promptsBase, fileName) : resolve(specialistPromptDir, fileName);
+                if (!allowed.has(fileName) || typeof content !== 'string') continue;
+                const fullPath = fileName.startsWith('shared/')
+                    ? resolve(files.promptsBase, fileName)
+                    : resolve(files.promptsDir, fileName);
                 // Normalize and verify the path is within the allowed directory
                 const normalizedPath = realpathSync(fullPath);
-                if (!isInside(promptsBase, normalizedPath)) continue;
+                const normalizedBase = realpathSync(files.promptsBase);
+                if (!isInside(normalizedBase, normalizedPath)) continue;
                 await writeFile(fullPath, content, 'utf-8');
             }
-            res.json({ ok: true });
+            res.json({ ok: true, source: files.source });
         } catch (e) { res.status(500).json({ error: e.message }); }
     });
 
@@ -1511,7 +1594,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
     });
 
     app.get('/api/eval/sessions/:sid', async (req, res) => {
-        if (!OUTPUT_BUCKET) return res.json({ results: [], metadata: null, ratings: {} });
+        if (!OUTPUT_BUCKET) return res.json({ results: [], run: null, ratings: {} });
         const sid = req.params.sid;
         if (!validSessionId(sid)) return res.status(400).json({ error: 'Invalid session id' });
         const jobsBySession = await callerOwnedEvaluationJobs(req.user);
@@ -1525,11 +1608,21 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             let ratings = {};
             try {
                 const evalData = await s3GetJson(OUTPUT_BUCKET, evaluationRatingsKey(req.user, sid));
-                for (const ev of evalData.evaluations || []) { if (ev.result_file) ratings[ev.result_file] = ev.responses || {}; }
+                for (const ev of evalData.evaluations || []) {
+                    const result = results.find(candidate => (
+                        candidate.artifact_id === ev.artifact_id
+                        || (!ev.artifact_id && candidate.filename === ev.result_file)
+                    ));
+                    if (result) ratings[result.artifact_id] = ev.responses || {};
+                }
             } catch { }
 
-            res.json({ results: publicEvaluationResults(results), metadata: null, ratings });
-        } catch (e) { res.json({ results: [], metadata: null, ratings: {} }); }
+            res.json({
+                results: publicEvaluationResults(results),
+                run: evaluationRunSummary(results),
+                ratings,
+            });
+        } catch (e) { res.json({ results: [], run: null, ratings: {} }); }
     });
 
     app.get('/api/eval/sessions/:sid/results/:resultIndex', async (req, res) => {
@@ -1595,13 +1688,17 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             if (!existing.evaluations) existing.evaluations = [];
             const now = new Date();
             const entry = {
+                artifact_id: result.artifact_id,
                 result_file: result.filename,
                 specialist: result.specialist,
                 responses,
                 evaluated_at: now.toISOString(),
                 evaluated_at_readable: now.toISOString().slice(0, 16),
             };
-            const idx = existing.evaluations.findIndex(e => e.result_file === result.filename);
+            const idx = existing.evaluations.findIndex(e => (
+                e.artifact_id === result.artifact_id
+                || (!e.artifact_id && e.result_file === result.filename)
+            ));
             if (idx >= 0) existing.evaluations[idx] = entry; else existing.evaluations.push(entry);
             existing.last_updated = now.toISOString();
             await s3Client.send(new PutObjectCommand({ Bucket: OUTPUT_BUCKET, Key: evalKey, Body: JSON.stringify(existing, null, 2), ContentType: 'application/json' }));

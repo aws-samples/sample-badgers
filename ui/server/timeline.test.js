@@ -113,6 +113,7 @@ test('the downloaded timeline is escaped and carries every lane, the phases and 
     const html = timelineHtml(buildTimeline({ manifest }));
     assert.ok(html.includes('<h2>Timeline</h2>') && html.includes('Page 3') && html.includes('Page 5') && html.includes('Document-level steps'));
     assert.ok(html.includes('tlv-idle') && html.includes('Correlation'));
+    assert.ok(html.includes('tlv-scroll') && html.includes('tlv-canvas'), 'the downloaded timeline preserves its width inside a horizontal viewport');
     assert.ok(html.includes('Idle time left out') && html.includes('46 m'), 'the wait is named, not counted');
     const hostile = { ...manifest, run_profile: { steps: [step('<img src=x onerror=1>', '10:00:00', '10:00:05')] }, pages: [] };
     const escaped = timelineHtml(buildTimeline({ manifest: hostile }));

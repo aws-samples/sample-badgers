@@ -4,6 +4,8 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **The browser workbench now separates practical evaluation, planning, and custom-specialist boundaries.** Evaluation accepts caller-owned XML, JSON, HTML, and text artifacts and saves ratings against opaque artifact identities, preserving the S3-key boundary. The pricing calculator estimates an evidence-led route rather than a generic token count. Wizard-created specialists are explicitly Inline Lambda implementations, appear in the editor with their local/deployment handoff, and reject unavailable container creation. The obsolete in-browser Observability and Chat Log tabs were removed; CloudWatch remains a deployment operation. This needs the UI image to be redeployed; no deployment has been performed.
+
 - **Native document evidence is now a strict, validated interoperability contract.** Native PDF, DOCX, PPTX, and XLSX processors emit the namespaced canonical content tree with a typed source-evidence extension, validate it against the checked XSD import graph before returning it, and surface schema validity through the report path. `schema-registry.json` and `SCHEMA_ALIGNMENT.md` make the exact contract boundary explicit: deterministic source facts never use wildcard fields or model-output open-content slots. This needs the affected container images, the configuration release, report Lambda, and UI image to be redeployed; no deployment has been performed.
 
 - **The security validation gate is pinned, complete, and reported honestly.** The UI uses `ws` 8.23.2,

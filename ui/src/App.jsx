@@ -9,8 +9,6 @@ import SpecialistEditor from './components/SpecialistEditor.jsx'
 import SpecialistWizard from './components/SpecialistWizard.jsx'
 import Evaluator from './components/Evaluator.jsx'
 import PricingCalculator from './components/PricingCalculator.jsx'
-import Observability from './components/Observability.jsx'
-import ChatLog from './components/ChatLog.jsx'
 import StackList from './components/StackList.jsx'
 import SpecialistSelector from './components/SpecialistSelector.jsx'
 import S3ConfigEditor from './components/S3ConfigEditor.jsx'
@@ -28,10 +26,8 @@ const TABS = [
     { id: 'reports', label: '📚 Reports' },
     { id: 'editor', label: '✏️ Edit Specialist' },
     { id: 'wizard', label: '🧙 Create Specialist' },
-    { id: 'evaluator', label: '🧪 Evaluations' },
+    { id: 'evaluator', label: '🧪 Evaluation Bench' },
     { id: 'pricing', label: '💰 Pricing' },
-    { id: 'observability', label: '📊 Observability' },
-    { id: 'chatlog', label: '📝 Chat Log' },
     // Admin tabs
     { id: 'stacks', label: '📦 Stacks', adminOnly: true },
     { id: 'specialists', label: '🔬 Specialists', adminOnly: true },
@@ -228,12 +224,10 @@ export default function App() {
             {tab === 'home' && <Home onNavigate={switchTab} branding={branding} />}
             <div style={{ display: tab === 'chat' ? 'block' : 'none' }}><Chat /></div>
             {tab === 'reports' && <Reports />}
-            {tab === 'editor' && <SpecialistEditor dirtyRef={dirtyRef} />}
+            {tab === 'editor' && <SpecialistEditor dirtyRef={dirtyRef} runSSE={runSSE} running={running} />}
             {tab === 'wizard' && <SpecialistWizard runSSE={runSSE} running={running} />}
             {tab === 'evaluator' && <Evaluator />}
             {tab === 'pricing' && <PricingCalculator />}
-            {tab === 'observability' && <Observability />}
-            {tab === 'chatlog' && <ChatLog />}
 
             {/* Admin tabs */}
             {role === 'admin' && tab === 'stacks' && <StackList running={running} />}

@@ -1213,6 +1213,56 @@ pre.eval-result-output {
     font: 11px/1.5 'SF Mono', Menlo, monospace;
 }
 
+/* Evaluation Bench: a deliberately compact reviewer workbench for actual
+   run artifacts. It remains separate from the Reports evidence reader. */
+.evaluation-bench { max-width: 1440px; }
+.evaluation-bench-header { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 14px; }
+.evaluation-bench-header h2 { margin: 3px 0 5px; font-size: 22px; }
+.evaluation-bench-header p { max-width: 720px; margin: 0; color: var(--text-dim); font-size: 13px; }
+.evaluation-kicker, .evaluation-section-heading > div > span { color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: .08em; }
+.evaluation-selector { display: flex; align-items: center; gap: 12px; padding: 12px; margin-bottom: 12px; }
+.evaluation-selector label { color: var(--text-dim); font-size: 12px; white-space: nowrap; }
+.evaluation-selector select, .evaluation-navigation select { min-width: 0; flex: 1; }
+.evaluation-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.evaluation-metric { padding: 10px 12px; }
+.evaluation-metric span { display: block; color: var(--text-dim); font-size: 10px; text-transform: uppercase; }
+.evaluation-metric b { font-size: 19px; }
+.evaluation-navigation { display: flex; align-items: center; gap: 8px; margin: 14px 0 10px; }
+.evaluation-navigation > div { min-width: 210px; }
+.evaluation-navigation b, .evaluation-navigation span { display: block; }
+.evaluation-navigation span { color: var(--text-dim); font-size: 11px; }
+.evaluation-navigation > span { white-space: nowrap; }
+.evaluation-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(360px, .85fr); gap: 12px; align-items: start; }
+.evaluation-output, .evaluation-rubric { padding: 14px; min-width: 0; }
+.evaluation-section-heading { display: flex; justify-content: space-between; gap: 12px; align-items: start; margin-bottom: 12px; }
+.evaluation-section-heading h3 { margin: 2px 0 0; font-size: 15px; }
+.evaluation-section-heading small { max-width: 250px; color: var(--text-dim); font-size: 10px; text-align: right; }
+.evaluation-score { min-width: 52px; text-align: right; }
+.evaluation-score b { display: block; font-size: 16px; }
+.evaluation-score small { color: var(--text-dim); font-size: 10px; }
+.evaluation-note { margin-bottom: 12px; padding: 8px 10px; border: 1px solid #cfc5f5; border-radius: 7px; background: var(--surface2); color: var(--text-dim); font-size: 11px; }
+.evaluation-question { padding: 10px 0; border-top: 1px solid var(--border); }
+.evaluation-question label { display: block; margin-bottom: 6px; font-size: 12px; }
+.evaluation-question textarea { width: 100%; resize: vertical; font: 11px/1.45 'SF Mono', Menlo, monospace; }
+.evaluation-likert { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.evaluation-likert button { min-width: 31px; padding: 3px 8px; font-size: 11px; }
+.evaluation-likert button.selected { border-color: var(--accent); background: var(--accent); color: #fff; }
+.evaluation-likert span { margin-left: 4px; color: var(--text-dim); font-size: 11px; }
+.evaluation-save { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.evaluation-save span { color: var(--text-dim); font-size: 12px; }
+.evaluation-loading, .evaluation-empty, .evaluation-empty-state { color: var(--text-dim); font-size: 12px; }
+.evaluation-loading, .evaluation-empty-state { padding: 28px; text-align: center; }
+.evaluation-empty { padding: 12px 0; }
+
+@media (max-width: 900px) {
+    .evaluation-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .evaluation-grid { grid-template-columns: 1fr; }
+    .evaluation-navigation { flex-wrap: wrap; }
+    .evaluation-navigation > div { flex: 1 1 100%; }
+    .evaluation-section-heading { flex-direction: column; }
+    .evaluation-section-heading small { max-width: none; text-align: left; }
+}
+
 .report-result {
     border: 1px solid var(--border);
     border-radius: 7px;
@@ -1749,6 +1799,61 @@ pre.eval-result-output {
 .tlv {
     margin: 10px 0 6px;
     font-size: 11px;
+}
+
+.tlv-scroll {
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    scrollbar-color: var(--accent) var(--surface-2);
+    scrollbar-width: thin;
+}
+
+.tlv-scroll::-webkit-scrollbar {
+    height: 10px;
+}
+
+.tlv-scroll::-webkit-scrollbar-track {
+    background: var(--surface-2);
+    border-radius: 0 0 7px 7px;
+}
+
+.tlv-scroll::-webkit-scrollbar-thumb {
+    background: var(--accent);
+    border: 2px solid var(--surface-2);
+    border-radius: 999px;
+}
+
+.tlv-canvas {
+    min-width: 900px;
+    padding: 6px 8px 4px;
+}
+
+.tlv-scroll .tlv-label {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    padding-right: 8px;
+    background: var(--surface);
+}
+
+.tlv-scroll-hint {
+    margin: 6px 0 0;
+    color: var(--text-dim);
+    font-size: 11px;
+}
+
+.report-table-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-color: var(--accent) var(--surface-2);
+    scrollbar-width: thin;
+}
+
+.report-table-scroll .report-profile-table {
+    min-width: 940px;
 }
 
 .tlv-lane {

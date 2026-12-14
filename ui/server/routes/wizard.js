@@ -1,7 +1,9 @@
 // Specialist creation wizard.
 //
-// Self-contained: everything this module writes lands under
+// Self-contained: the currently supported Inline Lambda path writes under
 // deployment/custom_specialists/, which the CustomSpecialistsStack already reads.
+// Container Lambda is intentionally unavailable until its separate build,
+// image, and deployment contract is implemented.
 // Nothing here touches the built-in specialists in deployment/s3_files/.
 //
 // Four endpoints, matching the wizard's four steps:
@@ -28,6 +30,7 @@ import { listModels } from './models.js';
 
 // The six prompt sections a specialist is built from, in load order.
 const PROMPT_TYPES = ['gestalt', 'job_role', 'context', 'rules', 'tasks', 'format'];
+const INLINE_LAMBDA = 'inline_lambda';
 
 // Few-shot source for each section, taken from specialists that already ship.
 // Paths are relative to deployment/s3_files/prompts/.
@@ -160,6 +163,14 @@ function shortNameOf(specialistName) {
     return specialistName.endsWith('_specialist')
         ? specialistName.slice(0, -'_specialist'.length)
         : specialistName;
+}
+
+function requireInlineLambda(implementation) {
+    if ((implementation || INLINE_LAMBDA) !== INLINE_LAMBDA) {
+        throw new Error(
+            'Container Lambda specialists are not available yet. Choose Inline Lambda.'
+        );
+    }
 }
 
 // Models sometimes wrap output in a code fence or lead with a sentence of
@@ -332,8 +343,9 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
                 version: '1.0.0',
                 dependencies: ['boto3'],
                 wizard_managed: true,
+                implementation: INLINE_LAMBDA,
                 last_modified: new Date().toISOString(),
-                specialist_type: 'standard',
+                specialist_type: 'inline_lambda',
             },
         };
         if (enhancement) manifest.specialist.enhancement_eligible = true;
@@ -385,7 +397,7 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
     // hold a plain POST open behind a load balancer.
 
     app.post('/api/wizard/generate', async (req, res) => {
-        const { displayName, description, details } = req.body || {};
+        const { displayName, description, details, implementation } = req.body || {};
 
         res.setHeader('Content-Type', 'text/event-stream');
         res.setHeader('Cache-Control', 'no-cache');
@@ -396,6 +408,11 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
 
         if (!displayName || !description) {
             return fail('Specialist name and short description are required');
+        }
+        try {
+            requireInlineLambda(implementation);
+        } catch (error) {
+            return fail(error.message);
         }
         const specialistName = sanitizeName(displayName);
         if (!specialistName) {
@@ -473,6 +490,7 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
     app.post('/api/wizard/preview', async (req, res) => {
         try {
             const form = req.body || {};
+            requireInlineLambda(form.implementation);
             const specialistName = sanitizeName(form.displayName);
             if (!specialistName) return res.json({ error: 'Specialist name is required' });
             const exampleCount = Math.min(Number(form.exampleCount) || 0, 6);
@@ -480,12 +498,14 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
             await assertModelsAvailable([form.primaryModel, form.fallback1, form.fallback2]);
             res.json({
                 specialist_name: specialistName,
+                implementation: INLINE_LAMBDA,
                 registry_entry: {
                     name: specialistName,
                     display_name: form.displayName,
                     description: form.description,
                     enabled: true,
                     wizard_managed: true,
+                    implementation: INLINE_LAMBDA,
                 },
                 manifest: buildManifest({ ...form, specialistName, exampleFiles }),
                 schema: buildSchema({ ...form, specialistName }),
@@ -508,6 +528,7 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
         try {
             const form = req.body || {};
             const prompts = form.prompts || {};
+            requireInlineLambda(form.implementation);
             const specialistName = sanitizeName(form.displayName);
             if (!specialistName) return res.json({ error: 'Specialist name is required' });
 
@@ -583,6 +604,7 @@ export function mountWizardRoutes(app, PROJECT_ROOT) {
                 enabled: true,
                 created_at: new Date().toISOString(),
                 wizard_managed: true,
+                implementation: INLINE_LAMBDA,
             });
             await writeFile(registryPath, JSON.stringify(registry, null, 2), 'utf-8');
             out.push(`✓ registry  ${registry.specialists.length} custom specialist(s)`);

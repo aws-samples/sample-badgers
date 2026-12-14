@@ -13,12 +13,10 @@ export default function Home({ onNavigate, branding = {} }) {
   const tabs = [
     ['chat', '💬 Chat', 'Stream messages to the AgentCore Runtime via WebSocket'],
     ['reports', '📚 Reports', 'Review document analysis, page spines, and audit trails'],
-    ['editor', '✏️ Edit Specialist', 'Modify specialist prompts and configuration in S3'],
-    ['wizard', '🧙 Create Specialist', 'Build new specialists with the guided wizard'],
-    ['evaluator', '🧪 Evaluations', 'Review and score specialist output quality'],
+    ['editor', '✏️ Edit Specialist', 'Edit built-in source or custom Inline Lambda prompts, then deploy the right path'],
+    ['wizard', '🧙 Create Specialist', 'Build a custom Inline Lambda with the guided wizard'],
+    ['evaluator', '🧪 Evaluation Bench', 'Review specialist artifacts against their declared rubrics'],
     ['pricing', '💰 Pricing', 'Estimate Bedrock costs for document workloads'],
-    ['observability', '📊 Observability', 'View agent execution traces from CloudWatch'],
-    ['chatlog', '📝 Chat Log', 'Browse historical chat sessions'],
   ]
 
   return (

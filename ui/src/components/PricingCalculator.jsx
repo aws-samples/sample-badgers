@@ -1,403 +1,539 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useEffect, useState } from 'react'
 
-const FIXED_IMAGE_TOKENS = 1600
+const FALLBACK_ROUTE_ASSUMPTIONS = {
+  supervisor: { input_tokens: 1500, output_tokens: 180 },
+  elements: { input_tokens: 4200, output_tokens: 1500 },
+  vision: { input_tokens: 6200, output_tokens: 2200 },
+}
 
-const DEFAULT_INCLUDED = new Set([
-  'charts_specialist', 'classify_pdf_content', 'correlation_specialist',
-  'diagram_specialist', 'elements_specialist', 'general_visual_analysis',
-  'handwriting_specialist', 'keyword_topic_specialist',
-  'robust_elements_specialist', 'table_specialist',
-])
+const FALLBACK_ROUTING_PROFILES = {
+  native_first: {
+    name: 'Native-first',
+    description: 'Use native evidence wherever possible; inspect only the pages that look incomplete or risky.',
+    native_evidence_rate: 85,
+    ocr_evidence_rate: 15,
+    supervisor_rate: 20,
+    detail_rate: 5,
+    vision_share_of_detail: 35,
+  },
+  balanced: {
+    name: 'Balanced',
+    description: 'A mixed batch of ordinary documents, forms, tables, and occasional visually complex pages.',
+    native_evidence_rate: 60,
+    ocr_evidence_rate: 25,
+    supervisor_rate: 50,
+    detail_rate: 15,
+    vision_share_of_detail: 45,
+  },
+  vision_intensive: {
+    name: 'Vision-intensive',
+    description: 'Image-heavy, scanned, diagrammatic, or ambiguous material where more pages need visual adjudication.',
+    native_evidence_rate: 25,
+    ocr_evidence_rate: 35,
+    supervisor_rate: 90,
+    detail_rate: 45,
+    vision_share_of_detail: 65,
+  },
+}
 
 function fmt(n, decimals = 0) {
-  return Number(n).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  return Number(n || 0).toLocaleString(undefined, {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })
 }
 
-function ResultCard({ label, value }) {
+function currency(amount, maximumFractionDigits = 4) {
+  const value = Number(amount || 0)
+  const minimumFractionDigits = value < 0.01
+    ? Math.min(4, maximumFractionDigits)
+    : Math.min(2, maximumFractionDigits)
+  return value.toLocaleString(undefined, {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits,
+    maximumFractionDigits,
+  })
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, Number(value) || 0))
+}
+
+function ResultCard({ label, value, detail }) {
   return (
-    <div className="card" style={{ padding: 10, textAlign: 'center' }}>
+    <div className="card" style={{ padding: 10, textAlign: 'center', boxShadow: 'none' }}>
       <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{label}</div>
-      <div style={{ fontSize: 15, fontWeight: 600, fontFamily: 'SF Mono, Menlo, monospace' }}>{value}</div>
+      <div style={{ fontSize: 15, fontWeight: 650, fontFamily: 'SF Mono, Menlo, monospace' }}>{value}</div>
+      {detail && <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>{detail}</div>}
     </div>
   )
 }
 
-function Field({ label, value, onChange, type = 'number', step, min, max, disabled }) {
+function Field({ label, value, onChange, step = 1, min = 0, max, help }) {
   return (
     <div>
-      <label style={{ fontSize: 11, color: 'var(--text-dim)', display: 'block', marginBottom: 2 }}>{label}</label>
-      <input type={type} value={value} onChange={e => onChange(Number(e.target.value))}
-        step={step} min={min} max={max} disabled={disabled} style={{ width: '100%' }} />
+      <label style={{ fontSize: 11, color: 'var(--text-dim)', display: 'block', marginBottom: 3 }}>{label}</label>
+      <input
+        type="number"
+        value={value}
+        onChange={e => onChange(Number(e.target.value))}
+        step={step}
+        min={min}
+        max={max}
+      />
+      {help && <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 3 }}>{help}</div>}
     </div>
   )
 }
 
-// ── Basic Calculator Tab ──
+function PercentageField({ label, value, onChange, help, max = 100 }) {
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 3 }}>
+        <label style={{ fontSize: 11, color: 'var(--text-dim)' }}>{label}</label>
+        <span style={{ fontSize: 11, fontFamily: 'SF Mono, Menlo, monospace' }}>{fmt(value)}%</span>
+      </div>
+      <input
+        type="range"
+        min="0"
+        max={max}
+        step="1"
+        value={value}
+        onChange={e => onChange(clamp(e.target.value, 0, max))}
+      />
+      {help && <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 3 }}>{help}</div>}
+    </div>
+  )
+}
+
+function getModel(models, name) {
+  return models.find(model => model.name === name) || models[0] || {
+    name: 'No deployed model available',
+    input_cost_per_million: 0,
+    output_cost_per_million: 0,
+  }
+}
+
+function callCost(model, calls, assumption) {
+  const inputTokens = calls * (Number(assumption.input_tokens) || 0)
+  const outputTokens = calls * (Number(assumption.output_tokens) || 0)
+  const inputCost = (inputTokens / 1e6) * (Number(model.input_cost_per_million) || 0)
+  const outputCost = (outputTokens / 1e6) * (Number(model.output_cost_per_million) || 0)
+  return { calls, inputTokens, outputTokens, inputCost, outputCost, total: inputCost + outputCost }
+}
+
+function makeRunPlan({ documents, pagesPerDocument, routing, assumptions, supervisorModel, detailModel }) {
+  const totalPages = Math.max(0, documents * pagesPerDocument)
+  const nativeEvidencePages = Math.round(totalPages * routing.native_evidence_rate / 100)
+  const ocrEvidencePages = Math.round(totalPages * routing.ocr_evidence_rate / 100)
+  const supervisorPages = Math.round(totalPages * routing.supervisor_rate / 100)
+  const detailPages = Math.min(supervisorPages, Math.round(totalPages * routing.detail_rate / 100))
+  const visionPages = Math.round(detailPages * routing.vision_share_of_detail / 100)
+  const elementsPages = Math.max(0, detailPages - visionPages)
+  const supervisor = callCost(supervisorModel, supervisorPages, assumptions.supervisor)
+  const elements = callCost(detailModel, elementsPages, assumptions.elements)
+  const vision = callCost(detailModel, visionPages, assumptions.vision)
+
+  return {
+    totalPages,
+    nativeEvidencePages,
+    ocrEvidencePages,
+    supervisorPages,
+    detailPages,
+    elementsPages,
+    visionPages,
+    supervisor,
+    elements,
+    vision,
+    total: supervisor.total + elements.total + vision.total,
+    totalInputTokens: supervisor.inputTokens + elements.inputTokens + vision.inputTokens,
+    totalOutputTokens: supervisor.outputTokens + elements.outputTokens + vision.outputTokens,
+  }
+}
+
+function PriceBasis({ label, model }) {
+  return (
+    <div className="card" style={{ padding: 10, boxShadow: 'none' }}>
+      <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 2 }}>{label}</div>
+      <div style={{ fontSize: 12, fontWeight: 600 }}>{model.name}</div>
+      <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 2 }}>
+        {currency(model.input_cost_per_million, 2)}/M input · {currency(model.output_cost_per_million, 2)}/M output
+      </div>
+    </div>
+  )
+}
+
+function RouteSummary({ plan }) {
+  const rows = [
+    ['Native evidence', plan.nativeEvidencePages, 'Extracted without a foundation-model call', null],
+    ['Optional local OCR evidence', plan.ocrEvidencePages, 'Tesseract evidence when native text is insufficient; runtime cost is not included', null],
+    ['Supervisor route decisions', plan.supervisorPages, `${fmt(plan.supervisor.inputTokens)} input · ${fmt(plan.supervisor.outputTokens)} output tokens`, plan.supervisor.total],
+    ['Elements detail delegation', plan.elementsPages, `${fmt(plan.elements.inputTokens)} input · ${fmt(plan.elements.outputTokens)} output tokens`, plan.elements.total],
+    ['Vision-enriched detail delegation', plan.visionPages, `${fmt(plan.vision.inputTokens)} input · ${fmt(plan.vision.outputTokens)} output tokens`, plan.vision.total],
+  ]
+
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', minWidth: 560, borderCollapse: 'collapse', fontSize: 12 }}>
+        <thead>
+          <tr style={{ borderBottom: '1px solid var(--border)' }}>
+            <th style={{ padding: '6px 4px', textAlign: 'left', color: 'var(--text-dim)' }}>Route stage</th>
+            <th style={{ padding: '6px 4px', textAlign: 'right', color: 'var(--text-dim)' }}>Pages / calls</th>
+            <th style={{ padding: '6px 4px', textAlign: 'left', color: 'var(--text-dim)' }}>Planning evidence</th>
+            <th style={{ padding: '6px 4px', textAlign: 'right', color: 'var(--text-dim)' }}>Model cost</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([label, calls, detail, cost]) => (
+            <tr key={label} style={{ borderBottom: '1px solid var(--border)' }}>
+              <td style={{ padding: '7px 4px', fontWeight: 600 }}>{label}</td>
+              <td style={{ padding: '7px 4px', textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }}>{fmt(calls)}</td>
+              <td style={{ padding: '7px 8px', color: 'var(--text-dim)' }}>{detail}</td>
+              <td style={{ padding: '7px 4px', textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }}>
+                {cost === null ? 'Not priced' : currency(cost, 4)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function Notice({ children, tone = 'info' }) {
+  const tones = {
+    info: { background: 'var(--accent-subtle)', border: 'var(--accent-border)' },
+    caution: { background: 'var(--thinking-bg)', border: 'var(--thinking-border)' },
+  }
+  return (
+    <div style={{
+      padding: '9px 11px',
+      borderRadius: 8,
+      border: `1px solid ${tones[tone].border}`,
+      background: tones[tone].background,
+      color: 'var(--text-dim)',
+      fontSize: 12,
+      lineHeight: 1.45,
+    }}>
+      {children}
+    </div>
+  )
+}
+
 function BasicCalculator({ config }) {
   const presets = Object.values(config.presets || {})
   const models = Object.values(config.models || {})
-  const modelNames = models.map(m => m.name)
-  const ing = config.ingestion || {}
+  const routingProfiles = config.routing_profiles || FALLBACK_ROUTING_PROFILES
+  const routeKeys = Object.keys(routingProfiles)
+  const assumptions = { ...FALLBACK_ROUTE_ASSUMPTIONS, ...(config.route_assumptions || {}) }
 
   const [preset, setPreset] = useState(presets[0]?.name || '')
-  const [presetDesc, setPresetDesc] = useState('')
-  const [model, setModel] = useState(modelNames[0] || '')
-  const [cpt, setCpt] = useState(ing.characters_per_token || 4.5)
-  const [cpw, setCpw] = useState(ing.avg_characters_per_word || 5)
-  const [wpp, setWpp] = useState(ing.avg_words_per_page || 500)
-  const [ppd, setPpd] = useState(ing.avg_pages_per_document || 15)
-  const [tpi, setTpi] = useState(ing.avg_tokens_per_image || 1600)
-  const [docs, setDocs] = useState(100)
-  const [imgs, setImgs] = useState(50)
-  const [ratio, setRatio] = useState(0.5)
+  const [documents, setDocuments] = useState(100)
+  const [pagesPerDocument, setPagesPerDocument] = useState(config.ingestion?.avg_pages_per_document || 15)
+  const [routeProfile, setRouteProfile] = useState(routeKeys[0] || 'native_first')
+  const [modelName, setModelName] = useState(models[0]?.name || '')
   const [result, setResult] = useState(null)
 
-  const modelInfo = models.find(m => m.name === model) || models[0] || {}
-  const inpM = modelInfo.input_cost_per_million || 0
-  const outM = modelInfo.output_cost_per_million || 0
-
-  // Derived values
-  const charsPerPage = wpp * cpw
-  const tokensPerPage = charsPerPage / cpt
-  const wordsPerDoc = wpp * ppd
-  const charsPerDoc = charsPerPage * ppd
-  const tokensPerDoc = charsPerDoc / cpt
+  const model = getModel(models, modelName)
+  const profile = routingProfiles[routeProfile] || routingProfiles[routeKeys[0]] || FALLBACK_ROUTING_PROFILES.native_first
+  const selectedPreset = presets.find(item => item.name === preset)
 
   const applyPreset = (name) => {
     setPreset(name)
-    const p = presets.find(x => x.name === name)
-    if (!p) return
-    setPresetDesc(`${p.name}: ${p.description}`)
-    setModel(p.recommended_model)
-    setWpp(p.words_per_page)
-    setPpd(p.pages_per_document)
-    setTpi(p.tokens_per_image)
-    setRatio(p.output_ratio)
+    const selected = presets.find(item => item.name === name)
+    if (!selected) return
+    setPagesPerDocument(selected.pages_per_document || pagesPerDocument)
+    if (models.some(item => item.name === selected.recommended_model)) setModelName(selected.recommended_model)
+    setResult(null)
   }
 
-  useEffect(() => { if (presets[0]) applyPreset(presets[0].name) }, [])
+  useEffect(() => {
+    if (presets[0]) applyPreset(presets[0].name)
+  }, [])
 
   const calculate = () => {
-    const totalInput = (docs * tokensPerDoc) + (imgs * tpi)
-    const totalOutput = totalInput * ratio
-    const inputCost = (totalInput / 1e6) * inpM
-    const outputCost = (totalOutput / 1e6) * outM
-    const total = inputCost + outputCost
-    const costPerDoc = docs > 0 ? total / docs : 0
-    const costPerPage = (docs > 0 && ppd > 0) ? total / (docs * ppd) : 0
-    setResult({ totalInput, totalOutput, inputCost, outputCost, total, costPerDoc, costPerPage })
-  }
-
-  const reset = () => {
-    setCpt(ing.characters_per_token || 4.5)
-    setCpw(ing.avg_characters_per_word || 5)
-    setWpp(ing.avg_words_per_page || 500)
-    setPpd(ing.avg_pages_per_document || 15)
-    setTpi(ing.avg_tokens_per_image || 1600)
-    setDocs(100); setImgs(50); setRatio(0.5); setResult(null)
+    setResult(makeRunPlan({
+      documents,
+      pagesPerDocument,
+      routing: profile,
+      assumptions,
+      supervisorModel: model,
+      detailModel: model,
+    }))
   }
 
   return (
     <div>
-      <div style={{ fontSize: 13, color: 'var(--text-dim)', marginBottom: 12 }}>
-        Estimate Bedrock costs for document/image analysis. Select an industry preset or adjust manually.
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ fontSize: 15, fontWeight: 650, marginBottom: 4 }}>Document planning estimate</div>
+        <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+          Estimate a realistic BADGERS run: native evidence first, optional local OCR evidence, then conditional supervisor and details work.
+        </div>
       </div>
 
-      {/* Preset */}
+      <Notice>
+        This is a Bedrock token-cost planning estimate, not a quote. Native adapters and local Tesseract are represented in the route plan but have no foundation-model token cost here. Storage, Lambda/ECS, image-enhancement compute, retries, and network costs are excluded.
+      </Notice>
+
+      <div className="card" style={{ padding: 12, marginTop: 12, marginBottom: 12 }}>
+        <div style={{ fontSize: 12, fontWeight: 650, marginBottom: 8 }}>1. Describe the batch</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(170px, 1fr) minmax(120px, .55fr) minmax(120px, .55fr)', gap: 10 }}>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--text-dim)', display: 'block', marginBottom: 3 }}>Document preset</label>
+            <select value={preset} onChange={e => applyPreset(e.target.value)}>
+              {presets.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
+            </select>
+            {selectedPreset?.description && <div style={{ fontSize: 10, color: 'var(--text-dim)', marginTop: 3 }}>{selectedPreset.description}</div>}
+          </div>
+          <Field label="Documents" value={documents} onChange={value => { setDocuments(value); setResult(null) }} min={1} />
+          <Field label="Average pages / document" value={pagesPerDocument} onChange={value => { setPagesPerDocument(value); setResult(null) }} min={1} />
+        </div>
+      </div>
+
       <div className="card" style={{ padding: 12, marginBottom: 12 }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
-          <span style={{ fontSize: 12, fontWeight: 500 }}>🏭 Industry Preset</span>
-          <select value={preset} onChange={e => applyPreset(e.target.value)} style={{ flex: 1 }}>
-            {presets.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
-          </select>
-        </div>
-        {presetDesc && <div style={{ fontSize: 12, color: 'var(--text-dim)', fontStyle: 'italic' }}>{presetDesc}</div>}
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-        {/* Model & Pricing */}
-        <div className="card" style={{ padding: 12 }}>
-          <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 8 }}>🤖 Model Selection</div>
-          <select value={model} onChange={e => setModel(e.target.value)} style={{ marginBottom: 8, width: '100%' }}>
-            {modelNames.map(n => <option key={n} value={n}>{n}</option>)}
-          </select>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            <ResultCard label="Input $/M tokens" value={`$${inpM.toFixed(2)}`} />
-            <ResultCard label="Output $/M tokens" value={`$${outM.toFixed(2)}`} />
-            <ResultCard label="Input $/token" value={`$${(inpM / 1e6).toFixed(10)}`} />
-            <ResultCard label="Output $/token" value={`$${(outM / 1e6).toFixed(10)}`} />
-          </div>
-        </div>
-
-        {/* Ingestion Values */}
-        <div className="card" style={{ padding: 12 }}>
-          <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 8 }}>📊 Ingestion Values</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            <Field label="Chars/Token" value={cpt} onChange={setCpt} step={0.1} />
-            <Field label="Chars/Word" value={cpw} onChange={setCpw} />
-            <Field label="Words/Page" value={wpp} onChange={setWpp} />
-            <Field label="Pages/Doc" value={ppd} onChange={setPpd} />
-            <Field label="Tokens/Image" value={tpi} onChange={setTpi} />
-          </div>
-        </div>
-      </div>
-
-      {/* Derived Values */}
-      <details style={{ marginBottom: 12 }}>
-        <summary style={{ fontSize: 12, color: 'var(--text-dim)', cursor: 'pointer' }}>📈 Derived Values</summary>
-        <div className="card" style={{ padding: 12, marginTop: 4 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6 }}>
-            <ResultCard label="Chars/Page" value={fmt(charsPerPage)} />
-            <ResultCard label="Tokens/Page" value={fmt(tokensPerPage, 1)} />
-            <ResultCard label="Words/Doc" value={fmt(wordsPerDoc)} />
-            <ResultCard label="Chars/Doc" value={fmt(charsPerDoc)} />
-            <ResultCard label="Tokens/Doc" value={fmt(tokensPerDoc, 1)} />
-          </div>
-        </div>
-      </details>
-
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 12 }}>
-        {/* Cost Inputs */}
-        <div className="card" style={{ padding: 12 }}>
-          <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 8 }}>🧮 Cost Estimation Inputs</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            <Field label="Documents" value={docs} onChange={setDocs} />
-            <Field label="Images" value={imgs} onChange={setImgs} />
-          </div>
-          <div style={{ marginTop: 8 }}>
-            <label style={{ fontSize: 11, color: 'var(--text-dim)' }}>Output/Input Ratio: {ratio}</label>
-            <input type="range" min="0.1" max="2" step="0.1" value={ratio}
-              onChange={e => setRatio(Number(e.target.value))} style={{ width: '100%' }} />
-          </div>
-        </div>
-
-        {/* Results */}
-        <div className="card" style={{ padding: 12, border: '1px solid var(--accent)' }}>
-          <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 8 }}>📋 Cost Outputs</div>
-          {result ? (
-            <>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8 }}>
-                <ResultCard label="Input Tokens" value={fmt(result.totalInput)} />
-                <ResultCard label="Output Tokens" value={fmt(result.totalOutput)} />
-                <ResultCard label="Input Cost" value={`$${result.inputCost.toFixed(4)}`} />
-                <ResultCard label="Output Cost" value={`$${result.outputCost.toFixed(4)}`} />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
-                <ResultCard label="Total Cost" value={`$${result.total.toFixed(4)}`} />
-                <ResultCard label="Cost/Doc" value={`$${result.costPerDoc.toFixed(4)}`} />
-                <ResultCard label="Cost/Page" value={`$${result.costPerPage.toFixed(6)}`} />
-              </div>
-            </>
-          ) : (
-            <div style={{ color: 'var(--text-dim)', fontSize: 12, textAlign: 'center', padding: 20 }}>
-              Click Calculate to see results
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button className="primary" onClick={calculate} style={{ flex: 1 }}>🔢 Calculate Cost</button>
-        <button onClick={reset}>🔄 Reset</button>
-      </div>
-    </div>
-  )
-}
-
-// ── Advanced Calculator Tab ──
-function AdvancedCalculator({ config }) {
-  const models = Object.values(config.models || {})
-  const modelNames = models.map(m => m.name)
-  const specialists = config.specialist_defaults || {}
-  const specialistNames = Object.keys(specialists).sort()
-
-  // Fallback for a specialist whose default_model is missing from specialist_defaults.
-  // Taken from the served model list rather than a literal: `config.models` now comes from
-  // /api/models via /api/pricing-config, so a hardcoded name goes stale the moment the
-  // registry changes. It previously read 'Claude Sonnet 4.5', a model that no longer exists
-  // -- getModelPricing falls through to `models[0]`, so that priced silently against an
-  // arbitrary model instead of the intended one.
-  const fallbackModelName = modelNames[0] || ''
-  const defaultModelFor = (name) => specialists[name]?.default_model || fallbackModelName
-
-  const [numPages, setNumPages] = useState(100)
-  const [numDocs, setNumDocs] = useState(1)
-  const [included, setIncluded] = useState(() => {
-    const m = {}
-    specialistNames.forEach(n => m[n] = DEFAULT_INCLUDED.has(n))
-    return m
-  })
-  const [modelOverrides, setModelOverrides] = useState(() => {
-    const m = {}
-    specialistNames.forEach(n => m[n] = defaultModelFor(n))
-    return m
-  })
-  const [result, setResult] = useState(null)
-
-  const toggleInclude = (name) => setIncluded(p => ({ ...p, [name]: !p[name] }))
-  const setSpecialistModel = (name, val) => setModelOverrides(p => ({ ...p, [name]: val }))
-
-  const getModelPricing = (name) => {
-    const m = models.find(x => x.name === name) || models[0] || {}
-    return [m.input_cost_per_million || 0, m.output_cost_per_million || 0]
-  }
-
-  const calculate = () => {
-    const selected = specialistNames.filter(n => included[n])
-    const breakdown = []
-    let totalInputTokens = 0, totalOutputTokens = 0
-    let totalInputCost = 0, totalOutputCost = 0
-
-    for (const name of selected) {
-      const a = specialists[name]
-      const promptTokens = a.prompt_tokens || 0
-      const outputTokens = a.expected_output_tokens || 0
-      const inputPerPage = promptTokens + FIXED_IMAGE_TOKENS
-      const specialistInput = inputPerPage * numPages
-      const specialistOutput = outputTokens * numPages
-      const [inpM, outM] = getModelPricing(modelOverrides[name])
-      const inpCost = (specialistInput / 1e6) * inpM
-      const outCost = (specialistOutput / 1e6) * outM
-
-      totalInputTokens += specialistInput
-      totalOutputTokens += specialistOutput
-      totalInputCost += inpCost
-      totalOutputCost += outCost
-
-      breakdown.push({
-        name, model: modelOverrides[name], promptTokens, imageTokens: FIXED_IMAGE_TOKENS,
-        outputTokens, inputCost: inpCost, outputCost: outCost, totalCost: inpCost + outCost,
-      })
-    }
-
-    const total = totalInputCost + totalOutputCost
-    setResult({
-      totalInputTokens, totalOutputTokens,
-      inputCost: totalInputCost, outputCost: totalOutputCost, total,
-      costPerPage: numPages > 0 ? total / numPages : 0,
-      costPerDoc: numDocs > 0 ? total / numDocs : 0,
-      selected: selected.length, breakdown,
-    })
-  }
-
-  const reset = () => {
-    setNumPages(100); setNumDocs(1); setResult(null)
-    const inc = {}, mdl = {}
-    specialistNames.forEach(n => {
-      inc[n] = DEFAULT_INCLUDED.has(n)
-      mdl[n] = defaultModelFor(n)
-    })
-    setIncluded(inc); setModelOverrides(mdl)
-  }
-
-  return (
-    <div>
-      <div style={{ fontSize: 13, color: 'var(--text-dim)', marginBottom: 8 }}>
-        Calculate costs based on actual deployed specialist prompts. Toggle specialists on/off and set per-specialist models.
-      </div>
-      <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 12, fontStyle: 'italic' }}>
-        Image tokens fixed at {FIXED_IMAGE_TOKENS} (all images normalized to max 2048px)
-      </div>
-
-      <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
-        <div className="card" style={{ padding: 12 }}>
-          <Field label="Pages to Process" value={numPages} onChange={setNumPages} />
-        </div>
-        <div className="card" style={{ padding: 12 }}>
-          <Field label="Documents (for per-doc cost)" value={numDocs} onChange={setNumDocs} />
-        </div>
-      </div>
-
-      {/* Specialist table */}
-      <div className="card" style={{ padding: 12, marginBottom: 12 }}>
-        <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 8 }}>🔧 Specialist Configuration</div>
-        <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 8 }}>
-          Toggle Include to add/remove specialists. Change Model to override the default.
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '40px 1fr 1fr 80px 80px', gap: '4px 8px', alignItems: 'center', fontSize: 11 }}>
-          <div style={{ fontWeight: 600, color: 'var(--text-dim)' }}>On</div>
-          <div style={{ fontWeight: 600, color: 'var(--text-dim)' }}>Specialist</div>
-          <div style={{ fontWeight: 600, color: 'var(--text-dim)' }}>Model</div>
-          <div style={{ fontWeight: 600, color: 'var(--text-dim)', textAlign: 'right' }}>Prompt</div>
-          <div style={{ fontWeight: 600, color: 'var(--text-dim)', textAlign: 'right' }}>Output</div>
-          {specialistNames.map(name => {
-            const a = specialists[name]
-            return [
-              <input key={name + '-chk'} type="checkbox" checked={!!included[name]} onChange={() => toggleInclude(name)} />,
-              <span key={name + '-name'} style={{ fontFamily: 'SF Mono, Menlo, monospace', fontSize: 11 }}>{name}</span>,
-              <select key={name + '-mdl'} value={modelOverrides[name]} onChange={e => setSpecialistModel(name, e.target.value)}
-                style={{ fontSize: 11, padding: '2px 4px' }}>
-                {modelNames.map(n => <option key={n} value={n}>{n}</option>)}
-              </select>,
-              <span key={name + '-pt'} style={{ textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }}>{fmt(a.prompt_tokens)}</span>,
-              <span key={name + '-ot'} style={{ textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }}>{fmt(a.expected_output_tokens)}</span>,
-            ]
+        <div style={{ fontSize: 12, fontWeight: 650, marginBottom: 8 }}>2. Choose the expected routing posture</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
+          {routeKeys.map(key => {
+            const item = routingProfiles[key]
+            const active = key === routeProfile
+            return (
+              <button
+                key={key}
+                onClick={() => { setRouteProfile(key); setResult(null) }}
+                style={{
+                  textAlign: 'left',
+                  padding: 10,
+                  borderColor: active ? 'var(--accent)' : 'var(--border)',
+                  background: active ? 'var(--accent-subtle)' : 'var(--surface)',
+                  boxShadow: active ? 'var(--focus-ring)' : 'none',
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 650, marginBottom: 4 }}>{item.name}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-dim)', fontWeight: 400, lineHeight: 1.35 }}>{item.description}</div>
+              </button>
+            )
           })}
         </div>
       </div>
 
-      {/* Results */}
-      <div className="card" style={{ padding: 12, marginBottom: 12, border: '1px solid var(--accent)' }}>
-        <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 8 }}>📋 Cost Outputs</div>
-        {result ? (
-          <>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, marginBottom: 8 }}>
-              <ResultCard label="Input Tokens" value={fmt(result.totalInputTokens)} />
-              <ResultCard label="Output Tokens" value={fmt(result.totalOutputTokens)} />
-              <ResultCard label="Specialists Selected" value={result.selected} />
-              <ResultCard label="Input Cost" value={`$${result.inputCost.toFixed(4)}`} />
-              <ResultCard label="Output Cost" value={`$${result.outputCost.toFixed(4)}`} />
-              <ResultCard label="Total Cost" value={`$${result.total.toFixed(4)}`} />
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-dim)', marginBottom: 12 }}>
-              {result.selected} specialists × {fmt(numPages)} pages = {fmt(result.totalInputTokens + result.totalOutputTokens)} total tokens.
-              Cost/page: ${result.costPerPage.toFixed(6)} | Cost/doc: ${result.costPerDoc.toFixed(4)} | Total: ${result.total.toFixed(4)}
-            </div>
-
-            {/* Breakdown table */}
-            <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 6 }}>📊 Specialist Breakdown</div>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', fontSize: 11, borderCollapse: 'collapse' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                    {['Specialist', 'Model', 'Prompt', 'Image', 'Output', 'Input $', 'Output $', 'Total $'].map(h =>
-                      <th key={h} style={{ padding: '4px 6px', textAlign: h === 'Specialist' || h === 'Model' ? 'left' : 'right', color: 'var(--text-dim)' }}>{h}</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.breakdown.map(b => (
-                    <tr key={b.name} style={{ borderBottom: '1px solid var(--border)' }}>
-                      <td style={{ padding: '4px 6px', fontFamily: 'SF Mono, Menlo, monospace' }}>{b.name}</td>
-                      <td style={{ padding: '4px 6px' }}>{b.model}</td>
-                      <td style={{ padding: '4px 6px', textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }}>{fmt(b.promptTokens)}</td>
-                      <td style={{ padding: '4px 6px', textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }}>{fmt(b.imageTokens)}</td>
-                      <td style={{ padding: '4px 6px', textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }}>{fmt(b.outputTokens)}</td>
-                      <td style={{ padding: '4px 6px', textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }}>${b.inputCost.toFixed(6)}</td>
-                      <td style={{ padding: '4px 6px', textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }}>${b.outputCost.toFixed(6)}</td>
-                      <td style={{ padding: '4px 6px', textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }}>${b.totalCost.toFixed(6)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        ) : (
-          <div style={{ color: 'var(--text-dim)', fontSize: 12, textAlign: 'center', padding: 20 }}>
-            Click Calculate to see results
+      <div className="card" style={{ padding: 12, marginBottom: 12 }}>
+        <div style={{ fontSize: 12, fontWeight: 650, marginBottom: 8 }}>3. Select a model-price basis</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1fr) minmax(230px, 1fr)', gap: 10, alignItems: 'end' }}>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--text-dim)', display: 'block', marginBottom: 3 }}>Deployed model catalog</label>
+            <select value={modelName} onChange={e => { setModelName(e.target.value); setResult(null) }}>
+              {models.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
+            </select>
           </div>
-        )}
+          <PriceBasis label="Used for supervisor and detail-agent estimate" model={model} />
+        </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8 }}>
-        <button className="primary" onClick={calculate} style={{ flex: 1 }}>🔢 Calculate Cost</button>
-        <button onClick={reset}>🔄 Reset</button>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+        <button className="primary" onClick={calculate} style={{ flex: 1 }}>Calculate route estimate</button>
       </div>
+
+      {result ? (
+        <div className="card" style={{ padding: 12, border: '1px solid var(--accent)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginBottom: 8, flexWrap: 'wrap' }}>
+            <div style={{ fontSize: 13, fontWeight: 650 }}>Expected plan for {fmt(result.totalPages)} pages</div>
+            <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{profile.name} posture</div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(132px, 1fr))', gap: 7, marginBottom: 12 }}>
+            <ResultCard label="Expected model cost" value={currency(result.total, 4)} />
+            <ResultCard label="Planning range" value={`${currency(result.total * 0.75, 4)}–${currency(result.total * 1.35, 4)}`} detail="Routing uncertainty" />
+            <ResultCard label="Cost / document" value={currency(documents ? result.total / documents : 0, 4)} />
+            <ResultCard label="Cost / page" value={currency(result.totalPages ? result.total / result.totalPages : 0, 4)} />
+          </div>
+          <RouteSummary plan={result} />
+        </div>
+      ) : (
+        <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--text-dim)', fontSize: 12 }}>
+          Choose the batch and routing posture, then calculate the expected run plan.
+        </div>
+      )}
     </div>
   )
 }
 
-// ── Main Component ──
+function AdvancedCalculator({ config }) {
+  const models = Object.values(config.models || {})
+  const routeAssumptions = { ...FALLBACK_ROUTE_ASSUMPTIONS, ...(config.route_assumptions || {}) }
+  const profile = (config.routing_profiles || FALLBACK_ROUTING_PROFILES).balanced || FALLBACK_ROUTING_PROFILES.balanced
+
+  const [documents, setDocuments] = useState(100)
+  const [pagesPerDocument, setPagesPerDocument] = useState(config.ingestion?.avg_pages_per_document || 15)
+  const [routing, setRouting] = useState({
+    native_evidence_rate: profile.native_evidence_rate,
+    ocr_evidence_rate: profile.ocr_evidence_rate,
+    supervisor_rate: profile.supervisor_rate,
+    detail_rate: profile.detail_rate,
+    vision_share_of_detail: profile.vision_share_of_detail,
+  })
+  const [assumptions, setAssumptions] = useState(routeAssumptions)
+  const [supervisorModelName, setSupervisorModelName] = useState(models[0]?.name || '')
+  const [detailModelName, setDetailModelName] = useState(models[0]?.name || '')
+  const [result, setResult] = useState(null)
+
+  const supervisorModel = getModel(models, supervisorModelName)
+  const detailModel = getModel(models, detailModelName)
+
+  const updateRouting = (field, value) => {
+    setResult(null)
+    setRouting(current => {
+      const next = { ...current, [field]: value }
+      if (field === 'supervisor_rate') next.detail_rate = Math.min(next.detail_rate, value)
+      if (field === 'detail_rate') next.detail_rate = Math.min(value, next.supervisor_rate)
+      return next
+    })
+  }
+
+  const updateAssumption = (stage, field, value) => {
+    setResult(null)
+    setAssumptions(current => ({
+      ...current,
+      [stage]: { ...current[stage], [field]: Math.max(0, Number(value) || 0) },
+    }))
+  }
+
+  const calculate = () => {
+    setResult(makeRunPlan({
+      documents,
+      pagesPerDocument,
+      routing,
+      assumptions,
+      supervisorModel,
+      detailModel,
+    }))
+  }
+
+  const reset = () => {
+    setDocuments(100)
+    setPagesPerDocument(config.ingestion?.avg_pages_per_document || 15)
+    setRouting({
+      native_evidence_rate: profile.native_evidence_rate,
+      ocr_evidence_rate: profile.ocr_evidence_rate,
+      supervisor_rate: profile.supervisor_rate,
+      detail_rate: profile.detail_rate,
+      vision_share_of_detail: profile.vision_share_of_detail,
+    })
+    setAssumptions(routeAssumptions)
+    setSupervisorModelName(models[0]?.name || '')
+    setDetailModelName(models[0]?.name || '')
+    setResult(null)
+  }
+
+  return (
+    <div>
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ fontSize: 15, fontWeight: 650, marginBottom: 4 }}>Run-plan estimator</div>
+        <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+          Model the conditional path through native evidence, optional OCR, supervisor routing, Elements, and vision enrichment.
+        </div>
+      </div>
+
+      <Notice tone="caution">
+        This is a simulation of expected routing, not a way to change deployment routing or model assignments. It deliberately does not assume every specialist runs on every page. Use a report’s recorded LLM cost to reconcile an estimate with an actual run.
+      </Notice>
+
+      <div className="card" style={{ padding: 12, marginTop: 12, marginBottom: 12 }}>
+        <div style={{ fontSize: 12, fontWeight: 650, marginBottom: 8 }}>Volume and deployed price basis</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+          <Field label="Documents" value={documents} onChange={value => { setDocuments(value); setResult(null) }} min={1} />
+          <Field label="Average pages / document" value={pagesPerDocument} onChange={value => { setPagesPerDocument(value); setResult(null) }} min={1} />
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--text-dim)', display: 'block', marginBottom: 3 }}>Supervisor price basis</label>
+            <select value={supervisorModelName} onChange={e => { setSupervisorModelName(e.target.value); setResult(null) }}>
+              {models.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={{ fontSize: 11, color: 'var(--text-dim)', display: 'block', marginBottom: 3 }}>Details price basis</label>
+            <select value={detailModelName} onChange={e => { setDetailModelName(e.target.value); setResult(null) }}>
+              {models.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ padding: 12, marginBottom: 12 }}>
+        <div style={{ fontSize: 12, fontWeight: 650, marginBottom: 4 }}>Expected routing rates</div>
+        <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 10 }}>
+          Rates are percentages of all pages, except the vision share, which is a percentage of detail delegations. Detail work cannot exceed supervisor-reviewed pages.
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px 18px' }}>
+          <PercentageField label="Native evidence coverage" value={routing.native_evidence_rate} onChange={value => updateRouting('native_evidence_rate', value)} help="Format-aware extraction captured usable evidence." />
+          <PercentageField label="Optional local OCR evidence" value={routing.ocr_evidence_rate} onChange={value => updateRouting('ocr_evidence_rate', value)} help="Tesseract supports uncertain pages; it is not a gate." />
+          <PercentageField label="Supervisor review" value={routing.supervisor_rate} onChange={value => updateRouting('supervisor_rate', value)} help="Pages where evidence needs a routing or quality decision." />
+          <PercentageField label="Details delegation" value={routing.detail_rate} max={routing.supervisor_rate} onChange={value => updateRouting('detail_rate', value)} help="Pages sent to the current BADGERS details runtime." />
+          <PercentageField label="Vision-enriched share of details" value={routing.vision_share_of_detail} onChange={value => updateRouting('vision_share_of_detail', value)} help="The remaining detail calls use the Elements path." />
+        </div>
+      </div>
+
+      <div className="card" style={{ padding: 12, marginBottom: 12 }}>
+        <div style={{ fontSize: 12, fontWeight: 650, marginBottom: 4 }}>Per-call token assumptions</div>
+        <div style={{ fontSize: 11, color: 'var(--text-dim)', marginBottom: 10 }}>
+          These are transparent planning assumptions, not prompt-length claims. Adjust them when a measured run establishes a better local baseline.
+        </div>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', minWidth: 520, borderCollapse: 'collapse', fontSize: 12 }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                <th style={{ padding: '6px 4px', textAlign: 'left', color: 'var(--text-dim)' }}>Route stage</th>
+                <th style={{ padding: '6px 4px', textAlign: 'right', color: 'var(--text-dim)' }}>Input tokens / call</th>
+                <th style={{ padding: '6px 4px', textAlign: 'right', color: 'var(--text-dim)' }}>Output tokens / call</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                ['supervisor', 'Supervisor route decision'],
+                ['elements', 'Elements detail delegation'],
+                ['vision', 'Vision-enriched detail delegation'],
+              ].map(([key, label]) => (
+                <tr key={key} style={{ borderBottom: '1px solid var(--border)' }}>
+                  <td style={{ padding: '7px 4px', fontWeight: 600 }}>{label}</td>
+                  <td style={{ padding: '7px 4px' }}>
+                    <input aria-label={`${label} input tokens`} type="number" min="0" step="100" value={assumptions[key].input_tokens} onChange={e => updateAssumption(key, 'input_tokens', e.target.value)} style={{ textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }} />
+                  </td>
+                  <td style={{ padding: '7px 4px' }}>
+                    <input aria-label={`${label} output tokens`} type="number" min="0" step="100" value={assumptions[key].output_tokens} onChange={e => updateAssumption(key, 'output_tokens', e.target.value)} style={{ textAlign: 'right', fontFamily: 'SF Mono, Menlo, monospace' }} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+        <button className="primary" onClick={calculate} style={{ flex: 1 }}>Calculate run plan</button>
+        <button onClick={reset}>Reset</button>
+      </div>
+
+      {result ? (
+        <div className="card" style={{ padding: 12, border: '1px solid var(--accent)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', flexWrap: 'wrap', marginBottom: 9 }}>
+            <div style={{ fontSize: 13, fontWeight: 650 }}>Expected route plan for {fmt(result.totalPages)} pages</div>
+            <div style={{ fontSize: 11, color: 'var(--text-dim)' }}>{supervisorModel.name} → supervisor · {detailModel.name} → details</div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(132px, 1fr))', gap: 7, marginBottom: 12 }}>
+            <ResultCard label="Model cost" value={currency(result.total, 4)} />
+            <ResultCard label="Input tokens" value={fmt(result.totalInputTokens)} />
+            <ResultCard label="Output tokens" value={fmt(result.totalOutputTokens)} />
+            <ResultCard label="Detail delegations" value={fmt(result.detailPages)} detail={`${fmt(result.elementsPages)} Elements · ${fmt(result.visionPages)} vision`} />
+          </div>
+          <RouteSummary plan={result} />
+        </div>
+      ) : (
+        <div className="card" style={{ padding: 24, textAlign: 'center', color: 'var(--text-dim)', fontSize: 12 }}>
+          Tune the expected routing rates, then calculate the conditional run plan.
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function PricingCalculator() {
   const [config, setConfig] = useState(null)
   const [tab, setTab] = useState('basic')
@@ -405,27 +541,29 @@ export default function PricingCalculator() {
 
   useEffect(() => {
     fetch('/api/pricing-config')
-      .then(r => r.json())
+      .then(response => response.json())
       .then(setConfig)
       .catch(() => setConfig(null))
       .finally(() => setLoading(false))
   }, [])
 
-  if (loading) return <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)' }}>Loading pricing config...</div>
-  if (!config) return <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)' }}>Failed to load pricing config</div>
+  if (loading) return <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)' }}>Loading pricing catalog...</div>
+  if (!config) return <div className="card" style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)' }}>Failed to load the pricing catalog</div>
 
   return (
     <div>
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 3 }}>Pricing planner</div>
+        <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
+          Forecast conditional BADGERS processing with prices from the currently deployed model catalog.
+        </div>
+      </div>
       <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-        <button onClick={() => setTab('basic')}
-          className={tab === 'basic' ? 'tab-active' : ''}
-          style={{ fontSize: 12 }}>
-          📊 Basic Calculator
+        <button onClick={() => setTab('basic')} className={tab === 'basic' ? 'tab-active' : ''} style={{ fontSize: 12 }}>
+          Document planning estimate
         </button>
-        <button onClick={() => setTab('advanced')}
-          className={tab === 'advanced' ? 'tab-active' : ''}
-          style={{ fontSize: 12 }}>
-          🔬 Advanced Calculator
+        <button onClick={() => setTab('advanced')} className={tab === 'advanced' ? 'tab-active' : ''} style={{ fontSize: 12 }}>
+          Run-plan estimator
         </button>
       </div>
       {tab === 'basic' ? <BasicCalculator config={config} /> : <AdvancedCalculator config={config} />}
