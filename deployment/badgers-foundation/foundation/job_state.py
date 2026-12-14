@@ -289,6 +289,7 @@ def create_job(
     reason: str = "",
     owner_sub: str = "",
     user_name: str = "",
+    tool_scope: dict[str, Any] | None = None,
 ) -> None:
     """Create the job-level ('orchestrator') row if it does not already exist."""
     if not (enabled() and job_id):
@@ -312,6 +313,11 @@ def create_job(
     ):
         if val:
             item[attr] = val
+    if tool_scope:
+        # The runtime has already reduced this to bounded, non-sensitive audit
+        # metadata. Keep it only on the job-level row: it applies to the turn,
+        # not to every specialist subtask the turn creates.
+        item["tool_scope"] = tool_scope
 
     try:
         _table().put_item(

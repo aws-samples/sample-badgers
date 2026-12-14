@@ -103,3 +103,39 @@ def test_normalize_enabled_tools() -> None:
     assert ts.normalize_enabled_tools([" a ", "a", "", 3, None, "b"]) == ["a", "b"]
     assert ts.normalize_enabled_tools(["x" * 129]) == []
     assert len(ts.normalize_enabled_tools([f"t{i}" for i in range(500)])) == ts.MAX_ENABLED_TOOLS
+
+
+def test_normalize_audit_override_keeps_only_the_bounded_chat_selection() -> None:
+    assert ts.normalize_audit_override(None) is None
+    assert ts.normalize_audit_override({"source": "other", "mode": "all"}) is None
+    assert ts.normalize_audit_override({"source": "chat_ui", "mode": "restricted", "enabled_targets": []}) is None
+    assert ts.normalize_audit_override({"source": "chat_ui", "mode": "all", "enabled_targets": ["ignored"]}) == {
+        "source": "chat_ui",
+        "mode": "all",
+    }
+    assert ts.normalize_audit_override({
+        "source": "chat_ui",
+        "mode": "restricted",
+        "enabled_targets": [" table ", "table", "elements"],
+    }) == {
+        "source": "chat_ui",
+        "mode": "restricted",
+        "enabled_targets": ["table", "elements"],
+    }
+
+
+def test_effective_audit_scope_records_runtime_availability_not_only_browser_request() -> None:
+    requested = ts.normalize_audit_override({
+        "source": "chat_ui",
+        "mode": "restricted",
+        "enabled_targets": ["table", "retired"],
+    })
+    assert ts.effective_audit_scope(requested, TOOLS, ts.filter_tools(TOOLS, ["table"]), config_release="releases/abc/") == {
+        "version": 1,
+        "source": "chat_ui",
+        "requested_mode": "restricted",
+        "requested_targets": ["table", "retired"],
+        "effective_targets": ["table"],
+        "unavailable_requested_targets": ["retired"],
+        "config_release": "releases/abc",
+    }

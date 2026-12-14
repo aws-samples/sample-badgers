@@ -54,6 +54,59 @@ def normalize_enabled_tools(raw: Any) -> Optional[list[str]]:
     return cleaned
 
 
+def normalize_audit_override(raw: Any) -> dict[str, Any] | None:
+    """Return the bounded, server-originated Chat selection safe for a job row.
+
+    This records the operator's available-tool scope for reproducibility. It is
+    not an authorization decision and deliberately excludes prompts, Gateway
+    tool names, and a redundant disabled-tool list.
+    """
+    if not isinstance(raw, dict) or raw.get("source") != "chat_ui":
+        return None
+    mode = raw.get("mode")
+    if mode == "all":
+        return {"source": "chat_ui", "mode": "all"}
+    if mode != "restricted":
+        return None
+    enabled = normalize_enabled_tools(raw.get("enabled_targets"))
+    if not enabled:
+        return None
+    return {
+        "source": "chat_ui",
+        "mode": "restricted",
+        "enabled_targets": enabled,
+    }
+
+
+def effective_audit_scope(
+    requested: dict[str, Any] | None,
+    all_tools: Sequence[Any],
+    available_tools: Sequence[Any],
+    *,
+    config_release: str = "",
+) -> dict[str, Any] | None:
+    """Snapshot the tool targets the runtime actually made available this turn."""
+    if requested is None:
+        return None
+    requested_targets = (
+        target_names(all_tools)
+        if requested["mode"] == "all"
+        else list(requested["enabled_targets"])
+    )
+    effective_targets = target_names(available_tools)
+    result: dict[str, Any] = {
+        "version": 1,
+        "source": requested["source"],
+        "requested_mode": requested["mode"],
+        "requested_targets": requested_targets,
+        "effective_targets": effective_targets,
+        "unavailable_requested_targets": sorted(set(requested_targets) - set(effective_targets)),
+    }
+    if config_release:
+        result["config_release"] = config_release.rstrip("/")
+    return result
+
+
 def filter_tools(tools: Sequence[Any], enabled: Optional[Iterable[str]]) -> list[Any]:
     """Keep only tools whose Gateway target is in ``enabled``.
 

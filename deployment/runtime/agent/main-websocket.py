@@ -546,6 +546,7 @@ class JobTrackingHook:
         actor_id: str = "local",
         user_name: str = "local",
         operation_id: str = "",
+        tool_scope: dict[str, Any] | None = None,
     ) -> None:
         self.doc_id = doc_id
         self.session_id = session_id
@@ -556,6 +557,7 @@ class JobTrackingHook:
         # subtask records and the operation manifest describe one durable run.
         self.operation_id = operation_id
         self.job_id = operation_id
+        self.tool_scope = tool_scope
 
         if job_state is None and not JobTrackingHook._warned_unavailable:
             JobTrackingHook._warned_unavailable = True
@@ -612,6 +614,7 @@ class JobTrackingHook:
                 reason=f"first specialist tool call: {tool_name}",
                 owner_sub=self.actor_id,
                 user_name=self.user_name,
+                tool_scope=self.tool_scope,
             )
 
         # The executor reads tool_use back off the event after callbacks run, so
@@ -1287,6 +1290,7 @@ async def stream_agent_events(
     doc_id: str = "",
     operation_id: str = "",
     enabled_tools: Optional[list[str]] = None,
+    tool_override: dict[str, Any] | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream agent events as they occur.
 
@@ -1312,6 +1316,12 @@ async def stream_agent_events(
     # The cached Gateway list stays whole; each turn gets a narrowed copy, so the
     # agent cannot see or call a tool the operator unchecked.
     tools = tool_selection.filter_tools(warm.tools, enabled_tools)
+    tool_scope = tool_selection.effective_audit_scope(
+        tool_override,
+        warm.tools,
+        tools,
+        config_release=os.environ.get("CONFIG_PREFIX", ""),
+    )
     override_block = tool_selection.build_override_block(warm.tools, tools)
     if (
         enabled_tools is not None
@@ -1370,6 +1380,7 @@ Include session_id: "{runtime_session_id}" in ALL tool calls."""
         actor_id=actor_id,
         user_name=user_name,
         operation_id=operation_id,
+        tool_scope=tool_scope,
     )
 
     # Create agent
@@ -1876,6 +1887,7 @@ async def websocket_handler(websocket, context) -> None:
             doc_id = str(data.get("doc_id") or "")
             # None = every tool; a list = only those Gateway targets this turn.
             enabled_tools = tool_selection.normalize_enabled_tools(data.get("enabled_tools"))
+            tool_override = tool_selection.normalize_audit_override(data.get("tool_override"))
 
             log(f"Session: {session_id}, Query: {query[:100]}...")
 
@@ -1919,6 +1931,7 @@ async def websocket_handler(websocket, context) -> None:
                             runtime_session_id=runtime_session_id,
                             doc_id=doc_id,
                             enabled_tools=enabled_tools,
+                            tool_override=tool_override,
                         ),
                         websocket.send_json,
                         on_client_gone=lambda exc: log(
