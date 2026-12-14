@@ -515,6 +515,14 @@ layer: the native spine is retained as evidence, but Vision must read the scanne
 page's script, figures, and visual structure. The result is correlated with any
 retained native evidence rather than becoming a separate OCR spine.
 
+Before that route is chosen, the processor records a lightweight, local native-text
+plausibility signal with `pygarble`. Its symbol/script checks apply to every language;
+its English Markov check is used only for predominantly Latin text, so Persian and
+other non-Latin pages are not rejected merely for their script. The signal is routing
+evidence, not a model result or alternate extractor: repeated garbled lines escalate a
+page with native visual objects to `hybrid` (or a text-only page to `vision_ai`), while
+the original native text remains attributable evidence.
+
 Each run also retains a schema-validated, deterministic PDF evidence artifact. It records
 document metadata, permissions/encryption state, outline, page labels, embedded-file
 metadata and optional-content metadata; and, for each page, page boxes/rotation, text

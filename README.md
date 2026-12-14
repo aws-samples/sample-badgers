@@ -64,7 +64,9 @@ capability boundary that matches how you plan to use BADGERS.
   handwriting, and layout.
 - **Routes work to the right specialist.** An agent or your own application
   invokes focused document-analysis tools instead of treating every page as
-  undifferentiated text.
+  undifferentiated text. PDF intake keeps trustworthy native structure, but
+  locally detects garbled text layers and escalates scanned or visually
+  meaningful pages to Vision.
 - **Produces traceable results.** Outputs, configuration releases, model
   selection, and work state are kept together so a result can be reviewed and
   reproduced. Native PDF, DOCX, PPTX, and XLSX output is a schema-validated,

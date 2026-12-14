@@ -921,6 +921,11 @@
           <code>process_docx_tool</code>, <code>.pptx</code> to <code>process_pptx_tool</code>, <code>.xlsx</code> to
           <code>process_xlsx_tool</code> (only when the Workbook Analysis pack is selected), <code>.pdf</code> to
           <code>process_native_pdf_tool</code>, and images to <code>pdf_to_images_converter</code>.</li>
+        <li><strong>PDF text-integrity gate.</strong> <code>native_pdf_processor</code> applies local
+          <code>pygarble</code> symbol/script checks to its extracted text and uses its English Markov check only for
+          predominantly Latin text. Repeated flagged lines are bounded routing evidence: native text stays attributable,
+          but a page with visual objects becomes <code>hybrid</code> and a text-only unusable page becomes
+          <code>vision_ai</code>. No SageMaker or Bedrock model is invoked for this gate.</li>
         <li><strong>Workflow templates.</strong> <code>native-docx-analysis</code>, <code>native-pptx-analysis</code>,
           and <code>native-xlsx-analysis</code> each invoke their single processor and write a private result artifact.
           If a request omits the workflow ID, it is chosen from the source content type; an explicit workflow ID always

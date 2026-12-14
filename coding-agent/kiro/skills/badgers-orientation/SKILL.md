@@ -66,7 +66,10 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
 - **Native-first intake.** `document_intake_router` inspects the source and picks
   native processors (PDF/DOCX/PPTX/XLSX) or OCR/vision fallback. A PDF page dominated
   by one embedded raster is a visual page even when it exposes an OCR/text layer: retain
-  its native spine, then route it through hybrid Vision analysis.
+  its native spine, then route it through hybrid Vision analysis. The native PDF processor
+  also records a local `pygarble` text-plausibility signal: symbol/script checks apply to
+  every language, while its English Markov check is Latin-only. Repeated garbled lines
+  are routing evidence, never a replacement for the source text.
 - **Visual-guide documentation has two role-specific paths.** The static guides
   under `docs/html/visuals/` share a Business / Developer role switch. Keep
   both paths coherent when changing a guide; use the shared CSS and JavaScript

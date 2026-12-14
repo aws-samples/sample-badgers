@@ -86,7 +86,7 @@
           <h2>PDF — supplier invoice with a scanned exception note</h2>
           <p><strong>Scenario:</strong> An invoice has a digital text layer, line-item table, totals, and a handwritten “review tax” note beside the total. The question is: “What is due, and does the note change the approval outcome?”</p>
           <div class="scenario-grid">
-            <div class="fact"><b>Native parse sees</b><span>When a reliable text layer exists: text, coordinates, fonts, images, vector objects, and tagged structure. A scan without that layer begins as a rendered page and classification evidence.</span></div>
+            <div class="fact"><b>Native parse sees</b><span>When a reliable text layer exists: text, coordinates, fonts, images, vector objects, and tagged structure. A local text-integrity gate identifies a garbled OCR layer without translating it; a scan without reliable text begins as a rendered page and classification evidence.</span></div>
             <div class="fact"><b>Canonical spine</b><span>A trustworthy native page can remain <code>native_pdf</code>. A scanned or visually meaningful page receives the existing full-text, elements, and correlation canonical spine.</span></div>
             <div class="fact"><b>Conditional enrichment</b><span>For visual ambiguity, the page can collect fast sentinel evidence, bounded OCR hints, and selective details analysis before correlation; none replaces the canonical result on its own.</span></div>
             <div class="fact"><b>Useful answer</b><span>“USD 4,218.72 is due; the handwritten note requests a tax review, so approval remains pending,” with the total and note evidence kept distinct.</span></div>

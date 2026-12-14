@@ -520,8 +520,8 @@
             chips: ["native + sentinel: parallel", "mixed visual signals", "bounded page budget"]
           },
           native: {
-            text: "Native PDF processing retains selectable text and coordinates. The sentinel identifies chart, formula, code, and photo regions whose visual meaning is not covered by that text layer.",
-            chips: ["native agrees on text", "semantic gaps found", "regions → delegate"]
+            text: "Native PDF processing retains selectable text and coordinates, while a local text-integrity gate marks a garbled layer as unreliable without replacing it. The sentinel identifies chart, formula, code, and photo regions whose visual meaning is not covered by that text layer.",
+            chips: ["native text quality", "semantic gaps found", "regions → delegate"]
           },
           details: {
             text: "The existing runtime reasons over the selected regions and chooses only tools that close observable gaps. It can stop before using every permitted tool.",

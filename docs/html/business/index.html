@@ -1667,7 +1667,9 @@
           <p>The native PDF processor inspects each page’s text, coordinates, image/vector objects, and tagged
             structure. It creates an explainable page plan: a digitally readable page can remain
             <code>native_pdf</code>; an image-only page enters vision; a page with usable text plus visual meaning becomes
-            <code>hybrid</code>; and a page that needs visual interpretation follows the vision workflow.</p>
+            <code>hybrid</code>; and a page that needs visual interpretation follows the vision workflow. A small local
+            text-integrity check also catches a garbled OCR layer on a scanned page; it preserves that source evidence
+            but asks Vision to read the page rather than treating nonsense as reliable text.</p>
           <div class="pipeline pdf-flow" aria-label="PDF inspect, route, and vision flow">
             <div class="pipeline-node inspect"><b>1 · Inspect</b><span>Read native text, coordinates, tagged structure,
                 images, and vector objects before rasterizing.</span></div>
