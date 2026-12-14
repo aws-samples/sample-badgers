@@ -1438,6 +1438,12 @@ def _run_profile(job_records: list[dict[str, Any]], finished_at: str) -> dict[st
         if record.get("subtask_id") == "orchestrator":
             started_run = started or started_run
             continue
+        # A native PDF processor creates a lightweight row for each page to retain
+        # page-owned evidence. Those rows are produced inside one document-level
+        # invocation; they are not separate processor calls and would otherwise
+        # make the timeline look like the agent fanned out to every page.
+        if _is_native_page_evidence_record(record):
+            continue
         if started is None:
             continue
         completed = _parse_time(record.get("completed_at"))
@@ -1522,7 +1528,67 @@ def _run_profile(job_records: list[dict[str, Any]], finished_at: str) -> dict[st
     }
 
 
-def _execution_counts(job_records: list[dict[str, Any]]) -> dict[str, int]:
+def _page_number_for_record(record: dict[str, Any]) -> str:
+    """Return a normalized page number when a subtask is page-scoped."""
+    match = re.search(r"(?:#|:)page_(\d+)$", str(record.get("subtask_id") or ""))
+    return str(int(match.group(1))) if match else ""
+
+
+def _is_native_page_evidence_record(record: dict[str, Any]) -> bool:
+    """True for a native processor's per-page evidence row, not a new invocation."""
+    specialist = str(record.get("specialist") or "")
+    subtask = str(record.get("subtask_id") or "")
+    return specialist in _NATIVE_STEPS and subtask.startswith(f"{specialist}:page_")
+
+
+def _execution_summary(job_records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Classify job tracking rows for a human-readable execution summary."""
+    pages: dict[str, dict[str, int]] = {}
+    processor_invocations = 0
+    native_page_evidence_records = 0
+    orchestration_records = 0
+    document_processor_invocations = 0
+
+    for record in job_records:
+        subtask = str(record.get("subtask_id") or "")
+        if subtask == "orchestrator":
+            orchestration_records += 1
+            continue
+        page_number = _page_number_for_record(record)
+        if _is_native_page_evidence_record(record):
+            native_page_evidence_records += 1
+            if page_number:
+                page = pages.setdefault(
+                    page_number,
+                    {"processor_invocations": 0, "native_page_evidence_records": 0},
+                )
+                page["native_page_evidence_records"] += 1
+            continue
+
+        attempts = len(_attempts_for(record))
+        processor_invocations += attempts
+        if page_number:
+            page = pages.setdefault(
+                page_number,
+                {"processor_invocations": 0, "native_page_evidence_records": 0},
+            )
+            page["processor_invocations"] += attempts
+        else:
+            document_processor_invocations += attempts
+
+    return {
+        "processor_invocations": processor_invocations,
+        "native_page_evidence_records": native_page_evidence_records,
+        "orchestration_records": orchestration_records,
+        "document_processor_invocations": document_processor_invocations,
+        "pages": [
+            {"page_number": page_number, **counts}
+            for page_number, counts in sorted(pages.items(), key=lambda item: int(item[0]))
+        ],
+    }
+
+
+def _execution_counts(job_records: list[dict[str, Any]]) -> dict[str, Any]:
     """Invocation, complete, failed and retried counts for the report.
 
     Counted per attempt, so a failure that was retried still shows as one failure and one
@@ -1551,6 +1617,7 @@ def _execution_counts(job_records: list[dict[str, Any]]) -> dict[str, int]:
             if attempt["status"] == "FAILED"
         ),
         "retried_count": sum(1 for _, attempts in tracked if len(attempts) > 1),
+        "execution_summary": _execution_summary(job_records),
     }
 
 

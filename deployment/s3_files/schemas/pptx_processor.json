@@ -1,7 +1,7 @@
 [
   {
     "name": "process_pptx_tool",
-    "description": "Native-first PowerPoint processor. Plan mode reads every slide's objects (text, tables, charts, SmartArt, equations, shapes and connectors with their positions and stacking order, pictures with alt text) into schema-valid BADGERS spines plus per-slide routes, a hidden-slide roll-up and the template text. Plan mode also describes each visible picture from its original image bytes (bounded, parallel Vision calls), so a slide whose pictures were analyzed stays native_pptx. Render mode creates one image per explicitly selected slide number, cropped to the slide's vision_region when it has one, and returns picture_hints (the author's alt text) for each picture not already analyzed.",
+    "description": "Native-first PowerPoint processor. Plan mode reads every slide's objects (text, tables, charts, SmartArt, equations, shapes and connectors with their positions and stacking order, pictures with alt text) into schema-valid canonical BADGERS slide spines plus per-slide routes, a hidden-slide roll-up and the template text. Plan mode also describes each visible picture from its original image bytes (bounded, parallel Vision calls), so a slide whose pictures were analyzed stays native_pptx. Render mode creates one image per explicitly selected slide number, cropped to the slide's vision_region when it has one, and returns picture_hints (the author's alt text) for each picture not already analyzed.",
     "inputSchema": {
       "type": "object",
       "properties": {

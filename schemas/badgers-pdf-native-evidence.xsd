@@ -1,0 +1,425 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  BADGERS PDF Native Evidence Schema v1.0
+
+  Deterministic evidence read from a PDF object model. This vocabulary does
+  not infer visual meaning and never contains rasterized page content. It is
+  imported by badgers-content-tree.xsd and can also validate the durable
+  document-level PDF evidence artifact written by native_pdf_processor.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="https://github.com/aws-samples/sample-badgers/schemas/native-pdf-evidence"
+           xmlns:pdf="https://github.com/aws-samples/sample-badgers/schemas/native-pdf-evidence"
+           elementFormDefault="qualified">
+
+  <xs:element name="document_evidence" type="pdf:DocumentEvidenceType"/>
+  <xs:element name="page_evidence" type="pdf:PageEvidenceType"/>
+
+  <xs:complexType name="RectType">
+    <xs:attribute name="x0" type="xs:decimal" use="required"/>
+    <xs:attribute name="y0" type="xs:decimal" use="required"/>
+    <xs:attribute name="x1" type="xs:decimal" use="required"/>
+    <xs:attribute name="y1" type="xs:decimal" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="PointType">
+    <xs:attribute name="x" type="xs:decimal" use="required"/>
+    <xs:attribute name="y" type="xs:decimal" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="MatrixType">
+    <xs:attribute name="a" type="xs:decimal" use="required"/>
+    <xs:attribute name="b" type="xs:decimal" use="required"/>
+    <xs:attribute name="c" type="xs:decimal" use="required"/>
+    <xs:attribute name="d" type="xs:decimal" use="required"/>
+    <xs:attribute name="e" type="xs:decimal" use="required"/>
+    <xs:attribute name="f" type="xs:decimal" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="DocumentMetadataType">
+    <xs:all>
+      <xs:element name="format" type="xs:string" minOccurs="0"/>
+      <xs:element name="title" type="xs:string" minOccurs="0"/>
+      <xs:element name="author" type="xs:string" minOccurs="0"/>
+      <xs:element name="subject" type="xs:string" minOccurs="0"/>
+      <xs:element name="keywords" type="xs:string" minOccurs="0"/>
+      <xs:element name="creator" type="xs:string" minOccurs="0"/>
+      <xs:element name="producer" type="xs:string" minOccurs="0"/>
+      <xs:element name="creation_date" type="xs:string" minOccurs="0"/>
+      <xs:element name="modification_date" type="xs:string" minOccurs="0"/>
+      <xs:element name="trapped" type="xs:string" minOccurs="0"/>
+      <xs:element name="encryption" type="xs:string" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+
+  <xs:complexType name="DocumentEvidenceType">
+    <xs:sequence>
+      <xs:element name="document_properties">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="metadata" type="pdf:DocumentMetadataType" minOccurs="0"/>
+            <xs:element name="mark_info" minOccurs="0">
+              <xs:complexType>
+                <xs:attribute name="marked" type="xs:boolean" use="optional"/>
+                <xs:attribute name="user_properties" type="xs:boolean" use="optional"/>
+                <xs:attribute name="suspects" type="xs:boolean" use="optional"/>
+              </xs:complexType>
+            </xs:element>
+            <xs:element name="permissions_bitmask" minOccurs="0" type="xs:integer"/>
+          </xs:sequence>
+          <xs:attribute name="page_count" type="xs:nonNegativeInteger" use="required"/>
+          <xs:attribute name="is_form_pdf" type="xs:boolean" use="required"/>
+          <xs:attribute name="is_encrypted" type="xs:boolean" use="required"/>
+          <xs:attribute name="tagged_structure" type="xs:boolean" use="required"/>
+          <xs:attribute name="needs_password" type="xs:boolean" use="required"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="outlines" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="outline" maxOccurs="unbounded">
+            <xs:complexType>
+              <xs:attribute name="level" type="xs:positiveInteger" use="required"/>
+              <xs:attribute name="title" type="xs:string" use="required"/>
+              <xs:attribute name="page" type="xs:integer" use="optional"/>
+              <xs:attribute name="kind" type="xs:string" use="optional"/>
+              <xs:attribute name="target" type="xs:string" use="optional"/>
+              <xs:attribute name="collapsed" type="xs:boolean" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="page_labels" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="label_rule" maxOccurs="unbounded">
+            <xs:complexType>
+              <xs:attribute name="start_page" type="xs:nonNegativeInteger" use="required"/>
+              <xs:attribute name="style" type="xs:string" use="optional"/>
+              <xs:attribute name="prefix" type="xs:string" use="optional"/>
+              <xs:attribute name="first_page_number" type="xs:integer" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="embedded_files" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="embedded_file" maxOccurs="unbounded">
+            <xs:complexType>
+              <xs:attribute name="name" type="xs:string" use="required"/>
+              <xs:attribute name="filename" type="xs:string" use="optional"/>
+              <xs:attribute name="unicode_filename" type="xs:string" use="optional"/>
+              <xs:attribute name="description" type="xs:string" use="optional"/>
+              <xs:attribute name="size" type="xs:nonNegativeInteger" use="optional"/>
+              <xs:attribute name="length" type="xs:nonNegativeInteger" use="optional"/>
+              <xs:attribute name="creation_date" type="xs:string" use="optional"/>
+              <xs:attribute name="modification_date" type="xs:string" use="optional"/>
+              <xs:attribute name="checksum" type="xs:string" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="optional_content_groups" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="group" maxOccurs="unbounded">
+            <xs:complexType>
+              <xs:attribute name="xref" type="xs:integer" use="required"/>
+              <xs:attribute name="name" type="xs:string" use="optional"/>
+              <xs:attribute name="intent" type="xs:string" use="optional"/>
+              <xs:attribute name="on" type="xs:boolean" use="optional"/>
+              <xs:attribute name="usage" type="xs:string" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="extraction_warnings" minOccurs="0">
+        <xs:complexType><xs:sequence><xs:element name="warning" type="xs:string" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="schema_version" type="xs:string" use="required"/>
+    <xs:attribute name="source_document" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="PageEvidenceType">
+    <xs:sequence>
+      <xs:element name="document_evidence_ref">
+        <xs:complexType><xs:attribute name="uri" type="xs:string" use="required"/></xs:complexType>
+      </xs:element>
+      <xs:element name="page_geometry">
+        <xs:complexType><xs:sequence>
+          <xs:element name="display_box" type="pdf:RectType"/>
+          <xs:element name="media_box" type="pdf:RectType"/>
+          <xs:element name="crop_box" type="pdf:RectType"/>
+          <xs:element name="art_box" type="pdf:RectType"/>
+          <xs:element name="bleed_box" type="pdf:RectType"/>
+          <xs:element name="trim_box" type="pdf:RectType"/>
+          <xs:element name="transformation_matrix" type="pdf:MatrixType"/>
+          <xs:element name="derotation_matrix" type="pdf:MatrixType"/>
+        </xs:sequence>
+        <xs:attribute name="rotation" type="xs:integer" use="required"/>
+        <xs:attribute name="label" type="xs:string" use="optional"/>
+      </xs:complexType>
+      </xs:element>
+      <xs:element name="text_blocks" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="text_block" maxOccurs="unbounded">
+            <xs:complexType><xs:sequence>
+              <xs:element name="bbox" type="pdf:RectType"/>
+              <xs:element name="line" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType><xs:sequence>
+                  <xs:element name="bbox" type="pdf:RectType"/>
+                  <xs:element name="span" minOccurs="0" maxOccurs="unbounded">
+                    <xs:complexType><xs:sequence>
+                      <xs:element name="bbox" type="pdf:RectType"/>
+                      <xs:element name="origin" type="pdf:PointType" minOccurs="0"/>
+                      <xs:element name="text" type="xs:string"/>
+                      <xs:element name="character" minOccurs="0" maxOccurs="unbounded">
+                        <xs:complexType><xs:sequence>
+                          <xs:element name="bbox" type="pdf:RectType"/>
+                          <xs:element name="origin" type="pdf:PointType"/>
+                        </xs:sequence>
+                        <xs:attribute name="index" type="xs:nonNegativeInteger" use="required"/>
+                        <xs:attribute name="value" type="xs:string" use="required"/>
+                        <xs:attribute name="synthetic" type="xs:boolean" use="optional"/>
+                        </xs:complexType>
+                      </xs:element>
+                    </xs:sequence>
+                    <xs:attribute name="index" type="xs:nonNegativeInteger" use="required"/>
+                    <xs:attribute name="font" type="xs:string" use="optional"/>
+                    <xs:attribute name="size" type="xs:decimal" use="optional"/>
+                    <xs:attribute name="flags" type="xs:integer" use="optional"/>
+                    <xs:attribute name="bidi" type="xs:integer" use="optional"/>
+                    <xs:attribute name="char_flags" type="xs:integer" use="optional"/>
+                    <xs:attribute name="color" type="xs:string" use="optional"/>
+                    <xs:attribute name="alpha" type="xs:integer" use="optional"/>
+                    <xs:attribute name="ascender" type="xs:decimal" use="optional"/>
+                    <xs:attribute name="descender" type="xs:decimal" use="optional"/>
+                    <xs:attribute name="character_count" type="xs:nonNegativeInteger" use="required"/>
+                    </xs:complexType>
+                  </xs:element>
+                </xs:sequence>
+                <xs:attribute name="index" type="xs:nonNegativeInteger" use="required"/>
+                <xs:attribute name="writing_mode" type="xs:integer" use="optional"/>
+                <xs:attribute name="direction_x" type="xs:decimal" use="optional"/>
+                <xs:attribute name="direction_y" type="xs:decimal" use="optional"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="number" type="xs:nonNegativeInteger" use="required"/>
+            <xs:attribute name="order" type="xs:nonNegativeInteger" use="required"/>
+            <xs:attribute name="flags" type="xs:integer" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="images" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="image" maxOccurs="unbounded">
+            <xs:complexType><xs:sequence>
+              <xs:element name="placement" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType><xs:sequence><xs:element name="bbox" type="pdf:RectType"/><xs:element name="matrix" type="pdf:MatrixType" minOccurs="0"/></xs:sequence></xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="xref" type="xs:integer" use="required"/>
+            <xs:attribute name="smask_xref" type="xs:integer" use="optional"/>
+            <xs:attribute name="width" type="xs:nonNegativeInteger" use="optional"/>
+            <xs:attribute name="height" type="xs:nonNegativeInteger" use="optional"/>
+            <xs:attribute name="bits_per_component" type="xs:integer" use="optional"/>
+            <xs:attribute name="colorspace" type="xs:string" use="optional"/>
+            <xs:attribute name="resource_name" type="xs:string" use="optional"/>
+            <xs:attribute name="filter" type="xs:string" use="optional"/>
+            <xs:attribute name="referencer_xref" type="xs:integer" use="optional"/>
+            <xs:attribute name="digest" type="xs:string" use="optional"/>
+            <xs:attribute name="mask_xref" type="xs:integer" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="vector_drawings" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="drawing" maxOccurs="unbounded">
+            <xs:complexType><xs:sequence>
+              <xs:element name="bbox" type="pdf:RectType"/>
+              <xs:element name="path_operation" type="pdf:PathOperationType" minOccurs="0" maxOccurs="unbounded"/>
+            </xs:sequence>
+            <xs:attribute name="sequence" type="xs:integer" use="optional"/>
+            <xs:attribute name="type" type="xs:string" use="optional"/>
+            <xs:attribute name="layer" type="xs:string" use="optional"/>
+            <xs:attribute name="fill" type="xs:string" use="optional"/>
+            <xs:attribute name="stroke" type="xs:string" use="optional"/>
+            <xs:attribute name="fill_opacity" type="xs:decimal" use="optional"/>
+            <xs:attribute name="stroke_opacity" type="xs:decimal" use="optional"/>
+            <xs:attribute name="line_width" type="xs:decimal" use="optional"/>
+            <xs:attribute name="line_cap" type="xs:string" use="optional"/>
+            <xs:attribute name="line_join" type="xs:string" use="optional"/>
+            <xs:attribute name="dashes" type="xs:string" use="optional"/>
+            <xs:attribute name="close_path" type="xs:boolean" use="optional"/>
+            <xs:attribute name="even_odd" type="xs:boolean" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="links" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="link" maxOccurs="unbounded">
+            <xs:complexType><xs:sequence><xs:element name="bbox" type="pdf:RectType"/></xs:sequence>
+              <xs:attribute name="kind" type="xs:integer" use="optional"/>
+              <xs:attribute name="uri" type="xs:string" use="optional"/>
+              <xs:attribute name="target_page" type="xs:integer" use="optional"/>
+              <xs:attribute name="target_point" type="xs:string" use="optional"/>
+              <xs:attribute name="target_file" type="xs:string" use="optional"/>
+              <xs:attribute name="named_destination" type="xs:string" use="optional"/>
+              <xs:attribute name="xref" type="xs:integer" use="optional"/>
+              <xs:attribute name="identifier" type="xs:string" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="annotations" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="annotation" maxOccurs="unbounded">
+            <xs:complexType><xs:sequence>
+              <xs:element name="bbox" type="pdf:RectType"/>
+              <xs:element name="vertex" type="pdf:PointType" minOccurs="0" maxOccurs="unbounded"/>
+              <xs:element name="popup_bbox" type="pdf:RectType" minOccurs="0"/>
+              <xs:element name="attachment" minOccurs="0">
+                <xs:complexType>
+                  <xs:attribute name="filename" type="xs:string" use="optional"/>
+                  <xs:attribute name="unicode_filename" type="xs:string" use="optional"/>
+                  <xs:attribute name="description" type="xs:string" use="optional"/>
+                  <xs:attribute name="size" type="xs:nonNegativeInteger" use="optional"/>
+                  <xs:attribute name="length" type="xs:nonNegativeInteger" use="optional"/>
+                  <xs:attribute name="creation_date" type="xs:string" use="optional"/>
+                  <xs:attribute name="modification_date" type="xs:string" use="optional"/>
+                  <xs:attribute name="checksum" type="xs:string" use="optional"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+            <xs:attribute name="type_code" type="xs:integer" use="optional"/>
+            <xs:attribute name="type_name" type="xs:string" use="optional"/>
+            <xs:attribute name="flags" type="xs:integer" use="optional"/>
+            <xs:attribute name="opacity" type="xs:decimal" use="optional"/>
+            <xs:attribute name="stroke_color" type="xs:string" use="optional"/>
+            <xs:attribute name="fill_color" type="xs:string" use="optional"/>
+            <xs:attribute name="has_popup" type="xs:boolean" use="optional"/>
+            <xs:attribute name="is_open" type="xs:boolean" use="optional"/>
+            <xs:attribute name="content" type="xs:string" use="optional"/>
+            <xs:attribute name="author" type="xs:string" use="optional"/>
+            <xs:attribute name="name" type="xs:string" use="optional"/>
+            <xs:attribute name="creation_date" type="xs:string" use="optional"/>
+            <xs:attribute name="modification_date" type="xs:string" use="optional"/>
+            <xs:attribute name="subject" type="xs:string" use="optional"/>
+            <xs:attribute name="identifier" type="xs:string" use="optional"/>
+            <xs:attribute name="border_width" type="xs:decimal" use="optional"/>
+            <xs:attribute name="border_style" type="xs:string" use="optional"/>
+            <xs:attribute name="border_dashes" type="xs:string" use="optional"/>
+            <xs:attribute name="blend_mode" type="xs:string" use="optional"/>
+            <xs:attribute name="language" type="xs:string" use="optional"/>
+            <xs:attribute name="line_ends" type="xs:string" use="optional"/>
+            <xs:attribute name="rotation" type="xs:integer" use="optional"/>
+            <xs:attribute name="in_reply_to_xref" type="xs:integer" use="optional"/>
+            <xs:attribute name="optional_content_xref" type="xs:integer" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="widgets" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="widget" maxOccurs="unbounded">
+            <xs:complexType><xs:sequence>
+              <xs:element name="bbox" type="pdf:RectType"/>
+              <xs:element name="choice_value" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+              <xs:element name="script" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType mixed="true">
+                  <xs:attribute name="event" type="xs:string" use="required"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+              <xs:attribute name="xref" type="xs:integer" use="optional"/>
+              <xs:attribute name="field_name" type="xs:string" use="optional"/>
+              <xs:attribute name="field_label" type="xs:string" use="optional"/>
+              <xs:attribute name="field_value" type="xs:string" use="optional"/>
+              <xs:attribute name="field_type" type="xs:integer" use="optional"/>
+              <xs:attribute name="field_type_name" type="xs:string" use="optional"/>
+              <xs:attribute name="field_flags" type="xs:integer" use="optional"/>
+              <xs:attribute name="field_display" type="xs:integer" use="optional"/>
+              <xs:attribute name="button_caption" type="xs:string" use="optional"/>
+              <xs:attribute name="is_signed" type="xs:boolean" use="optional"/>
+              <xs:attribute name="border_color" type="xs:string" use="optional"/>
+              <xs:attribute name="border_style" type="xs:string" use="optional"/>
+              <xs:attribute name="border_width" type="xs:decimal" use="optional"/>
+              <xs:attribute name="border_dashes" type="xs:string" use="optional"/>
+              <xs:attribute name="fill_color" type="xs:string" use="optional"/>
+              <xs:attribute name="text_color" type="xs:string" use="optional"/>
+              <xs:attribute name="text_font" type="xs:string" use="optional"/>
+              <xs:attribute name="text_font_size" type="xs:decimal" use="optional"/>
+              <xs:attribute name="text_max_length" type="xs:integer" use="optional"/>
+              <xs:attribute name="text_format" type="xs:integer" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="fonts" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="font" maxOccurs="unbounded">
+            <xs:complexType>
+              <xs:attribute name="xref" type="xs:integer" use="required"/>
+              <xs:attribute name="extension" type="xs:string" use="optional"/>
+              <xs:attribute name="type" type="xs:string" use="optional"/>
+              <xs:attribute name="base_font" type="xs:string" use="optional"/>
+              <xs:attribute name="resource_name" type="xs:string" use="optional"/>
+              <xs:attribute name="encoding" type="xs:string" use="optional"/>
+              <xs:attribute name="referencer_xref" type="xs:integer" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="xobjects" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="xobject" maxOccurs="unbounded">
+            <xs:complexType>
+              <xs:attribute name="xref" type="xs:integer" use="required"/>
+              <xs:attribute name="resource_name" type="xs:string" use="optional"/>
+              <xs:attribute name="invoker_xref" type="xs:integer" use="optional"/>
+              <xs:attribute name="bbox" type="xs:string" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="paint_operations" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="paint_operation" maxOccurs="unbounded">
+            <xs:complexType><xs:sequence><xs:element name="bbox" type="pdf:RectType"/></xs:sequence>
+              <xs:attribute name="sequence" type="xs:nonNegativeInteger" use="required"/>
+              <xs:attribute name="type" type="xs:string" use="required"/>
+              <xs:attribute name="layer" type="xs:string" use="optional"/>
+            </xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="extraction_warnings" minOccurs="0">
+        <xs:complexType><xs:sequence><xs:element name="warning" type="xs:string" maxOccurs="unbounded"/></xs:sequence></xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="page_number" type="xs:positiveInteger" use="required"/>
+    <xs:attribute name="tagged_structure" type="xs:boolean" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="PathOperationType">
+    <xs:sequence><xs:element name="argument" type="pdf:PathArgumentType" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+    <xs:attribute name="operator" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="PathArgumentType">
+    <xs:choice minOccurs="0">
+      <xs:element name="scalar" type="xs:string"/>
+      <xs:element name="point" type="pdf:PointType"/>
+      <xs:element name="rect" type="pdf:RectType"/>
+      <xs:element name="matrix" type="pdf:MatrixType"/>
+      <xs:element name="sequence" type="pdf:ArgumentSequenceType"/>
+    </xs:choice>
+    <xs:attribute name="position" type="xs:nonNegativeInteger" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="ArgumentSequenceType">
+    <xs:sequence><xs:element name="argument" type="pdf:PathArgumentType" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+  </xs:complexType>
+</xs:schema>

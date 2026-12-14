@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Deterministic DOCX page evidence emitted beside the canonical content tree. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="https://github.com/aws-samples/sample-badgers/schemas/native-docx-evidence"
+           xmlns:docx="https://github.com/aws-samples/sample-badgers/schemas/native-docx-evidence"
+           elementFormDefault="qualified">
+
+  <xs:element name="page_evidence" type="docx:PageEvidenceType"/>
+
+  <xs:complexType name="PageEvidenceType">
+    <xs:attribute name="page_number" type="xs:positiveInteger" use="required"/>
+    <xs:attribute name="block_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="heading_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="list_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="table_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="formula_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="drawing_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="page_break_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="unsupported_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="native_chart_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="relationship_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="embedded_image_count" type="xs:nonNegativeInteger" use="required"/>
+  </xs:complexType>
+</xs:schema>

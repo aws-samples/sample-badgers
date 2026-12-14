@@ -1201,9 +1201,11 @@ rm -rf poppler_build/ poppler-qpdf-layer.zip
 ```
 
 `native_pdf_processor` is built as a Lambda container alongside the other selected
-container specialists. Its PyMuPDF requirement has a supported lower bound rather than
-an upper-version cap, so routine dependency security updates are not constrained by the
-Lambda ZIP-and-layer size limit.
+container specialists. It bundles PyMuPDF and lxml with the BADGERS content-tree and
+PDF-native-evidence XSDs, so every emitted native PDF page spine and document-evidence
+artifact is schema-validated inside the image. Its PyMuPDF requirement has a supported
+lower bound rather than an upper-version cap, so routine dependency security updates are
+not constrained by the Lambda ZIP-and-layer size limit.
 
 ### Container Image Not Found
 

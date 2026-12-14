@@ -1,4 +1,6 @@
 import fitz
+from lxml import etree
+from pathlib import Path
 
 
 
@@ -88,3 +90,91 @@ def test_password_protected_pdf_is_detectable_before_page_analysis(tmp_path):
         assert bool(opened.needs_pass) is True
     finally:
         opened.close()
+
+
+def test_native_pdf_evidence_preserves_available_object_model_features(tmp_path, native_pdf):
+    """The typed evidence vocabulary must not regress to text and object counts only."""
+    path = tmp_path / "native-features.pdf"
+    document = fitz.open()
+    page = document.new_page(width=612, height=792)
+    page.insert_text((72, 72), "PDF native feature inventory", fontsize=16)
+    page.draw_rect(
+        fitz.Rect(100, 100, 180, 140),
+        color=(0, 0, 1),
+        fill=(0.5, 0.5, 0.5),
+        width=2,
+    )
+    page.insert_link(
+        {
+            "kind": fitz.LINK_URI,
+            "from": fitz.Rect(72, 80, 210, 96),
+            "uri": "https://example.com",
+        }
+    )
+    annotation = page.add_text_annot((220, 180), "Review native evidence")
+    annotation.update()
+    pixmap = fitz.Pixmap(fitz.csRGB, (0, 0, 2, 2), False)
+    pixmap.clear_with(0xFF00FF)
+    page.insert_image(fitz.Rect(250, 250, 300, 300), pixmap=pixmap)
+    widget = fitz.Widget()
+    widget.field_name = "approval"
+    widget.field_type = fitz.PDF_WIDGET_TYPE_TEXT
+    widget.field_value = "pending"
+    widget.rect = fitz.Rect(72, 320, 220, 350)
+    page.add_widget(widget)
+    document.set_toc([[1, "Inventory", 1]])
+    document.embfile_add("source.txt", b"native attachment", filename="source.txt")
+    document.save(path)
+    document.close()
+
+    reopened = fitz.open(path)
+    try:
+        tagged = native_pdf._has_tagged_structure(reopened)
+        document_evidence = native_pdf._analyze_document(
+            reopened, "s3://source/native-features.pdf", tagged
+        )
+        analysis = native_pdf._analyze_page(reopened[0], 1, tagged)
+    finally:
+        reopened.close()
+
+    evidence_xml = native_pdf._build_document_evidence_xml(document_evidence)
+    assert native_pdf._validate_document_evidence(evidence_xml)
+    assert "embedded_file" in evidence_xml
+    assert "outline" in evidence_xml
+
+    decision = native_pdf._decide_route(analysis)
+    spine_xml = native_pdf._build_native_spine(
+        analysis=analysis,
+        document_path="s3://source/native-features.pdf",
+        session_id="native-feature-test",
+        route=decision["route"],
+        decision=decision,
+        document_evidence_uri="s3://output/native_pdf/document_evidence.xml",
+    )
+
+    assert native_pdf._validate_native_spine(spine_xml, 1)
+    root = etree.fromstring(spine_xml.encode("utf-8"))
+    ns = {
+        "bct": "https://github.com/aws-samples/sample-badgers/schemas/content-tree",
+        "pdf": "https://github.com/aws-samples/sample-badgers/schemas/native-pdf-evidence",
+    }
+    assert root.xpath("count(.//pdf:text_block)", namespaces=ns) >= 1
+    assert root.xpath("count(.//pdf:character)", namespaces=ns) >= 1
+    assert root.xpath("count(.//pdf:image)", namespaces=ns) >= 1
+    assert root.xpath("count(.//pdf:drawing)", namespaces=ns) >= 1
+    assert root.xpath("count(.//pdf:link)", namespaces=ns) >= 1
+    assert root.xpath("count(.//pdf:annotation)", namespaces=ns) >= 1
+    assert root.xpath("count(.//pdf:widget)", namespaces=ns) >= 1
+    assert root.xpath("count(.//pdf:font)", namespaces=ns) >= 1
+    assert root.xpath("count(.//pdf:paint_operation)", namespaces=ns) >= 1
+
+
+def test_native_pdf_evidence_schema_has_no_untyped_wildcard_escape_hatch():
+    schema = (
+        Path(__file__).resolve().parents[3]
+        / "schemas"
+        / "badgers-pdf-native-evidence.xsd"
+    ).read_text(encoding="utf-8")
+
+    assert "xs:any" not in schema
+    assert "FieldType" not in schema

@@ -417,7 +417,7 @@ export default function Reports() {
       {manifest && <>
         <div className="card report-context">
           <span className="report-status">COMPLETE</span>
-          <div><b>{manifest.title}</b><small>{manifest.page_count} pages · {manifest.invocation_count} specialist invocations · {manifest.session_id} · {formatDate(manifest.created_at)}</small></div>
+          <div><b>{manifest.title}</b><small>{manifest.page_count} pages · {executionHeadline(manifest)} · {manifest.session_id} · {formatDate(manifest.created_at)}</small></div>
         </div>
         <div className="report-subtabs">
           {VIEW_TABS.map(([id, label]) => <button key={id} className={view === id ? 'tab-active' : ''} onClick={() => setView(id)}>{label}</button>)}
@@ -496,10 +496,11 @@ function elementBadges(element) {
 }
 
 function ReportOverview({ manifest, openPage }) {
+  const execution = executionSummary(manifest)
   return <>
     <div className="report-summary-grid">
       <div className="card report-summary"><span>ANALYSIS SUMMARY</span><h2>{manifest.title}</h2><p>{manifest.summary}</p><div className="report-chips"><i>{manifest.page_count} pages correlated</i><i>{manifest.specialist_count} unique specialists</i><i>{manifest.element_count} structured elements</i><i>Page spines retained</i></div></div>
-      <div className="card report-metrics"><Metric label="Pages" value={manifest.page_count} /><Metric label="Invocations" value={manifest.invocation_count} /><Metric label="Complete" value={manifest.complete_count} /><Metric label="Failed" value={manifest.failed_count} /></div>
+      <div className="card report-metrics"><Metric label="Pages" value={manifest.page_count} /><Metric label={execution ? 'Processor invocations' : 'Tracked invocations'} value={execution?.processor_invocations ?? manifest.invocation_count} />{execution && <><Metric label="Native page evidence" value={execution.native_page_evidence_records} /><Metric label="Orchestration records" value={execution.orchestration_records} /></>}<Metric label="Complete" value={manifest.complete_count} /><Metric label="Failed" value={manifest.failed_count} /></div>
     </div>
     <DeckSummary deck={manifest.deck_summary} />
     <div className="report-section-title">Document pages <span>Compare each analysis image with its canonical page spine</span></div>
@@ -792,6 +793,37 @@ function formatSeconds(value) {
 
 const formatCount = value => (typeof value === 'number' && Number.isFinite(value) ? value.toLocaleString() : '—')
 
+const plural = (count, singular, pluralForm = `${singular}s`) => `${count} ${count === 1 ? singular : pluralForm}`
+
+function executionSummary(manifest) {
+  const summary = manifest?.execution_summary
+  if (!summary || !Number.isFinite(summary.processor_invocations) || !Number.isFinite(summary.native_page_evidence_records) || !Number.isFinite(summary.orchestration_records)) return null
+  return summary
+}
+
+function executionHeadline(manifest) {
+  const summary = executionSummary(manifest)
+  if (!summary) return plural(manifest.invocation_count ?? 0, 'tracked invocation')
+  return [
+    plural(summary.processor_invocations, 'processor invocation'),
+    plural(summary.native_page_evidence_records, 'native page-evidence record'),
+    plural(summary.orchestration_records, 'orchestration record'),
+  ].join(' · ')
+}
+
+function pageExecution(summary, pageNumber) {
+  return (summary?.pages || []).find(entry => String(entry.page_number) === String(pageNumber)) || null
+}
+
+function pageExecutionText(summary, page) {
+  const execution = pageExecution(summary, page.page_number)
+  if (!execution) return plural(page.specialists?.length || 0, 'specialist')
+  return [
+    plural(execution.processor_invocations || 0, 'processor invocation'),
+    ...(execution.native_page_evidence_records ? [plural(execution.native_page_evidence_records, 'native page-evidence record')] : []),
+  ].join(' · ')
+}
+
 function ProfileTiles({ tiles }) {
   return <div className="report-profile-tiles">{tiles.map(([label, value]) => <div key={label}><label>{label}</label><b>{value}</b></div>)}</div>
 }
@@ -815,9 +847,10 @@ function RunTimeline({ run, prices }) {
     <h3>Run timeline</h3>
     <ProfileTiles tiles={tiles} />
     <p className="report-muted">Each step as its own job record shows it; steps can overlap. Kinds are assigned by step name. “Between steps” is wall time outside every recorded step: the orchestrating agent ran then, and its model calls and tokens are not itemized here.</p>
-    <table className="report-profile-table">
-      <thead><tr><th>Step</th><th>Kind</th><th>Start</th><th>Time</th><th>Calls</th><th>In</th><th>Out</th><th>LLM Cost</th><th /></tr></thead>
-      <tbody>{steps.map((step, index) => {
+    <div className="report-table-scroll" tabIndex="0" role="region" aria-label="Run timeline detail table">
+      <table className="report-profile-table">
+        <thead><tr><th>Step</th><th>Kind</th><th>Start</th><th>Time</th><th>Calls</th><th>In</th><th>Out</th><th>LLM Cost</th><th /></tr></thead>
+        <tbody>{steps.map((step, index) => {
         const left = scale ? Math.min(Math.max((step.offset_seconds || 0) / scale * 100, 0), 100) : 0
         const width = scale ? Math.min(Math.max((step.seconds || 0) / scale * 100, 0.8), 100 - left) : 0
         const kind = KIND_LABELS[step.kind] ? step.kind : 'other'
@@ -832,8 +865,9 @@ function RunTimeline({ run, prices }) {
           <CostCell cost={stepCosts[index]} />
           <td className="report-profile-bar"><div><i className={kind} style={{ left: `${left}%`, width: `${width}%` }} /></div></td>
         </tr>
-      })}</tbody>
-    </table>
+        })}</tbody>
+      </table>
+    </div>
   </div>
 }
 
@@ -940,17 +974,20 @@ function TimelineCard({ manifest, trace }) {
   return <div className="card report-audit-card">
     <h3>Timeline</h3>
     <ProfileTiles tiles={tiles} />
-    <div className="tlv">
-      <div className="tlv-lane tlv-phases"><span className="tlv-label">Phases</span><div className="tlv-track">{model.phases.map(phase => <i key={phase.name} title={`${phase.name}: ${phase.steps} step${phase.steps === 1 ? '' : 's'}, ${formatClock(phase.seconds)}`} style={{ left: `${phase.x0}%`, width: `${Math.max(phase.x1 - phase.x0, 0.8)}%` }}>{phase.name}</i>)}</div></div>
-      {model.lanes.map(lane => <div className="tlv-lane" key={lane.key}>
-        <span className="tlv-label">{lane.label}</span>
-        <div className="tlv-track" style={{ height: lane.rows * 14 + 2 }}>
-          {model.idle.map((gap, index) => <b key={index} className="tlv-idle" title={`${formatClock(gap.seconds)} idle, not counted`} style={{ left: `${gap.percent}%` }} />)}
-          {lane.items.map((item, index) => <i key={index} className={item.kind === 'turn' ? 'turn' : item.native ? 'native' : 'model'} title={item.tooltip} style={{ left: `${item.x0}%`, width: `${item.x1 - item.x0}%`, top: 2 + item.row * 14 }} />)}
-        </div>
-      </div>)}
-      <div className="tlv-lane tlv-axis"><span className="tlv-label" /><div className="tlv-track">{model.ticks.map(tick => <span key={tick.percent} style={{ left: `${tick.percent}%` }}>{tick.label}</span>)}</div></div>
+    <div className="tlv-scroll" tabIndex="0" role="region" aria-label="Timeline; scroll horizontally to inspect the full clock">
+      <div className="tlv tlv-canvas">
+        <div className="tlv-lane tlv-phases"><span className="tlv-label">Phases</span><div className="tlv-track">{model.phases.map(phase => <i key={phase.name} title={`${phase.name}: ${phase.steps} step${phase.steps === 1 ? '' : 's'}, ${formatClock(phase.seconds)}`} style={{ left: `${phase.x0}%`, width: `${Math.max(phase.x1 - phase.x0, 0.8)}%` }}>{phase.name}</i>)}</div></div>
+        {model.lanes.map(lane => <div className="tlv-lane" key={lane.key}>
+          <span className="tlv-label">{lane.label}</span>
+          <div className="tlv-track" style={{ height: lane.rows * 14 + 2 }}>
+            {model.idle.map((gap, index) => <b key={index} className="tlv-idle" title={`${formatClock(gap.seconds)} idle, not counted`} style={{ left: `${gap.percent}%` }} />)}
+            {lane.items.map((item, index) => <i key={index} className={item.kind === 'turn' ? 'turn' : item.native ? 'native' : 'model'} title={item.tooltip} style={{ left: `${item.x0}%`, width: `${item.x1 - item.x0}%`, top: 2 + item.row * 14 }} />)}
+          </div>
+        </div>)}
+        <div className="tlv-lane tlv-axis"><span className="tlv-label" /><div className="tlv-track">{model.ticks.map(tick => <span key={tick.percent} style={{ left: `${tick.percent}%` }}>{tick.label}</span>)}</div></div>
+      </div>
     </div>
+    <p className="tlv-scroll-hint">↔ Scroll horizontally to inspect the full clock.</p>
     <p className="report-muted">
       One clock from the first step. Each row is a page, so bars side by side ran at the same time. Hover a bar for its time, model calls, tokens and LLM Cost.
       {s.idle_seconds > 0 ? ` The dashed line marks idle time when nothing was running, such as waiting for a later message; ${formatClock(s.idle_seconds)} is left out of the clock.` : ''}
@@ -1024,9 +1061,10 @@ function AgentTimeline({ manifest, traceState }) {
       LLM Cost is an estimate: recorded tokens times list price per million tokens, per model. A step that calls no model is $0.00. A “+” means a model had no price or a call returned no usage, so the figure is a floor. Cache and discount pricing are not modelled.
     </p>
     {!trace.complete && <RecheckNote tries={tries} onCheck={checkAgain} />}
-    <table className="report-profile-table">
-      <thead><tr><th>Step</th><th>What</th><th>Start</th><th>Time</th><th>In</th><th>Out</th><th>LLM Cost</th><th>Inside the tool</th><th /></tr></thead>
-      <tbody>{(trace.events || []).map((event, index) => {
+    <div className="report-table-scroll" tabIndex="0" role="region" aria-label="Agent timeline detail table">
+      <table className="report-profile-table">
+        <thead><tr><th>Step</th><th>What</th><th>Start</th><th>Time</th><th>In</th><th>Out</th><th>LLM Cost</th><th>Inside the tool</th><th /></tr></thead>
+        <tbody>{(trace.events || []).map((event, index) => {
         const left = scale ? Math.min(Math.max(event.offset_seconds / scale * 100, 0), 100) : 0
         const width = scale ? Math.min(Math.max(event.seconds / scale * 100, 0.8), 100 - left) : 0
         const step = stepFor(event)
@@ -1043,8 +1081,9 @@ function AgentTimeline({ manifest, traceState }) {
           <td>{step ? `${formatSeconds(step.seconds)} in the step${step.usage?.calls ? ` · ${formatCount(step.usage.calls)} model calls · ${formatCount(step.usage.input_tokens)} in` : ''}` : '—'}</td>
           <td className="report-profile-bar"><div><i className={event.type} style={{ left: `${left}%`, width: `${width}%` }} /></div></td>
         </tr>
-      })}</tbody>
-    </table>
+        })}</tbody>
+      </table>
+    </div>
   </div>
 }
 
@@ -1063,6 +1102,7 @@ function RunProfile({ manifest }) {
 function AuditTrail({ manifest, documentSpine, openPage }) {
   const prices = useModelPrices()
   const traceState = useAgentTrace(manifest)
+  const execution = executionSummary(manifest)
   // Each recorded step counted once, however many pages list it. What no page lists (document-level
   // work such as intake, the report build or a deck-wide vision pass) is the run's total minus that.
   const seenAudit = new Set()
@@ -1077,5 +1117,5 @@ function AuditTrail({ manifest, documentSpine, openPage }) {
   const unpaged = pagedTotal && runTotal && (manifest.run_profile?.steps || []).length
     ? { ...runTotal, usd: Math.max(runTotal.usd - pagedTotal.usd, 0) }
     : null
-  return <div className="report-audit-grid"><div><div className="card report-audit-card"><h3>Overall execution</h3><div className="report-audit-stats"><Metric label="Invocations" value={manifest.invocation_count} /><Metric label="Complete" value={manifest.complete_count} /><Metric label="Failed" value={manifest.failed_count} /><Metric label="Retried" value={manifest.retried_count} /><Metric label="Page Spines" value={manifest.page_count} /></div></div><TimelineCard manifest={manifest} trace={traceState.trace} /><AgentTimeline manifest={manifest} traceState={traceState} /><RunProfile manifest={manifest} /><div className="card report-audit-card"><h3>Per-page breakdown</h3>{(manifest.pages || []).map((page, index) => <div className="report-audit-row" key={page.page_number}><b>P{page.page_number}</b><span>{page.specialists?.length || 0} specialists · {page.elements?.length || 0} elements · canonical page spine retained · <span title={costNote(pageCost(page, prices))}>LLM Cost {formatCost(pageCost(page, prices))}</span></span><button onClick={() => openPage(index)}>View →</button></div>)}{unpaged && <div className="report-audit-row"><b>Doc</b><span title={costNote(unpaged)}>Not tied to a page (intake, report build, deck-wide steps) · LLM Cost {formatCost(unpaged)}</span></div>}</div><div className="card report-audit-card"><h3>Document-wide correlated index</h3><pre className="report-code compact">{documentSpine}</pre></div></div><aside><div className="card report-audit-card"><h3>Run identity</h3><dl><dt>User</dt><dd>{manifest.user_name}</dd><dt>Session</dt><dd>{manifest.session_id}</dd><dt>Job</dt><dd>{manifest.job_id || manifest.report_id}</dd><dt>Document</dt><dd>{manifest.doc_id || '—'}</dd><dt>Generated</dt><dd>{formatDate(manifest.created_at)}</dd></dl></div><div className="card report-audit-card"><h3>Source</h3><p className="report-muted">{manifest.source_document_path}</p><h3>Specialists</h3><div className="report-chips">{(manifest.specialists || []).map(name => <i key={name}>{name}</i>)}</div></div></aside></div>
+  return <div className="report-audit-grid"><div><div className="card report-audit-card"><h3>Overall execution</h3><div className="report-audit-stats"><Metric label={execution ? 'Processor invocations' : 'Tracked invocations'} value={execution?.processor_invocations ?? manifest.invocation_count} />{execution && <><Metric label="Native page evidence" value={execution.native_page_evidence_records} /><Metric label="Orchestration records" value={execution.orchestration_records} /></>}<Metric label="Complete" value={manifest.complete_count} /><Metric label="Failed" value={manifest.failed_count} /><Metric label="Retried" value={manifest.retried_count} /><Metric label="Page Spines" value={manifest.page_count} /></div>{execution && <p className="report-muted">Processor invocations exclude native per-page evidence and the orchestration tracking row.</p>}</div><TimelineCard manifest={manifest} trace={traceState.trace} /><AgentTimeline manifest={manifest} traceState={traceState} /><RunProfile manifest={manifest} /><div className="card report-audit-card"><h3>Per-page breakdown</h3>{(manifest.pages || []).map((page, index) => <div className="report-audit-row" key={page.page_number}><b>P{page.page_number}</b><span>{pageExecutionText(execution, page)} · {page.elements?.length || 0} elements · canonical page spine retained · <span title={costNote(pageCost(page, prices))}>LLM Cost {formatCost(pageCost(page, prices))}</span></span><button onClick={() => openPage(index)}>View →</button></div>)}{unpaged && <div className="report-audit-row"><b>Doc</b><span title={costNote(unpaged)}>{execution?.document_processor_invocations ? `${plural(execution.document_processor_invocations, 'document-level processor invocation')} · ` : ''}Not tied to a page (intake, report build, deck-wide steps) · LLM Cost {formatCost(unpaged)}</span></div>}</div><div className="card report-audit-card"><h3>Document-wide correlated index</h3><pre className="report-code compact">{documentSpine}</pre></div></div><aside><div className="card report-audit-card"><h3>Run identity</h3><dl><dt>User</dt><dd>{manifest.user_name}</dd><dt>Session</dt><dd>{manifest.session_id}</dd><dt>Job</dt><dd>{manifest.job_id || manifest.report_id}</dd><dt>Document</dt><dd>{manifest.doc_id || '—'}</dd><dt>Generated</dt><dd>{formatDate(manifest.created_at)}</dd></dl></div><div className="card report-audit-card"><h3>Source</h3><p className="report-muted">{manifest.source_document_path}</p><h3>Specialists</h3><div className="report-chips">{(manifest.specialists || []).map(name => <i key={name}>{name}</i>)}</div></div></aside></div>
 }

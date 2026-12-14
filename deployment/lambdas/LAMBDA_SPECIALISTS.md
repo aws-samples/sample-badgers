@@ -512,6 +512,14 @@ the PDF’s selectable text and order are trustworthy, and returns a page plan:
 Pages without usable native text route directly to the visual workflow. The result is
 correlated with any retained native evidence rather than becoming a separate OCR spine.
 
+Each run also retains a schema-validated, deterministic PDF evidence artifact. It records
+document metadata, permissions/encryption state, outline, page labels, embedded-file
+metadata and optional-content metadata; and, for each page, page boxes/rotation, text
+blocks/lines/spans and font styling, image placements, vector paths, links, annotations,
+form widgets, fonts, XObjects and paint operations. It records native facts only: a
+native image object or vector path does not imply that BADGERS has inferred its visual
+meaning. Original embedded-file bytes are never copied into the evidence artifact.
+
 Password-protected PDFs are rejected during native intake with
 `PASSWORD_PROTECTED_PDF`; BADGERS does not solicit, retain, or attempt passwords.
 

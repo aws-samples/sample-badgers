@@ -1,7 +1,7 @@
 [
   {
     "name": "process_native_pdf_tool",
-    "description": "Inspect a PDF's native text, coordinates, image/vector objects, and tagged-PDF structure before rendering. Returns a page plan that routes each page to native_pdf, hybrid, or vision_ai and saves schema-valid native BADGERS spines for usable pages.",
+    "description": "Inspect a PDF's deterministic native object model before rendering: page geometry, text blocks/lines/spans and styling, image placements, vector paths, links, annotations, form widgets, fonts, XObjects, paint operations, tagged-PDF signals, and document evidence (metadata, outline, labels, embedded-file metadata, optional-content metadata, encryption and permissions). Returns a page plan that routes each page to native_pdf, hybrid, or vision_ai; valid page spines reference a schema-validated document-evidence artifact.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -29,7 +29,7 @@
       "properties": {
         "result": {
           "type": "string",
-          "description": "JSON page plan with routes, native fidelity, evidence, and native_output_uri for every page."
+          "description": "JSON page plan with routes, native fidelity, per-page feature counts, document_evidence_uri, and native_output_uri for every page."
         },
         "page_plan_uri": {
           "type": "string",

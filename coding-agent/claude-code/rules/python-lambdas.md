@@ -28,4 +28,8 @@ paths:
   `elements_specialist`, and allows image enhancement plus at most five analysis capabilities. Local OCR is nonblocking
   and must not decide whether Vision runs. Keep XLSX on `native-xlsx-analysis`: its processor adds bounded
   per-picture Vision evidence to the canonical native workbook result; it is not a page-oriented supervisor flow.
+- Native PDF, DOCX, PPTX, and XLSX adapters must emit the namespaced canonical content tree with the applicable strict
+  native-evidence extension, validate it against `schemas/badgers-content-tree.xsd` before returning it, and fail rather
+  than claiming schema validity from a URI or well-formed XML alone. Keep deterministic native facts out of the model-only
+  open-content slots; add the explicit schema type, staged container schema copy, representative fixture, and registry/docs update together.
 - Add focused tests under `deployment/tests/` for new helpers and error paths.

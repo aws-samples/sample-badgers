@@ -21,6 +21,7 @@ COPY requirements.txt ${LAMBDA_TASK_ROOT}/
 RUN pip install --no-cache-dir awslambdaric -r ${LAMBDA_TASK_ROOT}/requirements.txt
 
 COPY lambda_handler.py pptx_scene.py pptx_vision.py pptx_profile.py artifact_location.py ${LAMBDA_TASK_ROOT}/
+COPY schemas/ ${LAMBDA_TASK_ROOT}/schemas/
 COPY foundation/ ${LAMBDA_TASK_ROOT}/foundation/
 COPY config/ ${LAMBDA_TASK_ROOT}/config/
 

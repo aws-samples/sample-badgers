@@ -35,7 +35,7 @@
               },
               "canonical_spine_uri": {
                 "type": "string",
-                "description": "Schema-valid native PDF, DOCX, XLSX, PPTX, or visual correlation spine."
+                "description": "Canonical native PDF, DOCX, XLSX, or PPTX spine validated against the content-tree XSD, or a visual-correlation spine."
               },
               "source_image_path": {
                 "type": "string"

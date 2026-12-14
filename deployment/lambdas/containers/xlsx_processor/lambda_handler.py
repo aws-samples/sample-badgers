@@ -27,7 +27,7 @@ from visual_analysis import (
     summarize_visual_analysis,
 )
 from workbook_inspector import XlsxProcessingError, inspect_xlsx
-from xlsx_content_tree import _visual_id, build_xlsx_content_tree_xml
+from xlsx_content_tree import _visual_id, build_xlsx_content_tree_xml, validate_xlsx_content_tree
 
 
 logger = logging.getLogger()
@@ -296,15 +296,22 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         workbook_analysis_uri = _put_json(
             boto3.client("s3"), OUTPUT_BUCKET, f"{prefix}/workbook-analysis.json", inspection
         )
+        content_tree_xml = build_xlsx_content_tree_xml(
+            inspection,
+            source_document=document_path,
+            session_id=session_id,
+        )
+        schema_valid, schema_errors = validate_xlsx_content_tree(content_tree_xml)
+        if not schema_valid:
+            raise XlsxProcessingError(
+                "Canonical XLSX content tree failed schema validation: "
+                + "; ".join(schema_errors[:3])
+            )
         content_tree_uri = _put_xml(
             boto3.client("s3"),
             OUTPUT_BUCKET,
             f"{prefix}/content-tree.xml",
-            build_xlsx_content_tree_xml(
-                inspection,
-                source_document=document_path,
-                session_id=session_id,
-            ),
+            content_tree_xml,
         )
         job_state.mark_complete(job_id, subtask, content_tree_uri)
         result = {
@@ -323,6 +330,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
             "vision_analysis_status": visual_analysis["status"],
             # Why Vision did or did not run, so a failure is not visible only in S3.
             "vision_analysis": summarize_visual_analysis(visual_analysis),
+            "content_tree_schema_valid": True,
             "session_id": session_id,
         }
         return {

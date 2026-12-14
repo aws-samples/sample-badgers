@@ -362,6 +362,46 @@ def render_report(report: dict[str, Any], prices: Any = None) -> str:
     ``prices`` are per-million-token model prices for the LLM Cost figures; None shows them as unknown.
     """
     pages = report["pages"]
+    raw_execution = report.get("execution_summary")
+    execution = raw_execution if isinstance(raw_execution, dict) else None
+    if execution is not None:
+        try:
+            execution = {
+                "processor_invocations": int(execution["processor_invocations"]),
+                "native_page_evidence_records": int(execution["native_page_evidence_records"]),
+                "orchestration_records": int(execution["orchestration_records"]),
+                "document_processor_invocations": int(execution["document_processor_invocations"]),
+                "pages": execution.get("pages") if isinstance(execution.get("pages"), list) else [],
+            }
+        except (KeyError, TypeError, ValueError):
+            execution = None
+
+    def invocation_label(count: int) -> str:
+        return f"{count} processor invocation{'s' if count != 1 else ''}"
+
+    page_execution = {
+        str(entry.get("page_number")): entry
+        for entry in (execution or {}).get("pages", [])
+        if isinstance(entry, dict)
+    }
+
+    def page_execution_label(page: dict[str, Any]) -> str:
+        entry = page_execution.get(str(page["page_number"]))
+        if entry is None:
+            return f"{len(page['specialists'])} specialists"
+        try:
+            processor_count = int(entry.get("processor_invocations", 0))
+            native_evidence_count = int(entry.get("native_page_evidence_records", 0))
+        except (TypeError, ValueError):
+            return f"{len(page['specialists'])} specialists"
+        labels = [invocation_label(processor_count)]
+        if native_evidence_count:
+            labels.append(
+                f"{native_evidence_count} native page-evidence record"
+                f"{'s' if native_evidence_count != 1 else ''}"
+            )
+        return " · ".join(labels)
+
     deck_panel = _deck_panel_html(report)
     cards = "".join(_page_card(page, index) for index, page in enumerate(pages))
     page_costs = [llm_cost.merge([llm_cost.audit_cost(record, prices) for record in page["audit"]]) for page in pages]
@@ -386,13 +426,20 @@ def render_report(report: dict[str, Any], prices: Any = None) -> str:
             tokens_incomplete=run_total.tokens_incomplete,
         )
     audit_rows = "".join(
-        f"""<div class="audit-row"><b>P{_e(page['page_number'])}</b><span>{len(page['specialists'])} specialists · {len(page['elements'])} elements · page spine retained · <span title="{_e(llm_cost.cost_note(cost))}">LLM Cost {_e(llm_cost.format_cost(cost))}</span></span><button data-open="{index}">View →</button></div>"""
+        f"""<div class="audit-row"><b>P{_e(page['page_number'])}</b><span>{_e(page_execution_label(page))} · {len(page['elements'])} elements · page spine retained · <span title="{_e(llm_cost.cost_note(cost))}">LLM Cost {_e(llm_cost.format_cost(cost))}</span></span><button data-open="{index}">View →</button></div>"""
         for index, (page, cost) in enumerate(zip(pages, page_costs))
     )
+    document_execution = ""
+    if execution is not None:
+        document_count = execution["document_processor_invocations"]
+        document_execution = (
+            f"{invocation_label(document_count).replace('processor', 'document-level processor')} · "
+        )
     if unpaged is not None:
         audit_rows += (
             '<div class="audit-row"><b>Doc</b><span title="' + _e(llm_cost.cost_note(unpaged)) + '">Not tied to a page '
-            "(intake, report build, deck-wide steps) · LLM Cost " + _e(llm_cost.format_cost(unpaged)) + "</span><span></span></div>"
+            "(intake, report build, deck-wide steps) · " + document_execution + "LLM Cost "
+            + _e(llm_cost.format_cost(unpaged)) + "</span><span></span></div>"
         )
     document_spine = report.get("document_index") or build_document_index(report)
     run_profile_html = _run_profile_html(report, prices)
@@ -428,6 +475,7 @@ def render_report(report: dict[str, Any], prices: Any = None) -> str:
         .replace(">", "\\u003e")
     )
     css = r"""
+.tlv-scroll{overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;border:1px solid var(--border);border-radius:8px;scrollbar-color:var(--accent) var(--surface2);scrollbar-width:thin}.tlv-scroll::-webkit-scrollbar{height:10px}.tlv-scroll::-webkit-scrollbar-track{background:var(--surface2);border-radius:0 0 7px 7px}.tlv-scroll::-webkit-scrollbar-thumb{background:var(--accent);border:2px solid var(--surface2);border-radius:999px}.tlv-canvas{min-width:900px;padding:6px 8px 4px}.tlv-scroll .tlv-label{position:sticky;left:0;z-index:1;padding-right:8px;background:var(--surface)}.tlv-scroll-hint{margin:6px 0 0;color:var(--muted);font-size:10px}
 :root{--bg:#faf9fc;--surface:#fff;--surface2:#f3f1f8;--border:#dedce6;--text:#131920;--muted:#656871;--accent:#4200db;--accent2:#35009e;--soft:#ece8ff;--green:#00802f;--shadow:0 8px 28px #261c4414;--radius:12px;--mono:"SFMono-Regular",Consolas,monospace;--sans:"Amazon Ember","Segoe UI",Arial,sans-serif}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:13px/1.55 var(--sans)}button{font:inherit;cursor:pointer;border:1px solid var(--border);background:#fff;color:var(--text);border-radius:8px;padding:7px 11px}button:hover{border-color:#a995ea;background:var(--soft)}.top{height:66px;background:#17131f;color:#fff;display:flex;align-items:center;padding:0 22px;gap:14px}.logo{width:38px;height:38px;display:grid;place-items:center;border-radius:11px;background:linear-gradient(135deg,#805cff,#4200db);font-size:19px;font-weight:800}.title{flex:1}.title b{display:block}.title span{font-size:10px;color:#c7c1d0}.modes{display:flex;background:#2a2432;padding:3px;border-radius:9px}.modes button{border:0;background:transparent;color:#d3cddc;font-size:11px}.modes button.active{background:#fff;color:#2f1c63}.shell{display:grid;grid-template-columns:68px 1fr;min-height:calc(100vh - 66px)}.rail{background:#efedf4;border-right:1px solid var(--border);padding:12px 7px}.rail button{width:52px;margin-bottom:7px;padding:8px 3px;font-size:10px}.rail button.active{background:var(--soft);color:var(--accent)}main{min-width:0;padding:22px 25px}.view{display:none}.view.active{display:block}.hero{display:grid;grid-template-columns:1.4fr .8fr;gap:14px}.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}.summary{padding:20px;border-left:3px solid var(--accent)}.summary h1{font-size:20px;margin:5px 0}.summary p,.muted{color:var(--muted)}.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}.chip{padding:3px 8px;background:var(--surface2);border:1px solid var(--border);border-radius:999px;font-size:10px}.stats{display:grid;grid-template-columns:1fr 1fr;overflow:hidden}.stat{padding:15px;border:1px solid var(--border);margin:-1px}.stat label{display:block;color:var(--muted);font-size:9px;text-transform:uppercase}.stat b{font-size:23px}.section-title{margin:18px 0 9px;font-weight:700}.page-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.page-card{background:#fff;border:1px solid var(--border);border-radius:10px;overflow:hidden}.thumb{height:150px;background:#d8d6db;padding:12px;text-align:center}.thumb img{height:100%;max-width:100%;object-fit:contain;box-shadow:0 5px 18px #0005}.native-thumb,.native-page-notice{display:grid;place-items:center;min-height:100%;padding:18px;border:1px dashed #8f7ce0;border-radius:8px;background:#f6f3ff;color:#442b9b;font-weight:600}.page-meta{padding:11px}.page-meta>div:first-child{display:flex;justify-content:space-between}.page-meta p{height:39px;overflow:hidden;color:var(--muted);font-size:10px}.page-meta button{width:100%;color:var(--accent);font-size:10px;margin-top:8px}.ok{font-size:8px;color:var(--green)}.dots{display:flex;gap:3px}.dot{width:6px;height:6px;background:var(--accent);border-radius:50%}.reader-nav{display:flex;align-items:center;gap:8px;margin-bottom:10px}.reader-nav strong{flex:1;text-align:center;font-size:18px}.split{display:grid;grid-template-columns:1fr 1fr;gap:12px;height:680px}.pane{display:flex;flex-direction:column;padding:12px;min-height:0}.pane-head{display:flex;align-items:center;margin-bottom:8px}.pane-head span{font-size:10px;color:var(--muted);margin-left:7px}.canvas{flex:1;min-height:0;display:grid;place-items:start center;background:#d2d0d7;border-radius:7px;padding:17px;overflow:auto}.canvas img{max-width:90%;max-height:100%;box-shadow:0 10px 30px #0006}.tabs{display:flex;border-bottom:1px solid var(--border);margin-bottom:10px}.tabs button{border:0;border-radius:0;font-size:10px;color:var(--muted);border-bottom:2px solid transparent}.tabs button.active{color:var(--accent);border-bottom-color:var(--accent)}.tab-panel{display:none;overflow:auto;min-height:0}.tab-panel.active{display:block}.callout{padding:11px;background:var(--soft);border:1px solid #cfc5f5;border-radius:8px;margin-bottom:10px}.tree{font:10px/1.5 var(--mono)}.node{padding:4px 0 4px 9px;border-left:2px solid var(--border)}.node small{color:#9b9da7;margin-left:6px}.tag{display:inline-block;min-width:39px;text-align:center;background:var(--soft);color:var(--accent);border-radius:3px;margin-right:6px;font-size:8px}.code{white-space:pre-wrap;word-break:break-word;background:#191724;color:#eee9f8;border-radius:8px;padding:12px;font:10px/1.5 var(--mono)}.result{border:1px solid var(--border);border-radius:7px;padding:9px;margin-bottom:6px}.result i{float:right;color:var(--green)}.inspection-grid{display:grid;gap:8px}.inspection-card{display:grid;grid-template-columns:140px 1fr;width:100%;padding:0;overflow:hidden;text-align:left;color:var(--text);background:#fff;border:1px solid var(--border);border-radius:8px}.inspection-card:hover:not(:disabled),.inspection-card.selected{border-color:var(--accent);background:var(--soft)}.inspection-card:disabled{cursor:default;opacity:1}.inspection-thumb{min-height:140px;display:grid;place-items:center;padding:8px;background:#d8d6db;color:var(--muted);font-size:9px}.inspection-thumb img{width:100%;max-height:180px;object-fit:contain;box-shadow:0 5px 16px #0004}.inspection-body{min-width:0;padding:9px}.inspection-title{display:flex;justify-content:space-between;gap:7px}.inspection-title b{overflow-wrap:anywhere}.inspection-title em{flex:none;color:var(--green);font-size:8px;font-style:normal}.inspection-body p{margin:6px 0;color:var(--muted);font-size:9px;overflow-wrap:anywhere}.inspection-body p strong{display:block;color:var(--text);font-size:8px;text-transform:uppercase}.inspection-body dl{display:grid;grid-template-columns:48px 1fr;gap:2px 6px;margin:7px 0;font-size:8px}.inspection-body dd{margin:0;overflow-wrap:anywhere}.inspection-note{display:block;color:#8a6500;font-size:8px;margin-top:5px}.image-tabs button[hidden]{display:none}.audit-grid{display:grid;grid-template-columns:1.3fr .7fr;gap:13px}.audit-card{padding:15px;margin-bottom:12px}.audit-row{display:grid;grid-template-columns:35px 1fr auto;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--border)}.audit-row:first-of-type{border-top:0}.audit-row span{font-size:10px;color:var(--muted)}dl{display:grid;grid-template-columns:85px 1fr;gap:7px;font-size:10px}dt{color:var(--muted)}dd{margin:0;font-family:var(--mono);word-break:break-all}@media(max-width:850px){.hero,.split,.audit-grid{grid-template-columns:1fr}.inspection-card{grid-template-columns:1fr}.split{height:auto}.pane{min-height:560px}.rail{display:none}.shell{display:block}}@media print{.top,.rail,.reader-nav,.modes{display:none}.shell{display:block}main{padding:0}.view{display:block!important;page-break-after:always}}
 .spec-view{margin-left:8px;font-size:12px;padding:2px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface2);cursor:pointer}
 .modal{position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;z-index:50;padding:24px}
@@ -441,6 +489,24 @@ def render_report(report: dict[str, Any], prices: Any = None) -> str:
 .tbl{width:100%;border-collapse:collapse;font-size:10px;margin:6px 0 10px}.tbl th,.tbl td{padding:4px 6px;border-top:1px solid var(--border);text-align:left}.tbl th{color:var(--muted);font-weight:600;border-top:0}.tlcell{width:34%}.tl{position:relative;height:9px;background:var(--surface2);border-radius:5px}.tl i{position:absolute;top:0;height:9px;border-radius:5px;background:var(--accent)}.tl i.native{background:#00802f}.tl i.assembly,.tl i.tool{background:#8a6500}.audit-card h3{font-size:11px;margin:12px 0 4px}.tlv{margin:10px 0 6px;font-size:10px}.tlv-lane{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:8px;padding:2px 0}.tlv-label{color:var(--muted);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tlv-track{position:relative;height:16px;background:var(--surface2);border-radius:4px}.tlv-track i{position:absolute;top:2px;height:12px;border-radius:3px;background:var(--accent);opacity:.85;min-width:3px}.tlv-track i.native{background:#00802f}.tlv-track i.turn{background:#8a6500}.tlv-track i:hover{opacity:1;outline:1px solid var(--muted)}.tlv-idle{position:absolute;top:-1px;bottom:-1px;border-left:2px dashed var(--muted);opacity:.7}.tlv-phases .tlv-track{height:22px;background:transparent}.tlv-phases i{top:0;height:20px;padding:0 6px;background:var(--soft);border:1px solid #cfc5f5;color:var(--text);font-style:normal;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:1}.tlv-axis .tlv-track{height:16px;background:transparent}.tlv-axis .tlv-track span{position:absolute;transform:translateX(-50%);color:var(--muted);white-space:nowrap}.tlv-axis .tlv-track span:first-child{transform:none}.tlv-axis .tlv-track span:last-child{transform:translateX(-100%)}
 .tk-tag{color:#0b5cad}.tk-attr{color:#8a4b00}.tk-str{color:#0a7a3b}.tk-com{color:#7a7f87;font-style:italic}.tk-cdata{color:#7b3fb3}.tk-key{color:#0b5cad}.tk-num{color:#b3261e}.tk-lit{color:#7b3fb3}
 """
+    if execution is not None:
+        css += (
+            ".stats .stat:nth-child(2) label{font-size:0}"
+            ".stats .stat:nth-child(2) label::after{content:'Processor invocations';font-size:9px}"
+        )
+        report = {
+            **report,
+            # The fixed report template has one invocation tile. Extend it with
+            # escaped, renderer-owned stat markup so legacy reports retain the
+            # same layout while new reports distinguish bookkeeping from work.
+            "invocation_count": (
+                f"{execution['processor_invocations']}</b></div>"
+                f'<div class="stat"><label>Native page evidence</label><b>'
+                f"{execution['native_page_evidence_records']}</b></div>"
+                f'<div class="stat"><label>Orchestration records</label><b>'
+                f"{execution['orchestration_records']}"
+            ),
+        }
     script = r"""
 const pages=JSON.parse(document.getElementById('report-data').textContent);
 document.querySelectorAll('[data-thumb]').forEach(img=>{const p=pages[Number(img.dataset.thumb)];if(p?.image_data)img.src=`data:image/jpeg;base64,${p.image_data}`});

@@ -9,6 +9,7 @@ from base64 import b64decode
 from pathlib import Path
 
 import pytest
+from lxml import etree
 
 PROCESSOR_DIR = (
     Path(__file__).resolve().parents[2] / "lambdas" / "containers" / "docx_processor"
@@ -31,6 +32,7 @@ from docx_processor import (  # noqa: E402
 )
 
 SCHEMA_DIRECTORY = Path(__file__).resolve().parents[3] / "schemas"
+DOCX_EVIDENCE_NS = "https://github.com/aws-samples/sample-badgers/schemas/native-docx-evidence"
 
 
 def _docx(
@@ -212,6 +214,22 @@ def test_native_content_tree_is_valid_badgers_xml() -> None:
     assert errors == []
     assert b'tag="TR"' in xml_payload
     assert b'tag="TH"' in xml_payload
+    evidence = etree.fromstring(xml_payload).find(f".//{{{DOCX_EVIDENCE_NS}}}page_evidence")
+    assert evidence is not None
+    assert evidence.attrib == {
+        "page_number": "1",
+        "block_count": "3",
+        "heading_count": "1",
+        "list_count": "0",
+        "table_count": "1",
+        "formula_count": "0",
+        "drawing_count": "0",
+        "page_break_count": "0",
+        "unsupported_count": "0",
+        "native_chart_count": "0",
+        "relationship_count": "0",
+        "embedded_image_count": "0",
+    }
 
 
 def test_page_route_is_independent_and_explainable() -> None:

@@ -33,6 +33,7 @@ DRAWINGML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 CHART_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 CHART_GRAPHIC_URI = CHART_NS
 CONTENT_TREE_NS = "https://github.com/aws-samples/sample-badgers/schemas/content-tree"
+DOCX_EVIDENCE_NS = "https://github.com/aws-samples/sample-badgers/schemas/native-docx-evidence"
 NS = {
     "w": WORD_NS,
     "r": REL_NS,
@@ -1355,6 +1356,8 @@ def build_content_tree_xml(
     and is duplicated here using the content-tree schema's ``enrichments`` so
     native-only pages retain the same semantic links as visual pages.
     """
+    page_blocks = list(blocks)
+    page_relationships = list(relationships)
     root = etree.Element(
         f"{{{CONTENT_TREE_NS}}}unified_document",
         nsmap={None: CONTENT_TREE_NS},
@@ -1374,6 +1377,24 @@ def build_content_tree_xml(
         name="docx_processor",
         s3_uri="native:docx_processor",
     )
+    etree.SubElement(
+        metadata,
+        f"{{{DOCX_EVIDENCE_NS}}}page_evidence",
+        page_number=str(page_number),
+        block_count=str(len(page_blocks)),
+        heading_count=str(sum(block.kind == "heading" for block in page_blocks)),
+        list_count=str(sum(block.kind == "list" for block in page_blocks)),
+        table_count=str(sum(block.kind == "table" for block in page_blocks)),
+        formula_count=str(sum(block.has_equation for block in page_blocks)),
+        drawing_count=str(sum(block.drawing_count for block in page_blocks)),
+        page_break_count=str(sum(block.has_page_break for block in page_blocks)),
+        unsupported_count=str(sum(block.kind == "unsupported" for block in page_blocks)),
+        native_chart_count=str(
+            sum(len(block.charts) for block in page_blocks if chart_is_native(block))
+        ),
+        relationship_count=str(len(page_relationships)),
+        embedded_image_count=str(sum(len(block.images) for block in page_blocks)),
+    )
     content_tree = etree.SubElement(root, f"{{{CONTENT_TREE_NS}}}content_tree")
     section = etree.SubElement(
         content_tree,
@@ -1381,10 +1402,9 @@ def build_content_tree_xml(
         id=f"docx-page-{page_number}",
     )
 
-    page_blocks = list(blocks)
     blocks_by_id = {block.source_id: block for block in page_blocks}
     relationships_by_source: dict[str, list[dict[str, Any]]] = {}
-    for relationship in relationships:
+    for relationship in page_relationships:
         relationships_by_source.setdefault(
             str(relationship.get("source_id", "")), []
         ).append(relationship)

@@ -67,7 +67,9 @@ capability boundary that matches how you plan to use BADGERS.
   undifferentiated text.
 - **Produces traceable results.** Outputs, configuration releases, model
   selection, and work state are kept together so a result can be reviewed and
-  reproduced.
+  reproduced. Native PDF, DOCX, PPTX, and XLSX output is a schema-validated,
+  namespaced canonical content tree with strict source-evidence extensions;
+  model output remains attributable supporting evidence.
 
 ---
 

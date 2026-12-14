@@ -57,6 +57,8 @@ def test_beta_preflight_contracts_do_not_reintroduce_known_failures() -> None:
     assert "ensure_region" in runtime_build
     assert "public.ecr.aws/lambda/python:3.12" in native_pdf_dockerfile
     assert "PyMuPDF>=1.26.6" in native_pdf_requirements
+    assert "lxml>=5.3.0" in native_pdf_requirements
+    assert "COPY schemas/ ${LAMBDA_TASK_ROOT}/schemas/" in native_pdf_dockerfile
     assert not (DEPLOYMENT_DIR / "lambdas" / "build_pdf_processing_layer.sh").exists()
 
 

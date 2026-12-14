@@ -28,7 +28,14 @@ from visual_analysis import (  # noqa: E402
     reconcile_vision_status,
 )
 from workbook_inspector import inspect_xlsx  # noqa: E402
-from xlsx_content_tree import build_xlsx_content_tree_xml  # noqa: E402
+from xlsx_content_tree import build_xlsx_content_tree_xml, validate_xlsx_content_tree  # noqa: E402
+
+CONTENT_TREE_NS = "https://github.com/aws-samples/sample-badgers/schemas/content-tree"
+XLSX_EVIDENCE_NS = "https://github.com/aws-samples/sample-badgers/schemas/native-xlsx-evidence"
+
+
+def _tag(name: str) -> str:
+    return f"{{{CONTENT_TREE_NS}}}{name}"
 from test_workbook_inspector import _workbook  # noqa: E402
 
 
@@ -190,24 +197,27 @@ def test_merges_native_and_vision_evidence_into_badgers_xml() -> None:
         ],
     }
 
-    root = ET.fromstring(
-        build_xlsx_content_tree_xml(
-            inspection,
-            source_document="sample.xlsx",
-            session_id="test-session",
-        )
+    xml_payload = build_xlsx_content_tree_xml(
+        inspection,
+        source_document="sample.xlsx",
+        session_id="test-session",
     )
+    valid, errors = validate_xlsx_content_tree(xml_payload)
+    assert valid, errors
+    root = ET.fromstring(xml_payload)
 
-    assert root.tag == "unified_document"
+    assert root.tag == _tag("unified_document")
     assert root.get("schema_version") == "2.0"
-    vision = root.find(".//vision_analysis")
+    vision = root.find(f".//{_tag('vision_analysis')}")
     assert vision is not None
     assert vision.get("classification") == "data_overlay"
-    assert vision.find("./visual_effect").get("semantic_replacement_suspected") == "true"
-    coverage = vision.find("./spatial_coverage")
+    assert vision.find(
+        f"{{{XLSX_EVIDENCE_NS}}}visual_effect"
+    ).get("semantic_replacement_suspected") == "true"
+    coverage = vision.find(f"{{{XLSX_EVIDENCE_NS}}}spatial_coverage")
     assert coverage is not None
     assert coverage.get("grid_span") == "A2:B3"
-    references = root.findall("./cross_reference_index/cross_reference")
+    references = root.findall(f"./{_tag('cross_reference_index')}/{_tag('cross_reference')}")
     assert {item.get("target") for item in references} == {
         "xlsx-sheet-1-cell-A2",
         "xlsx-sheet-1-cell-B2",

@@ -13,7 +13,6 @@ import logging
 import os
 import re
 import tempfile
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,8 +21,7 @@ from typing import Any
 
 import boto3
 import fitz
-from defusedxml.ElementTree import fromstring as safe_fromstring
-from defusedxml.common import DefusedXmlException
+from lxml import etree
 
 from foundation import job_state
 from foundation.lambda_error_handler import (
@@ -49,6 +47,9 @@ class TextBlock:
     bbox: tuple[float, float, float, float]
     font_size: float
     order: int
+    number: int = 0
+    flags: int = 0
+    lines: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -61,6 +62,15 @@ class PageAnalysis:
     vector_count: int = 0
     column_count: int = 1
     tagged_pdf_structure: bool = False
+    page_geometry: dict[str, Any] = field(default_factory=dict)
+    images: list[dict[str, Any]] = field(default_factory=list)
+    drawings: list[dict[str, Any]] = field(default_factory=list)
+    links: list[dict[str, Any]] = field(default_factory=list)
+    annotations: list[dict[str, Any]] = field(default_factory=list)
+    widgets: list[dict[str, Any]] = field(default_factory=list)
+    fonts: list[dict[str, Any]] = field(default_factory=list)
+    xobjects: list[dict[str, Any]] = field(default_factory=list)
+    paint_operations: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
     @property
@@ -130,6 +140,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # no
                         },
                     )
                 tagged = _has_tagged_structure(document)
+                document_evidence = _analyze_document(document, document_path, tagged)
                 analyses = [
                     _analyze_page(page, page_index + 1, tagged)
                     for page_index, page in enumerate(document)
@@ -138,6 +149,16 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # no
                 document.close()
 
         s3 = boto3.client("s3")
+        document_evidence_xml = _build_document_evidence_xml(document_evidence)
+        if not _validate_document_evidence(document_evidence_xml):
+            raise RuntimeError("Native PDF document evidence failed schema validation")
+        document_evidence_uri = _put_text(
+            s3,
+            output_bucket,
+            f"{session_id}/native_pdf/document_evidence.xml",
+            document_evidence_xml,
+            "application/xml",
+        )
         plans: list[dict[str, Any]] = []
         # Native pages are not sent to Vision, but a report reader still needs
         # to see the PDF page that deterministic extraction described. This
@@ -157,6 +178,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # no
                         session_id=session_id,
                         route=decision["route"],
                         decision=decision,
+                        document_evidence_uri=document_evidence_uri,
                     )
                     schema_valid = _validate_native_spine(xml, analysis.page_number)
                     if not schema_valid:
@@ -209,6 +231,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # no
                         "visual_semantic_signal": decision["visual_semantic_signal"],
                         "risk_score": decision["risk_score"],
                         "evidence": decision["evidence"],
+                        "document_evidence_uri": document_evidence_uri,
                         "reasons": decision["reasons"],
                     }
                 )
@@ -220,6 +243,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # no
             "source_document_path": document_path,
             "session_id": session_id,
             "page_count": len(plans),
+            "document_evidence_uri": document_evidence_uri,
             "pages": plans,
             "routing_contract": {
                 "native_pdf": (
@@ -293,6 +317,272 @@ def _has_tagged_structure(document: fitz.Document) -> bool:
         return False
 
 
+def _rect_values(rect: Any) -> tuple[float, float, float, float]:
+    """Normalize a PyMuPDF rectangle without letting malformed objects fail intake."""
+    try:
+        return (float(rect.x0), float(rect.y0), float(rect.x1), float(rect.y1))
+    except (AttributeError, TypeError, ValueError):
+        values = tuple(rect or ())
+        if len(values) != 4:
+            return (0.0, 0.0, 0.0, 0.0)
+        return tuple(float(value) for value in values)
+
+
+def _point_values(point: Any) -> tuple[float, float]:
+    try:
+        return (float(point.x), float(point.y))
+    except (AttributeError, TypeError, ValueError):
+        values = tuple(point or ())
+        if len(values) != 2:
+            return (0.0, 0.0)
+        return (float(values[0]), float(values[1]))
+
+
+def _matrix_values(matrix: Any) -> tuple[float, float, float, float, float, float]:
+    values = tuple(matrix or ())
+    if len(values) != 6:
+        return (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    return tuple(float(value) for value in values)
+
+
+def _json_scalar(value: Any) -> str:
+    """A deterministic string for native scalar values, never a Python repr."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        return f"{value:.6g}"
+    if isinstance(value, (str, int)):
+        return str(value)
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def _feature(analysis: PageAnalysis, name: str, extractor: Any, default: Any) -> Any:
+    """Keep an unavailable optional PDF feature visible without blocking intake."""
+    try:
+        return extractor()
+    except Exception:
+        analysis.warnings.append(f"{name}_unavailable")
+        return default
+
+
+def _analyze_document(
+    document: fitz.Document, document_path: str, tagged: bool
+) -> dict[str, Any]:
+    """Capture document-level native facts without reading embedded-file bytes."""
+    warnings: list[str] = []
+
+    def extract(name: str, extractor: Any, default: Any) -> Any:
+        try:
+            return extractor()
+        except Exception:
+            warnings.append(f"{name}_unavailable")
+            return default
+
+    metadata = extract("document_metadata", lambda: dict(document.metadata or {}), {})
+    mark_info = extract("mark_info", lambda: dict(document.markinfo or {}), {})
+    outlines = extract("outlines", lambda: document.get_toc(simple=False), [])
+    labels = extract("page_labels", document.get_page_labels, [])
+    embedded_names = extract("embedded_files", document.embfile_names, [])
+    embedded_files = [
+        {
+            "name": str(name),
+            "info": extract(
+                "embedded_file_info", lambda item=name: dict(document.embfile_info(item) or {}), {}
+            ),
+        }
+        for name in embedded_names
+    ]
+    optional_content = extract("optional_content_groups", document.get_ocgs, {})
+    return {
+        "source_document": document_path,
+        "page_count": document.page_count,
+        "is_form_pdf": bool(document.is_form_pdf),
+        "is_encrypted": bool(metadata.get("encryption")),
+        "needs_password": bool(document.needs_pass),
+        "permissions": int(document.permissions),
+        "tagged_structure": tagged,
+        "metadata": metadata,
+        "mark_info": mark_info,
+        "outlines": outlines,
+        "page_labels": labels,
+        "embedded_files": embedded_files,
+        "optional_content_groups": optional_content,
+        "warnings": warnings,
+    }
+
+
+def _page_geometry(page: fitz.Page) -> dict[str, Any]:
+    return {
+        "display_box": _rect_values(page.rect),
+        "media_box": _rect_values(page.mediabox),
+        "crop_box": _rect_values(page.cropbox),
+        "art_box": _rect_values(page.artbox),
+        "bleed_box": _rect_values(page.bleedbox),
+        "trim_box": _rect_values(page.trimbox),
+        "transformation_matrix": _matrix_values(page.transformation_matrix),
+        "derotation_matrix": _matrix_values(page.derotation_matrix),
+        "rotation": int(page.rotation),
+        "label": str(page.get_label() or ""),
+    }
+
+
+def _native_image_inventory(page: fitz.Page) -> list[dict[str, Any]]:
+    info_by_xref: dict[int, dict[str, Any]] = {}
+    for item in page.get_image_info(hashes=True, xrefs=True):
+        xref = int(item.get("xref") or 0)
+        if xref:
+            info_by_xref[xref] = dict(item)
+    images: list[dict[str, Any]] = []
+    for image in page.get_images(full=True):
+        xref, smask, width, height, bpc, colorspace, _alt, name, filter_name, referencer = (
+            list(image) + [None] * 10
+        )[:10]
+        placements = []
+        for item in page.get_image_rects(xref, transform=True):
+            if isinstance(item, tuple):
+                rect, matrix = item
+            else:
+                rect, matrix = item, None
+            placements.append(
+                {
+                    "bbox": _rect_values(rect),
+                    "matrix": _matrix_values(matrix) if matrix is not None else None,
+                }
+            )
+        info = info_by_xref.get(int(xref), {})
+        digest = info.get("digest")
+        images.append(
+            {
+                "xref": int(xref),
+                "smask_xref": int(smask or 0),
+                "width": int(width or 0),
+                "height": int(height or 0),
+                "bits_per_component": int(bpc or 0),
+                "colorspace": str(colorspace or ""),
+                "resource_name": str(name or ""),
+                "filter": str(filter_name or ""),
+                "referencer_xref": int(referencer or 0),
+                "digest": digest.hex() if isinstance(digest, bytes) else str(digest or ""),
+                "mask_xref": int(info.get("mask") or 0),
+                "placements": placements,
+            }
+        )
+    return images
+
+
+def _annotation_inventory(page: fitz.Page) -> list[dict[str, Any]]:
+    annotations: list[dict[str, Any]] = []
+    for annotation in page.annots() or ():
+        type_code, type_name = annotation.type
+        info = dict(annotation.info or {})
+        colors = dict(annotation.colors or {})
+        vertices = annotation.vertices or ()
+        try:
+            file_info = dict(annotation.file_info or {})
+        except Exception:
+            file_info = {}
+        try:
+            optional_content_xref = int(annotation.get_oc() or 0)
+        except Exception:
+            optional_content_xref = 0
+        border = dict(annotation.border or {})
+        annotations.append(
+            {
+                "type_code": int(type_code),
+                "type_name": str(type_name),
+                "bbox": _rect_values(annotation.rect),
+                "flags": int(annotation.flags),
+                "opacity": float(annotation.opacity),
+                "stroke_color": _json_scalar(colors.get("stroke")),
+                "fill_color": _json_scalar(colors.get("fill")),
+                "has_popup": bool(annotation.has_popup),
+                "is_open": bool(annotation.is_open),
+                "vertices": [_point_values(vertex) for vertex in vertices],
+                "popup_bbox": _rect_values(annotation.popup_rect)
+                if annotation.popup_xref
+                else None,
+                "attachment": {
+                    "filename": str(file_info.get("filename") or ""),
+                    "unicode_filename": str(file_info.get("ufilename") or ""),
+                    "description": str(file_info.get("desc") or ""),
+                    "size": int(file_info.get("size") or 0),
+                    "length": int(file_info.get("length") or 0),
+                    "creation_date": str(file_info.get("creationDate") or ""),
+                    "modification_date": str(file_info.get("modDate") or ""),
+                    "checksum": str(file_info.get("checksum") or ""),
+                }
+                if file_info
+                else None,
+                "content": str(info.get("content") or ""),
+                "author": str(info.get("title") or ""),
+                "name": str(info.get("name") or ""),
+                "creation_date": str(info.get("creationDate") or ""),
+                "modification_date": str(info.get("modDate") or ""),
+                "subject": str(info.get("subject") or ""),
+                "identifier": str(info.get("id") or ""),
+                "border_width": float(border.get("width") or 0),
+                "border_style": str(border.get("style") or ""),
+                "border_dashes": _json_scalar(border.get("dashes")),
+                "blend_mode": str(annotation.blendmode or ""),
+                "language": str(annotation.language or ""),
+                "line_ends": _json_scalar(annotation.line_ends),
+                "rotation": int(annotation.rotation or 0),
+                "in_reply_to_xref": int(annotation.irt_xref or 0),
+                "optional_content_xref": optional_content_xref,
+            }
+        )
+    return annotations
+
+
+def _widget_inventory(page: fitz.Page) -> list[dict[str, Any]]:
+    widgets: list[dict[str, Any]] = []
+    for widget in page.widgets() or ():
+        widgets.append(
+            {
+                "xref": int(getattr(widget, "xref", 0) or 0),
+                "field_name": str(getattr(widget, "field_name", "") or ""),
+                "field_type": int(getattr(widget, "field_type", 0) or 0),
+                "field_type_name": str(getattr(widget, "field_type_string", "") or ""),
+                "field_flags": int(getattr(widget, "field_flags", 0) or 0),
+                "field_display": int(getattr(widget, "field_display", 0) or 0),
+                "bbox": _rect_values(getattr(widget, "rect", None)),
+                "field_label": str(getattr(widget, "field_label", "") or ""),
+                "field_value": str(getattr(widget, "field_value", "") or ""),
+                "button_caption": str(getattr(widget, "button_caption", "") or ""),
+                "is_signed": getattr(widget, "is_signed", None),
+                "border_color": _json_scalar(getattr(widget, "border_color", None)),
+                "border_style": str(getattr(widget, "border_style", "") or ""),
+                "border_width": float(getattr(widget, "border_width", 0) or 0),
+                "border_dashes": _json_scalar(getattr(widget, "border_dashes", None)),
+                "fill_color": _json_scalar(getattr(widget, "fill_color", None)),
+                "text_color": _json_scalar(getattr(widget, "text_color", None)),
+                "text_font": str(getattr(widget, "text_font", "") or ""),
+                "text_font_size": float(getattr(widget, "text_fontsize", 0) or 0),
+                "text_max_length": int(getattr(widget, "text_maxlen", 0) or 0),
+                "text_format": int(getattr(widget, "text_format", 0) or 0),
+                "choice_values": [
+                    str(value) for value in (getattr(widget, "choice_values", None) or [])
+                ],
+                "scripts": {
+                    event: str(getattr(widget, attribute, "") or "")
+                    for event, attribute in (
+                        ("action", "script"),
+                        ("stroke", "script_stroke"),
+                        ("format", "script_format"),
+                        ("change", "script_change"),
+                        ("calculate", "script_calc"),
+                        ("blur", "script_blur"),
+                        ("focus", "script_focus"),
+                    )
+                    if getattr(widget, attribute, None)
+                },
+            }
+        )
+    return widgets
+
+
 def _analyze_page(page: fitz.Page, page_number: int, tagged: bool) -> PageAnalysis:
     rect = page.rect
     analysis = PageAnalysis(
@@ -300,19 +590,79 @@ def _analyze_page(page: fitz.Page, page_number: int, tagged: bool) -> PageAnalys
         page_area=max(rect.width * rect.height, 1.0),
         tagged_pdf_structure=tagged,
     )
-    raw = page.get_text("dict", sort=False)
+    analysis.page_geometry = _feature(
+        analysis, "page_geometry", lambda: _page_geometry(page), {}
+    )
+    raw = _feature(analysis, "raw_text", lambda: page.get_text("rawdict", sort=False), {})
     order = 0
     for block in raw.get("blocks", []):
         if block.get("type") != 0:
             continue
         lines: list[str] = []
         font_sizes: list[float] = []
-        for line in block.get("lines", []):
+        native_lines: list[dict[str, Any]] = []
+        for line_index, line in enumerate(block.get("lines", [])):
             spans = line.get("spans", [])
-            line_text = "".join(str(span.get("text") or "") for span in spans).strip()
+            line_text = "".join(
+                "".join(
+                    str(character.get("c") or "")
+                    for character in span.get("chars", [])
+                    if isinstance(character, dict)
+                )
+                or str(span.get("text") or "")
+                for span in spans
+            ).strip()
             if line_text:
                 lines.append(line_text)
                 font_sizes.extend(float(span.get("size") or 0) for span in spans)
+            native_spans: list[dict[str, Any]] = []
+            for span_index, span in enumerate(spans):
+                characters = span.get("chars", [])
+                native_spans.append(
+                    {
+                        "index": span_index,
+                        "bbox": _rect_values(span.get("bbox")),
+                        "origin": _point_values(characters[0].get("origin"))
+                        if characters and isinstance(characters[0], dict)
+                        else None,
+                        "text": "".join(
+                            str(character.get("c") or "")
+                            for character in characters
+                            if isinstance(character, dict)
+                        )
+                        or str(span.get("text") or ""),
+                        "font": str(span.get("font") or ""),
+                        "size": float(span.get("size") or 0),
+                        "flags": int(span.get("flags") or 0),
+                        "bidi": int(span.get("bidi") or 0),
+                        "char_flags": int(span.get("char_flags") or 0),
+                        "color": f"#{int(span.get('color') or 0):06x}",
+                        "alpha": int(span.get("alpha") or 0),
+                        "ascender": float(span.get("ascender") or 0),
+                        "descender": float(span.get("descender") or 0),
+                        "character_count": len(characters) or len(str(span.get("text") or "")),
+                        "characters": [
+                            {
+                                "index": character_index,
+                                "value": str(character.get("c") or ""),
+                                "bbox": _rect_values(character.get("bbox")),
+                                "origin": _point_values(character.get("origin")),
+                                "synthetic": bool(character.get("synthetic", False)),
+                            }
+                            for character_index, character in enumerate(characters)
+                            if isinstance(character, dict)
+                        ],
+                    }
+                )
+            native_lines.append(
+                {
+                    "index": line_index,
+                    "bbox": _rect_values(line.get("bbox")),
+                    "writing_mode": int(line.get("wmode") or 0),
+                    "direction": tuple(float(value) for value in line.get("dir", (1, 0))),
+                    "spans": native_spans,
+                }
+            )
         text = "\n".join(lines).strip()
         if not text:
             continue
@@ -324,26 +674,82 @@ def _analyze_page(page: fitz.Page, page_number: int, tagged: bool) -> PageAnalys
                 bbox=bbox,
                 font_size=median(font_sizes) if font_sizes else 0.0,
                 order=order,
+                number=int(block.get("number") or 0),
+                flags=int(block.get("flags") or 0),
+                lines=native_lines,
             )
         )
         order += 1
 
-    image_rects: list[fitz.Rect] = []
-    try:
-        for image in page.get_images(full=True):
-            image_rects.extend(page.get_image_rects(image[0], transform=False))
-    except Exception:
-        analysis.warnings.append("image_geometry_unavailable")
+    analysis.images = _feature(analysis, "image_inventory", lambda: _native_image_inventory(page), [])
+    image_rects = [
+        placement["bbox"]
+        for image in analysis.images
+        for placement in image["placements"]
+    ]
     analysis.image_count = len(image_rects)
     analysis.image_area_ratio = min(
         1.0,
-        sum(max(image.width * image.height, 0.0) for image in image_rects)
+        sum(
+            max(rect[2] - rect[0], 0.0) * max(rect[3] - rect[1], 0.0)
+            for rect in image_rects
+        )
         / analysis.page_area,
     )
-    try:
-        analysis.vector_count = len(page.get_drawings())
-    except Exception:
-        analysis.warnings.append("vector_geometry_unavailable")
+    analysis.drawings = _feature(
+        analysis, "vector_drawing_inventory", lambda: [dict(item) for item in page.get_drawings(extended=True)], []
+    )
+    analysis.vector_count = len(analysis.drawings)
+    analysis.links = _feature(analysis, "link_inventory", page.get_links, [])
+    analysis.annotations = _feature(
+        analysis, "annotation_inventory", lambda: _annotation_inventory(page), []
+    )
+    analysis.widgets = _feature(analysis, "widget_inventory", lambda: _widget_inventory(page), [])
+    analysis.fonts = _feature(
+        analysis,
+        "font_inventory",
+        lambda: [
+            {
+                "xref": int(font[0]),
+                "extension": str(font[1] or ""),
+                "type": str(font[2] or ""),
+                "base_font": str(font[3] or ""),
+                "resource_name": str(font[4] or ""),
+                "encoding": str(font[5] or ""),
+                "referencer_xref": int(font[6] or 0),
+            }
+            for font in page.get_fonts(full=True)
+        ],
+        [],
+    )
+    analysis.xobjects = _feature(
+        analysis,
+        "xobject_inventory",
+        lambda: [
+            {
+                "xref": int(item[0]),
+                "resource_name": str(item[1] or ""),
+                "invoker_xref": int(item[2] or 0),
+                "bbox": _json_scalar(item[3]) if len(item) > 3 else "",
+            }
+            for item in page.get_xobjects()
+        ],
+        [],
+    )
+    analysis.paint_operations = _feature(
+        analysis,
+        "paint_operation_inventory",
+        lambda: [
+            {
+                "sequence": index,
+                "type": str(item[0]),
+                "bbox": _rect_values(item[1]),
+                "layer": str(item[2]) if len(item) > 2 else "",
+            }
+            for index, item in enumerate(page.get_bboxlog())
+        ],
+        [],
+    )
     analysis.column_count = _detect_columns(analysis.text_blocks, rect.width)
     return analysis
 
@@ -453,12 +859,23 @@ def _decide_route(analysis: PageAnalysis) -> dict[str, Any]:
         "reasons": reasons or ["linear_native_text"],
         "evidence": {
             "native_text_characters": len(compact_text),
+            "native_text_blocks": len(analysis.text_blocks),
+            "native_text_lines": sum(len(block.lines) for block in analysis.text_blocks),
+            "native_text_spans": sum(
+                len(line["spans"]) for block in analysis.text_blocks for line in block.lines
+            ),
             "native_text_coverage": round(text_coverage, 3),
             "printable_text_ratio": round(printable_ratio, 3),
             "reading_order_confidence": reading_order_confidence,
             "image_count": analysis.image_count,
             "image_area_ratio": round(analysis.image_area_ratio, 3),
             "vector_count": analysis.vector_count,
+            "link_count": len(analysis.links),
+            "annotation_count": len(analysis.annotations),
+            "form_widget_count": len(analysis.widgets),
+            "font_count": len(analysis.fonts),
+            "xobject_count": len(analysis.xobjects),
+            "paint_operation_count": len(analysis.paint_operations),
             "column_count": analysis.column_count,
             "tagged_pdf_structure": analysis.tagged_pdf_structure,
         },
@@ -472,32 +889,30 @@ def _build_native_spine(
     session_id: str,
     route: str,
     decision: dict[str, Any],
+    document_evidence_uri: str = "s3://native-pdf-evidence/unavailable",
 ) -> str:
-    root = ET.Element(
-        "unified_document",
-        {
-            "schema_version": "2.0",
-            "page": str(analysis.page_number),
-            "source_format": "pdf",
-            "processing_mode": "native_pdf",
-        },
+    """Build a primary BADGERS spine plus the typed PDF-native evidence extension."""
+    root = etree.Element(
+        _bct("unified_document"),
+        nsmap={None: _CONTENT_TREE_NS, "pdf": _PDF_EVIDENCE_NS},
+        session_id=session_id,
+        schema_version="2.0",
+        page=str(analysis.page_number),
     )
-    metadata = ET.SubElement(root, "metadata")
-    ET.SubElement(metadata, "source_document").text = document_path
-    # Compatibility with existing report/remediation readers. This is intentionally
-    # the source PDF rather than a rendered page image.
-    ET.SubElement(metadata, "source_image").text = document_path
-    ET.SubElement(metadata, "session_id").text = session_id
-    ET.SubElement(metadata, "route").text = route
-    ET.SubElement(metadata, "native_fidelity").text = decision["native_fidelity"]
-    specialists = ET.SubElement(metadata, "specialists_executed")
-    ET.SubElement(
-        specialists,
-        "specialist",
-        {"name": "native_pdf_processor", "s3_uri": ""},
+    metadata = etree.SubElement(root, _bct("metadata"))
+    # This remains the source PDF, never a rasterized page image.
+    etree.SubElement(metadata, _bct("source_image")).text = document_path
+    etree.SubElement(metadata, _bct("correlation_timestamp")).text = (
+        datetime.now(timezone.utc).isoformat()
     )
-    content_tree = ET.SubElement(root, "content_tree")
-    section = ET.SubElement(content_tree, "sect", {"id": "sect_root"})
+    specialists = etree.SubElement(metadata, _bct("specialists_executed"))
+    etree.SubElement(
+        specialists, _bct("specialist"), name="native_pdf_processor", s3_uri=""
+    )
+    _append_page_evidence(metadata, analysis, document_evidence_uri)
+
+    content_tree = etree.SubElement(root, _bct("content_tree"))
+    section = etree.SubElement(content_tree, _bct("sect"), id="sect_root")
     sizes = [block.font_size for block in analysis.text_blocks if block.font_size > 0]
     body_size = median(sizes) if sizes else 0.0
 
@@ -505,9 +920,9 @@ def _build_native_spine(
         tag = "P"
         if body_size and block.font_size >= body_size * 1.45:
             tag = "H1" if index == 1 else "H2"
-        element = ET.SubElement(
+        element = etree.SubElement(
             section,
-            "element",
+            _bct("element"),
             {
                 "id": f"native_p{analysis.page_number:03d}_{index:03d}",
                 "tag": tag,
@@ -517,12 +932,12 @@ def _build_native_spine(
                 "provenance": "native_pdf_text",
             },
         )
-        ET.SubElement(element, "text").text = block.text
+        etree.SubElement(element, _bct("text")).text = block.text
 
     if analysis.image_count:
-        image_element = ET.SubElement(
+        image_element = etree.SubElement(
             section,
-            "element",
+            _bct("element"),
             {
                 "id": f"native_p{analysis.page_number:03d}_figure",
                 "tag": "Figure",
@@ -531,41 +946,548 @@ def _build_native_spine(
                 "provenance": "native_pdf_image_object",
             },
         )
-        ET.SubElement(image_element, "alt_text").text = (
+        etree.SubElement(image_element, _bct("alt_text")).text = (
             f"{analysis.image_count} native PDF image object(s); "
             "visual semantics have not been inferred."
         )
 
-    ET.SubElement(root, "cross_reference_index")
-    raw_outputs = ET.SubElement(root, "raw_outputs")
-    ET.SubElement(raw_outputs, "output", {"specialist": "native_pdf_processor", "s3_uri": ""})
-    ET.SubElement(root, "summary").text = (
+    etree.SubElement(root, _bct("cross_reference_index"))
+    raw_outputs = etree.SubElement(root, _bct("raw_outputs"))
+    etree.SubElement(
+        raw_outputs, _bct("output"), specialist="native_pdf_processor", s3_uri=""
+    )
+    etree.SubElement(root, _bct("summary")).text = (
         f"Deterministic native PDF extraction for page {analysis.page_number}: "
         f"{len(analysis.text_blocks)} text block(s), {analysis.image_count} image object(s), "
         f"route {route}."
     )
-    ET.indent(root, space="  ")
-    return ET.tostring(root, encoding="unicode", xml_declaration=True)
+    return etree.tostring(
+        root, encoding="utf-8", xml_declaration=True, pretty_print=True
+    ).decode("utf-8")
 
 
 def _validate_native_spine(xml: str, page_number: int) -> bool:
     try:
-        root = safe_fromstring(xml)
-    except (ET.ParseError, DefusedXmlException):
+        if "<!DOCTYPE" in xml.upper() or "<!ENTITY" in xml.upper():
+            return False
+        root = etree.fromstring(xml.encode("utf-8"), parser=_xml_parser())
+        schema = _xml_schema("badgers-content-tree.xsd")
+        schema.assertValid(root)
+    except (etree.XMLSyntaxError, etree.DocumentInvalid, etree.XMLSchemaError, OSError):
         return False
-    if root.tag != "unified_document" or root.get("schema_version") != "2.0":
+    if root.tag != _bct("unified_document") or root.get("schema_version") != "2.0":
         return False
     if root.get("page") != str(page_number):
         return False
-    if root.find("./metadata/source_document") is None:
+    if root.find(f"./{_bct('metadata')}/{_bct('source_image')}") is None:
         return False
-    tree = root.find("./content_tree/sect[@id='sect_root']")
+    tree = root.find(f"./{_bct('content_tree')}/{_bct('sect')}[@id='sect_root']")
     if tree is None:
         return False
-    for element in tree.findall(".//element"):
+    if root.find(f"./{_bct('metadata')}/{_pdf('page_evidence')}") is None:
+        return False
+    for element in tree.findall(f".//{_bct('element')}"):
         if not element.get("id") or not element.get("tag") or not element.get("page"):
             return False
     return True
+
+
+_CONTENT_TREE_NS = "https://github.com/aws-samples/sample-badgers/schemas/content-tree"
+_PDF_EVIDENCE_NS = (
+    "https://github.com/aws-samples/sample-badgers/schemas/native-pdf-evidence"
+)
+
+
+def _bct(name: str) -> str:
+    return f"{{{_CONTENT_TREE_NS}}}{name}"
+
+
+def _pdf(name: str) -> str:
+    return f"{{{_PDF_EVIDENCE_NS}}}{name}"
+
+
+def _xml_parser() -> etree.XMLParser:
+    return etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+
+
+def _schema_path(name: str) -> Path:
+    staged = Path(__file__).resolve().parent / "schemas" / name
+    if staged.is_file():
+        return staged
+    return Path(__file__).resolve().parents[4] / "schemas" / name
+
+
+def _xml_schema(name: str) -> etree.XMLSchema:
+    return etree.XMLSchema(etree.parse(str(_schema_path(name)), parser=_xml_parser()))
+
+
+def _decimal(value: float | int) -> str:
+    return f"{float(value):.6f}".rstrip("0").rstrip(".") or "0"
+
+
+def _set_optional(element: etree._Element, **attributes: Any) -> None:
+    for name, value in attributes.items():
+        if value is None or value == "":
+            continue
+        if isinstance(value, bool):
+            element.set(name, "true" if value else "false")
+        elif isinstance(value, float):
+            element.set(name, _decimal(value))
+        else:
+            element.set(name, str(value))
+
+
+def _add_rect(parent: etree._Element, name: str, rect: Any) -> etree._Element:
+    x0, y0, x1, y1 = _rect_values(rect)
+    return etree.SubElement(
+        parent,
+        _pdf(name),
+        x0=_decimal(x0),
+        y0=_decimal(y0),
+        x1=_decimal(x1),
+        y1=_decimal(y1),
+    )
+
+
+def _add_point(parent: etree._Element, name: str, point: Any) -> etree._Element:
+    x, y = _point_values(point)
+    return etree.SubElement(parent, _pdf(name), x=_decimal(x), y=_decimal(y))
+
+
+def _add_matrix(parent: etree._Element, name: str, matrix: Any) -> etree._Element:
+    a, b, c, d, e, f = _matrix_values(matrix)
+    return etree.SubElement(
+        parent,
+        _pdf(name),
+        a=_decimal(a),
+        b=_decimal(b),
+        c=_decimal(c),
+        d=_decimal(d),
+        e=_decimal(e),
+        f=_decimal(f),
+    )
+
+
+def _append_path_argument(parent: etree._Element, value: Any, position: int) -> None:
+    argument = etree.SubElement(parent, _pdf("argument"), position=str(position))
+    if isinstance(value, fitz.Rect):
+        _add_rect(argument, "rect", value)
+    elif isinstance(value, fitz.Point):
+        _add_point(argument, "point", value)
+    elif isinstance(value, fitz.Matrix):
+        _add_matrix(argument, "matrix", value)
+    elif isinstance(value, (tuple, list)):
+        sequence = etree.SubElement(argument, _pdf("sequence"))
+        for index, nested in enumerate(value):
+            _append_path_argument(sequence, nested, index)
+    else:
+        etree.SubElement(argument, _pdf("scalar")).text = _json_scalar(value)
+
+
+def _append_page_evidence(
+    metadata: etree._Element, analysis: PageAnalysis, document_evidence_uri: str
+) -> None:
+    evidence = etree.SubElement(
+        metadata,
+        _pdf("page_evidence"),
+        page_number=str(analysis.page_number),
+        tagged_structure="true" if analysis.tagged_pdf_structure else "false",
+    )
+    etree.SubElement(evidence, _pdf("document_evidence_ref"), uri=document_evidence_uri)
+    geometry = etree.SubElement(
+        evidence,
+        _pdf("page_geometry"),
+        rotation=str(int(analysis.page_geometry.get("rotation") or 0)),
+    )
+    _set_optional(geometry, label=analysis.page_geometry.get("label"))
+    for name in ("display_box", "media_box", "crop_box", "art_box", "bleed_box", "trim_box"):
+        _add_rect(geometry, name, analysis.page_geometry.get(name))
+    _add_matrix(
+        geometry, "transformation_matrix", analysis.page_geometry.get("transformation_matrix")
+    )
+    _add_matrix(geometry, "derotation_matrix", analysis.page_geometry.get("derotation_matrix"))
+
+    if analysis.text_blocks:
+        blocks = etree.SubElement(evidence, _pdf("text_blocks"))
+        for block in analysis.text_blocks:
+            block_node = etree.SubElement(
+                blocks,
+                _pdf("text_block"),
+                number=str(block.number),
+                order=str(block.order),
+                flags=str(block.flags),
+            )
+            _add_rect(block_node, "bbox", block.bbox)
+            for line in block.lines:
+                direction = tuple(line.get("direction") or (1.0, 0.0))
+                line_node = etree.SubElement(
+                    block_node,
+                    _pdf("line"),
+                    index=str(line["index"]),
+                    writing_mode=str(line["writing_mode"]),
+                    direction_x=_decimal(direction[0]),
+                    direction_y=_decimal(direction[1]),
+                )
+                _add_rect(line_node, "bbox", line["bbox"])
+                for span in line["spans"]:
+                    span_node = etree.SubElement(
+                        line_node,
+                        _pdf("span"),
+                        index=str(span["index"]),
+                        character_count=str(span["character_count"]),
+                    )
+                    _set_optional(
+                        span_node,
+                        font=span["font"],
+                        size=span["size"],
+                        flags=span["flags"],
+                        bidi=span["bidi"],
+                        char_flags=span["char_flags"],
+                        color=span["color"],
+                        alpha=span["alpha"],
+                        ascender=span["ascender"],
+                        descender=span["descender"],
+                    )
+                    _add_rect(span_node, "bbox", span["bbox"])
+                    if span["origin"] is not None:
+                        _add_point(span_node, "origin", span["origin"])
+                    etree.SubElement(span_node, _pdf("text")).text = span["text"]
+                    for character in span["characters"]:
+                        character_node = etree.SubElement(
+                            span_node,
+                            _pdf("character"),
+                            index=str(character["index"]),
+                            value=character["value"],
+                            synthetic=(
+                                "true" if character["synthetic"] else "false"
+                            ),
+                        )
+                        _add_rect(character_node, "bbox", character["bbox"])
+                        _add_point(character_node, "origin", character["origin"])
+
+    if analysis.images:
+        images = etree.SubElement(evidence, _pdf("images"))
+        for image in analysis.images:
+            image_node = etree.SubElement(images, _pdf("image"), xref=str(image["xref"]))
+            _set_optional(
+                image_node,
+                smask_xref=image["smask_xref"],
+                width=image["width"],
+                height=image["height"],
+                bits_per_component=image["bits_per_component"],
+                colorspace=image["colorspace"],
+                resource_name=image["resource_name"],
+                filter=image["filter"],
+                referencer_xref=image["referencer_xref"],
+                digest=image["digest"],
+                mask_xref=image["mask_xref"],
+            )
+            for placement in image["placements"]:
+                placement_node = etree.SubElement(image_node, _pdf("placement"))
+                _add_rect(placement_node, "bbox", placement["bbox"])
+                if placement["matrix"] is not None:
+                    _add_matrix(placement_node, "matrix", placement["matrix"])
+
+    if analysis.drawings:
+        drawings = etree.SubElement(evidence, _pdf("vector_drawings"))
+        for drawing in analysis.drawings:
+            drawing_node = etree.SubElement(drawings, _pdf("drawing"))
+            _set_optional(
+                drawing_node,
+                sequence=drawing.get("seqno"),
+                type=drawing.get("type"),
+                layer=drawing.get("layer"),
+                fill=_json_scalar(drawing.get("fill")),
+                stroke=_json_scalar(drawing.get("color")),
+                fill_opacity=drawing.get("fill_opacity"),
+                stroke_opacity=drawing.get("stroke_opacity"),
+                line_width=drawing.get("width"),
+                line_cap=_json_scalar(drawing.get("lineCap")),
+                line_join=drawing.get("lineJoin"),
+                dashes=drawing.get("dashes"),
+                close_path=drawing.get("closePath"),
+                even_odd=drawing.get("even_odd"),
+            )
+            _add_rect(drawing_node, "bbox", drawing.get("rect"))
+            for item in drawing.get("items") or ():
+                if not item:
+                    continue
+                operation = etree.SubElement(
+                    drawing_node, _pdf("path_operation"), operator=_json_scalar(item[0])
+                )
+                for position, value in enumerate(item[1:]):
+                    _append_path_argument(operation, value, position)
+
+    if analysis.links:
+        links = etree.SubElement(evidence, _pdf("links"))
+        for link in analysis.links:
+            link_node = etree.SubElement(links, _pdf("link"))
+            _set_optional(
+                link_node,
+                kind=link.get("kind"),
+                uri=link.get("uri"),
+                target_page=link.get("page"),
+                target_point=_json_scalar(link.get("to")) if link.get("to") is not None else "",
+                target_file=link.get("file"),
+                named_destination=link.get("nameddest"),
+                xref=link.get("xref"),
+                identifier=link.get("id"),
+            )
+            _add_rect(link_node, "bbox", link.get("from"))
+
+    if analysis.annotations:
+        annotations = etree.SubElement(evidence, _pdf("annotations"))
+        for annotation in analysis.annotations:
+            annotation_node = etree.SubElement(annotations, _pdf("annotation"))
+            _set_optional(
+                annotation_node,
+                type_code=annotation["type_code"],
+                type_name=annotation["type_name"],
+                flags=annotation["flags"],
+                opacity=annotation["opacity"],
+                stroke_color=annotation["stroke_color"],
+                fill_color=annotation["fill_color"],
+                has_popup=annotation["has_popup"],
+                is_open=annotation["is_open"],
+                content=annotation["content"],
+                author=annotation["author"],
+                name=annotation["name"],
+                creation_date=annotation["creation_date"],
+                modification_date=annotation["modification_date"],
+                subject=annotation["subject"],
+                identifier=annotation["identifier"],
+                border_width=annotation["border_width"],
+                border_style=annotation["border_style"],
+                border_dashes=annotation["border_dashes"],
+                blend_mode=annotation["blend_mode"],
+                language=annotation["language"],
+                line_ends=annotation["line_ends"],
+                rotation=annotation["rotation"],
+                in_reply_to_xref=annotation["in_reply_to_xref"],
+                optional_content_xref=annotation["optional_content_xref"],
+            )
+            _add_rect(annotation_node, "bbox", annotation["bbox"])
+            for vertex in annotation["vertices"]:
+                _add_point(annotation_node, "vertex", vertex)
+            if annotation["popup_bbox"] is not None:
+                _add_rect(annotation_node, "popup_bbox", annotation["popup_bbox"])
+            attachment = annotation["attachment"]
+            if attachment is not None:
+                attachment_node = etree.SubElement(annotation_node, _pdf("attachment"))
+                _set_optional(attachment_node, **attachment)
+
+    if analysis.widgets:
+        widgets = etree.SubElement(evidence, _pdf("widgets"))
+        for widget in analysis.widgets:
+            widget_node = etree.SubElement(widgets, _pdf("widget"))
+            _set_optional(
+                widget_node,
+                xref=widget["xref"],
+                field_name=widget["field_name"],
+                field_type=widget["field_type"],
+                field_type_name=widget["field_type_name"],
+                field_flags=widget["field_flags"],
+                field_display=widget["field_display"],
+                field_label=widget["field_label"],
+                field_value=widget["field_value"],
+                button_caption=widget["button_caption"],
+                is_signed=widget["is_signed"],
+                border_color=widget["border_color"],
+                border_style=widget["border_style"],
+                border_width=widget["border_width"],
+                border_dashes=widget["border_dashes"],
+                fill_color=widget["fill_color"],
+                text_color=widget["text_color"],
+                text_font=widget["text_font"],
+                text_font_size=widget["text_font_size"],
+                text_max_length=widget["text_max_length"],
+                text_format=widget["text_format"],
+            )
+            _add_rect(widget_node, "bbox", widget["bbox"])
+            for value in widget["choice_values"]:
+                etree.SubElement(widget_node, _pdf("choice_value")).text = value
+            for event, source in widget["scripts"].items():
+                etree.SubElement(widget_node, _pdf("script"), event=event).text = source
+
+    if analysis.fonts:
+        fonts = etree.SubElement(evidence, _pdf("fonts"))
+        for font in analysis.fonts:
+            font_node = etree.SubElement(fonts, _pdf("font"), xref=str(font["xref"]))
+            _set_optional(font_node, **{key: value for key, value in font.items() if key != "xref"})
+
+    if analysis.xobjects:
+        xobjects = etree.SubElement(evidence, _pdf("xobjects"))
+        for xobject in analysis.xobjects:
+            xobject_node = etree.SubElement(
+                xobjects, _pdf("xobject"), xref=str(xobject["xref"])
+            )
+            _set_optional(
+                xobject_node,
+                resource_name=xobject["resource_name"],
+                invoker_xref=xobject["invoker_xref"],
+                bbox=xobject["bbox"],
+            )
+
+    if analysis.paint_operations:
+        operations = etree.SubElement(evidence, _pdf("paint_operations"))
+        for operation in analysis.paint_operations:
+            operation_node = etree.SubElement(
+                operations,
+                _pdf("paint_operation"),
+                sequence=str(operation["sequence"]),
+                type=operation["type"],
+            )
+            _set_optional(operation_node, layer=operation["layer"])
+            _add_rect(operation_node, "bbox", operation["bbox"])
+
+    if analysis.warnings:
+        warnings = etree.SubElement(evidence, _pdf("extraction_warnings"))
+        for warning in sorted(set(analysis.warnings)):
+            etree.SubElement(warnings, _pdf("warning")).text = warning
+
+
+def _build_document_evidence_xml(document: dict[str, Any]) -> str:
+    root = etree.Element(
+        _pdf("document_evidence"),
+        nsmap={"pdf": _PDF_EVIDENCE_NS},
+        schema_version="badgers-pdf-native-evidence/v1",
+        source_document=str(document["source_document"]),
+    )
+    properties = etree.SubElement(
+        root,
+        _pdf("document_properties"),
+        page_count=str(document["page_count"]),
+        is_form_pdf="true" if document["is_form_pdf"] else "false",
+        is_encrypted="true" if document["is_encrypted"] else "false",
+        needs_password="true" if document["needs_password"] else "false",
+        tagged_structure="true" if document["tagged_structure"] else "false",
+    )
+    if document["metadata"]:
+        metadata = etree.SubElement(properties, _pdf("metadata"))
+        for xml_name, source_name in (
+            ("format", "format"),
+            ("title", "title"),
+            ("author", "author"),
+            ("subject", "subject"),
+            ("keywords", "keywords"),
+            ("creator", "creator"),
+            ("producer", "producer"),
+            ("creation_date", "creationDate"),
+            ("modification_date", "modDate"),
+            ("trapped", "trapped"),
+            ("encryption", "encryption"),
+        ):
+            value = document["metadata"].get(source_name)
+            if value not in (None, ""):
+                etree.SubElement(metadata, _pdf(xml_name)).text = str(value)
+    if document["mark_info"]:
+        mark_info = etree.SubElement(properties, _pdf("mark_info"))
+        _set_optional(
+            mark_info,
+            marked=document["mark_info"].get("Marked"),
+            user_properties=document["mark_info"].get("UserProperties"),
+            suspects=document["mark_info"].get("Suspects"),
+        )
+    etree.SubElement(properties, _pdf("permissions_bitmask")).text = str(
+        document["permissions"]
+    )
+
+    if document["outlines"]:
+        outlines = etree.SubElement(root, _pdf("outlines"))
+        for row in document["outlines"]:
+            if not isinstance(row, (list, tuple)) or len(row) < 3:
+                continue
+            level, title, page = row[:3]
+            destination = row[3] if len(row) > 3 and isinstance(row[3], dict) else {}
+            target = (
+                destination.get("uri")
+                or destination.get("file")
+                or destination.get("nameddest")
+                or (
+                    _json_scalar(destination.get("to"))
+                    if destination.get("to") is not None
+                    else ""
+                )
+            )
+            outline = etree.SubElement(
+                outlines,
+                _pdf("outline"),
+                level=str(max(int(level), 1)),
+                title=str(title or ""),
+            )
+            _set_optional(
+                outline,
+                page=int(page) if isinstance(page, int) and page >= 0 else None,
+                kind=destination.get("kind"),
+                target=target,
+                collapsed=destination.get("collapse"),
+            )
+
+    if document["page_labels"]:
+        labels = etree.SubElement(root, _pdf("page_labels"))
+        for label in document["page_labels"]:
+            if not isinstance(label, dict):
+                continue
+            rule = etree.SubElement(
+                labels,
+                _pdf("label_rule"),
+                start_page=str(int(label.get("startpage") or 0)),
+            )
+            _set_optional(
+                rule,
+                style=label.get("style"),
+                prefix=label.get("prefix"),
+                first_page_number=label.get("firstpagenum"),
+            )
+
+    if document["embedded_files"]:
+        files = etree.SubElement(root, _pdf("embedded_files"))
+        for item in document["embedded_files"]:
+            file_node = etree.SubElement(files, _pdf("embedded_file"), name=item["name"])
+            info = item["info"]
+            _set_optional(
+                file_node,
+                filename=info.get("filename"),
+                unicode_filename=info.get("ufilename"),
+                description=info.get("desc"),
+                size=info.get("size"),
+                length=info.get("length"),
+                creation_date=info.get("creationDate"),
+                modification_date=info.get("modDate"),
+                checksum=info.get("checksum"),
+            )
+
+    if document["optional_content_groups"]:
+        groups = etree.SubElement(root, _pdf("optional_content_groups"))
+        for xref, value in sorted(document["optional_content_groups"].items(), key=lambda item: int(item[0])):
+            group = etree.SubElement(groups, _pdf("group"), xref=str(xref))
+            if isinstance(value, dict):
+                _set_optional(
+                    group,
+                    name=value.get("name"),
+                    intent=_json_scalar(value.get("intent")),
+                    on=value.get("on"),
+                    usage=_json_scalar(value.get("usage")),
+                )
+
+    if document["warnings"]:
+        warnings = etree.SubElement(root, _pdf("extraction_warnings"))
+        for warning in sorted(set(document["warnings"])):
+            etree.SubElement(warnings, _pdf("warning")).text = warning
+    return etree.tostring(
+        root, encoding="utf-8", xml_declaration=True, pretty_print=True
+    ).decode("utf-8")
+
+
+def _validate_document_evidence(xml: str) -> bool:
+    try:
+        if "<!DOCTYPE" in xml.upper() or "<!ENTITY" in xml.upper():
+            return False
+        schema = _xml_schema("badgers-pdf-native-evidence.xsd")
+        schema.assertValid(etree.fromstring(xml.encode("utf-8"), parser=_xml_parser()))
+        return True
+    except (etree.XMLSyntaxError, etree.DocumentInvalid, etree.XMLSchemaError, OSError):
+        return False
 
 
 def _put_text(s3: Any, bucket: str, key: str, content: str, content_type: str) -> str:

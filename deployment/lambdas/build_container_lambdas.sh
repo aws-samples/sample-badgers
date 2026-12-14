@@ -119,11 +119,11 @@ for CONTAINER in "${CONTAINERS[@]}"; do
         rm -rf "${LAYER_STAGE_DIR}"
     fi
 
-    # docx_processor validates native output against the canonical BADGERS
-    # content-tree XSD inside the Lambda image. Stage the schemas only for that
-    # container so other image contexts remain unchanged.
-    if [ "${CONTAINER}" = "docx_processor" ]; then
-        echo "Copying BADGERS schemas to DOCX processor build context..."
+    # Native document processors validate their outputs against canonical
+    # BADGERS XSDs inside their Lambda images. Stage schemas for every native
+    # document container that emits a spine.
+    if [ "${CONTAINER}" = "docx_processor" ] || [ "${CONTAINER}" = "native_pdf_processor" ] || [ "${CONTAINER}" = "pptx_processor" ] || [ "${CONTAINER}" = "xlsx_processor" ]; then
+        echo "Copying BADGERS schemas to ${CONTAINER} build context..."
         if [ -d "../../schemas" ]; then
             rm -rf "${CONTAINER_DIR}/schemas"
             cp -r "../../schemas" "${CONTAINER_DIR}/schemas"
@@ -144,7 +144,7 @@ for CONTAINER in "${CONTAINERS[@]}"; do
     # Clean up foundation and config copies
     rm -rf "${CONTAINER_DIR}/foundation"
     rm -rf "${CONTAINER_DIR}/config"
-    if [ "${CONTAINER}" = "docx_processor" ]; then
+    if [ "${CONTAINER}" = "docx_processor" ] || [ "${CONTAINER}" = "native_pdf_processor" ] || [ "${CONTAINER}" = "pptx_processor" ] || [ "${CONTAINER}" = "xlsx_processor" ]; then
         rm -rf "${CONTAINER_DIR}/schemas"
     fi
 

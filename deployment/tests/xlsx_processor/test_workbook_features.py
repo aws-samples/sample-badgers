@@ -24,6 +24,12 @@ from xlsx_content_tree import build_xlsx_content_tree_xml  # noqa: E402
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+CONTENT_TREE_NS = "https://github.com/aws-samples/sample-badgers/schemas/content-tree"
+XLSX_EVIDENCE_NS = "https://github.com/aws-samples/sample-badgers/schemas/native-xlsx-evidence"
+
+
+def _tag(name: str) -> str:
+    return f"{{{CONTENT_TREE_NS}}}{name}"
 
 
 def _rels(*items: tuple[str, str, str]) -> str:
@@ -344,23 +350,37 @@ def test_format_classifier() -> None:
 
 def test_spine_carries_every_kind_of_evidence(inspection: dict) -> None:
     root = safe_fromstring(build_xlsx_content_tree_xml(inspection, source_document="m.xlsx", session_id="s"))
-    tags = [e.get("tag") for e in root.iter("element")]
+    tags = [e.get("tag") for e in root.iter(_tag("element"))]
     for expected in ("Figure", "Note", "Link", "Rule", "Validation", "Sparkline", "PivotTable", "Structure"):
         assert expected in tags, expected
-    chart = root.find(".//chart_evidence")
-    assert chart is not None and "Sales by region" in chart.find("narrative").text
-    assert chart.find("series/stats").get("trend") == "rising"
-    assert any(e.get("rich_value") == "true" and e.get("coordinate") == "D2" for e in root.iter("element"))
-    assert any(e.get("display_value") == "2023-03-15" for e in root.iter("element"))
-    types = {x.get("type") for x in root.iter("cross_reference")}
+    chart = root.find(f".//{{{XLSX_EVIDENCE_NS}}}chart_evidence")
+    assert chart is not None and "Sales by region" in chart.find(f"{{{XLSX_EVIDENCE_NS}}}narrative").text
+    assert chart.find(
+        f"{{{XLSX_EVIDENCE_NS}}}series/{{{XLSX_EVIDENCE_NS}}}stats"
+    ).get("trend") == "rising"
+    assert any(e.get("rich_value") == "true" and e.get("coordinate") == "D2" for e in root.iter(_tag("element")))
+    assert any(e.get("display_value") == "2023-03-15" for e in root.iter(_tag("element")))
+    types = {x.get("type") for x in root.iter(_tag("cross_reference"))}
     assert {"plots", "inside_cell", "annotates", "governs", "occupies"} <= types
-    assert root.find(".//layout/region") is not None
-    assert "chart" in root.find("summary").text and "cell_image" in root.find("summary").text
+    assert root.find(f".//{_tag('layout')}/{{{XLSX_EVIDENCE_NS}}}region") is not None
+    assert "chart" in root.find(_tag("summary")).text and "cell_image" in root.find(_tag("summary")).text
+
+
+def test_workbook_spine_is_valid_against_the_canonical_content_tree_xsd(inspection: dict) -> None:
+    etree = pytest.importorskip("lxml.etree")
+    schema = etree.XMLSchema(
+        etree.parse(str(Path(__file__).resolve().parents[3] / "schemas" / "badgers-content-tree.xsd"))
+    )
+    schema.assertValid(
+        etree.fromstring(
+            build_xlsx_content_tree_xml(inspection, source_document="m.xlsx", session_id="s")
+        )
+    )
 
 
 def test_chart_cross_references_point_at_the_plotted_cells(inspection: dict) -> None:
     root = safe_fromstring(build_xlsx_content_tree_xml(inspection, source_document="m.xlsx", session_id="s"))
-    targets = {x.get("target") for x in root.iter("cross_reference") if x.get("type") == "plots"}
+    targets = {x.get("target") for x in root.iter(_tag("cross_reference")) if x.get("type") == "plots"}
     assert {"xlsx-sheet-1-cell-B2", "xlsx-sheet-1-cell-B3", "xlsx-sheet-1-cell-A2"} <= targets
 
 
@@ -478,10 +498,13 @@ def test_a_vision_failure_is_hydrated_into_the_summary_and_the_spine(inspection:
     tampered = copy.deepcopy(inspection)
     tampered["visual_analysis"] = failed
     root = safe_fromstring(build_xlsx_content_tree_xml(tampered, source_document="m.xlsx", session_id="s"))
-    node = root.find("metadata/visual_analysis")
+    node = root.find(
+        f"{_tag('metadata')}/{{{XLSX_EVIDENCE_NS}}}workbook_evidence/"
+        f"{{{XLSX_EVIDENCE_NS}}}visual_analysis"
+    )
     assert node is not None and node.get("status") == "failed"
     assert "ValidationException" in node.get("failure_reason")
-    assert node.find("failed").get("object_id") == "drawing-6"
+    assert node.find(f"{{{XLSX_EVIDENCE_NS}}}failed").get("object_id") == "drawing-6"
 
     ok = va.summarize_visual_analysis({"status": "complete", "analyses": [{}, {}], "skipped_objects": []})
     assert ok == {"status": "complete", "analyzed_count": 2, "skipped_count": 0, "skipped_by_status": {}}
@@ -770,7 +793,10 @@ def test_hitting_the_vision_cap_is_stated_in_the_summary_and_the_spine(inspectio
     tampered = copy.deepcopy(inspection)
     tampered["visual_analysis"] = capped
     root = safe_fromstring(build_xlsx_content_tree_xml(tampered, source_document="m.xlsx", session_id="s"))
-    node = root.find("metadata/visual_analysis")
+    node = root.find(
+        f"{_tag('metadata')}/{{{XLSX_EVIDENCE_NS}}}workbook_evidence/"
+        f"{{{XLSX_EVIDENCE_NS}}}visual_analysis"
+    )
     assert node.get("limit_reached") == "true" and node.get("over_limit") == "2" and "drawing-9" in node.get("notice")
 
     # No cap hit -> no notice anywhere.

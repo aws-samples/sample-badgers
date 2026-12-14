@@ -154,6 +154,19 @@ def _offline_script(report) -> tuple[str, str]:
             "doc_id": "d", "job_id": "j", "pages": [page], "document_index": "<document_spine/>",
             "invocation_count": 1, "complete_count": 1, "failed_count": 0, "retried_count": 0,
             "page_count": 1, "specialist_count": 1, "element_count": 0,
+            "execution_summary": {
+                "processor_invocations": 1,
+                "native_page_evidence_records": 1,
+                "orchestration_records": 1,
+                "document_processor_invocations": 0,
+                "pages": [
+                    {
+                        "page_number": "1",
+                        "processor_invocations": 1,
+                        "native_page_evidence_records": 1,
+                    }
+                ],
+            },
         }
     )
     scripts = re.findall(r"<script>(.*?)</script>", html, re.DOTALL)
@@ -164,6 +177,10 @@ def test_the_offline_report_has_a_modal_and_a_view_button_wiring(report) -> None
     html, script = _offline_script(report)
     assert 'id="out-modal"' in html and 'id="out-body"' in html
     assert "spec-view" in script and "openOutput" in script
+    assert "Processor invocations" in html
+    assert "Native page evidence" in html
+    assert "Orchestration records" in html
+    assert "1 processor invocation · 1 native page-evidence record" in html
     # the output text travels in the page data, escaped so it cannot close the script tag
     assert "&lt;a b" not in html and "\\u003ca b" in html
 

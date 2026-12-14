@@ -395,6 +395,21 @@ def test_the_spine_carries_chart_data_diagram_edges_and_flags(handler):
     decision = scene_model.decide(scenes[0])
     spine = handler._spine(scenes[0], "s3://in/deck.pptx", "session", decision)
     assert handler._valid_spine(spine, 1)
+    assert handler._spine_validation_status(spine, 1) == {
+        "content_tree_schema_valid": True,
+        "native_spine_structurally_valid": True,
+    }
+    etree = pytest.importorskip("lxml.etree")
+    schema = etree.XMLSchema(
+        etree.parse(
+            str(
+                Path(__file__).resolve().parents[3]
+                / "schemas"
+                / "badgers-content-tree.xsd"
+            )
+        )
+    )
+    schema.assertValid(etree.fromstring(spine.encode("utf-8")))
     assert "Series Spend: 2025=412; 2026=600" in spine
     assert 'type="connector"' in spine and 'attached="true"' in spine
     assert "<hidden>false</hidden>" in spine and "<topology>chain</topology>" in spine

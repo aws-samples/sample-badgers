@@ -1,7 +1,7 @@
 {
   "tool": {
     "name": "process_xlsx_tool",
-    "description": "Use for macro-free Microsoft Excel .xlsx input. Reads OOXML structure and formulas without calculation or execution, conditionally analyzes supported embedded raster visuals, and returns one canonical BADGERS XML result with private evidence artifacts.",
+    "description": "Use for macro-free Microsoft Excel .xlsx input. Reads OOXML structure and formulas without calculation or execution, conditionally analyzes supported embedded raster visuals, and returns one schema-valid canonical BADGERS workbook XML result with private evidence artifacts.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -18,7 +18,7 @@
   },
   "specialist": {
     "name": "xlsx_processor",
-    "description": "Safely parses XLSX OOXML into authoritative BADGERS-native workbook, formula, table, chart, in-cell and floating picture, comment, rule, pivot, and visual-object evidence without opening a spreadsheet application or executing workbook content. It conditionally adds bounded Vision evidence for supported embedded raster visuals before returning one canonical result.",
+    "description": "Safely parses XLSX OOXML into authoritative BADGERS-native workbook, formula, table, chart, in-cell and floating picture, comment, rule, pivot, and visual-object evidence without opening a spreadsheet application or executing workbook content. It conditionally adds bounded Vision evidence for supported embedded raster visuals before returning one schema-valid canonical workbook result.",
     "output_extension": "xml",
     "revision_eligible": false,
     "prompt_files": [

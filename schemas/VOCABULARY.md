@@ -7,13 +7,18 @@ The BADGERS element vocabulary defines the document element types and sub-types 
 | File | Format | Purpose |
 |------|--------|---------|
 | [`badgers-content-tree.xsd`](badgers-content-tree.xsd) | XML Schema (XSD) | **Primary interop schema** — formalizes the correlation specialist's content tree (PDF/UA tags) |
-| [`badgers-elements.xsd`](badgers-elements.xsd) | XML Schema (XSD) | Formal schema for validating specialist XML output |
+| [`badgers-docx-native-evidence.xsd`](badgers-docx-native-evidence.xsd) | XML Schema (XSD) | Strict deterministic DOCX page evidence: block categories, charts, relationships, and embedded-image coverage |
+| [`badgers-pdf-native-evidence.xsd`](badgers-pdf-native-evidence.xsd) | XML Schema (XSD) | Strict deterministic PDF document/page evidence, imported by the canonical content tree |
+| [`badgers-pptx-native-evidence.xsd`](badgers-pptx-native-evidence.xsd) | XML Schema (XSD) | Strict deterministic PPTX slide evidence: visibility, notes, topology, deck/completeness counts, and layers |
+| [`badgers-xlsx-native-evidence.xsd`](badgers-xlsx-native-evidence.xsd) | XML Schema (XSD) | Strict deterministic XLSX workbook, drawing, chart, formula, layout, and optional Vision-enrichment evidence |
+| [`badgers-elements.xsd`](badgers-elements.xsd) | XML Schema (XSD) | Closed legacy reference grammar for the elements-format instruction; it is not the current specialist response envelope |
 | [`badgers-document-keywords.xsd`](badgers-document-keywords.xsd) | XML Schema (XSD) | The document-level keyword roll-up shown in the report's document index (counted across pages, no model) |
-| [`badgers-specialist-outputs.xsd`](badgers-specialist-outputs.xsd) | XML Schema (XSD) | The envelope each specialist writes and the sections of its `<specialized>` block, as carried in a page spine's `<specialist_outputs>` |
+| [`badgers-specialist-outputs.xsd`](badgers-specialist-outputs.xsd) | XML Schema (XSD) | Model-specialist response envelope and specialized-section allow-list; its specialist-specific nested payload remains intentionally open |
 | [`badgers-elements.jsonld`](badgers-elements.jsonld) | JSON-LD Context | Linked-data context mapping BADGERS types to [Schema.org](https://schema.org/) and [Dublin Core](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/) |
 | [`MAPPING.md`](MAPPING.md) | Markdown | Rosetta stone — maps between Elements, Content Tree, JATS, ALTO, Dublin Core, and PREMIS |
+| [`SCHEMA_ALIGNMENT.md`](SCHEMA_ALIGNMENT.md) | Markdown | Checked contract registry, namespace/import graph, and strict-versus-model-output boundary |
 
-> **Which schema should I use?** If you're integrating BADGERS output into an external system, start with [`MAPPING.md`](MAPPING.md) — it tells you which schema maps to which standard. The **content tree** (`badgers-content-tree.xsd`) is the primary interoperability surface; the **elements** vocabulary (`badgers-elements.xsd`) is the semantic analysis layer.
+> **Which schema should I use?** If you're integrating BADGERS output into an external system, start with [`MAPPING.md`](MAPPING.md) and [`SCHEMA_ALIGNMENT.md`](SCHEMA_ALIGNMENT.md). The namespaced **content tree** is the primary page-level interoperability surface; its DOCX, PDF, PPTX, and XLSX native extensions record deterministic source facts, and specialist output is supporting model evidence rather than a replacement for the spine.
 
 ## Using the JSON-LD Context
 
@@ -252,7 +257,12 @@ sub-types will increment the major version.
 ## Source of Truth
 
 The canonical definitions live in:
-- **XSD**: [`badgers-elements.xsd`](badgers-elements.xsd) in this directory
+- **Canonical page spine XSD**: [`badgers-content-tree.xsd`](badgers-content-tree.xsd)
+- **Native DOCX evidence XSD**: [`badgers-docx-native-evidence.xsd`](badgers-docx-native-evidence.xsd)
+- **Native PDF evidence XSD**: [`badgers-pdf-native-evidence.xsd`](badgers-pdf-native-evidence.xsd)
+- **Native PPTX evidence XSD**: [`badgers-pptx-native-evidence.xsd`](badgers-pptx-native-evidence.xsd)
+- **Native XLSX evidence XSD**: [`badgers-xlsx-native-evidence.xsd`](badgers-xlsx-native-evidence.xsd)
+- **Legacy elements-format reference XSD**: [`badgers-elements.xsd`](badgers-elements.xsd)
 - **Dictionary**: `deployment/s3_files/prompts/elements_specialist/elements_dictionary.xml`, which is deployed with the elements specialist's prompts
 
 The XSDs in this `schemas/` directory are the single copy; no second copy is kept in the prompts.

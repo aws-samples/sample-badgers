@@ -1,0 +1,61 @@
+{
+  "registry_version": "1.0",
+  "schemas": [
+    {
+      "file": "badgers-content-tree.xsd",
+      "namespace": "https://github.com/aws-samples/sample-badgers/schemas/content-tree",
+      "role": "canonical_page_spine",
+      "validation_boundary": "The primary page-level spine. Native PDF, DOCX, PPTX, and XLSX emit this namespace and validate against it. It imports one strict evidence XSD per native source. The three open enrichment payloads and specialist-output attachment slot carry model-produced content only; they are not native-evidence escape hatches.",
+      "allows_open_content": true
+    },
+    {
+      "file": "badgers-docx-native-evidence.xsd",
+      "namespace": "https://github.com/aws-samples/sample-badgers/schemas/native-docx-evidence",
+      "role": "strict_native_docx_evidence_extension",
+      "validation_boundary": "Typed deterministic DOCX page evidence: every native block category, native chart, relationship, and embedded-image count. Imported into the canonical content-tree schema; no wildcard elements or attributes are permitted.",
+      "allows_open_content": false
+    },
+    {
+      "file": "badgers-document-keywords.xsd",
+      "namespace": null,
+      "role": "report_document_index_component",
+      "validation_boundary": "A deterministic, report-level keyword/topic/cluster roll-up. It is not a page spine and is not model output.",
+      "allows_open_content": false
+    },
+    {
+      "file": "badgers-elements.xsd",
+      "namespace": null,
+      "role": "legacy_elements_format_reference",
+      "validation_boundary": "A closed reference grammar for the legacy elements-format instruction. Current element specialists emit the specialist-output envelope, not this root element.",
+      "allows_open_content": false
+    },
+    {
+      "file": "badgers-pdf-native-evidence.xsd",
+      "namespace": "https://github.com/aws-samples/sample-badgers/schemas/native-pdf-evidence",
+      "role": "strict_native_pdf_evidence_extension",
+      "validation_boundary": "Typed deterministic PDF document and page evidence. Imported into the canonical content-tree schema; no wildcard elements or attributes are permitted.",
+      "allows_open_content": false
+    },
+    {
+      "file": "badgers-pptx-native-evidence.xsd",
+      "namespace": "https://github.com/aws-samples/sample-badgers/schemas/native-pptx-evidence",
+      "role": "strict_native_pptx_evidence_extension",
+      "validation_boundary": "Typed deterministic PPTX slide evidence: visibility, background, topology, notes, deck counts, completeness counts, and non-content layers. Imported into the canonical content-tree schema; no wildcard elements or attributes are permitted.",
+      "allows_open_content": false
+    },
+    {
+      "file": "badgers-xlsx-native-evidence.xsd",
+      "namespace": "https://github.com/aws-samples/sample-badgers/schemas/native-xlsx-evidence",
+      "role": "strict_native_xlsx_evidence_extension",
+      "validation_boundary": "Typed deterministic XLSX workbook, worksheet layout, table, drawing, chart, formula, and optional Vision-enrichment evidence. Imported into the canonical content-tree schema; no wildcard elements or attributes are permitted.",
+      "allows_open_content": false
+    },
+    {
+      "file": "badgers-specialist-outputs.xsd",
+      "namespace": null,
+      "role": "model_output_envelope",
+      "validation_boundary": "A closed response envelope and specialized-type allow-list for model specialists. Its nested payload remains open by design because distinct specialist prompts have distinct result shapes. It is supporting output, never native evidence or the canonical spine.",
+      "allows_open_content": true
+    }
+  ]
+}

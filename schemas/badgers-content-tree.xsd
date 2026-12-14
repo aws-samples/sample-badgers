@@ -19,7 +19,20 @@
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            targetNamespace="https://github.com/aws-samples/sample-badgers/schemas/content-tree"
            xmlns:bct="https://github.com/aws-samples/sample-badgers/schemas/content-tree"
+           xmlns:docx="https://github.com/aws-samples/sample-badgers/schemas/native-docx-evidence"
+           xmlns:pdf="https://github.com/aws-samples/sample-badgers/schemas/native-pdf-evidence"
+           xmlns:pptx="https://github.com/aws-samples/sample-badgers/schemas/native-pptx-evidence"
+           xmlns:xlsx="https://github.com/aws-samples/sample-badgers/schemas/native-xlsx-evidence"
            elementFormDefault="qualified">
+
+    <xs:import namespace="https://github.com/aws-samples/sample-badgers/schemas/native-docx-evidence"
+               schemaLocation="badgers-docx-native-evidence.xsd"/>
+    <xs:import namespace="https://github.com/aws-samples/sample-badgers/schemas/native-pdf-evidence"
+               schemaLocation="badgers-pdf-native-evidence.xsd"/>
+    <xs:import namespace="https://github.com/aws-samples/sample-badgers/schemas/native-pptx-evidence"
+               schemaLocation="badgers-pptx-native-evidence.xsd"/>
+    <xs:import namespace="https://github.com/aws-samples/sample-badgers/schemas/native-xlsx-evidence"
+               schemaLocation="badgers-xlsx-native-evidence.xsd"/>
 
     <!-- ================================================================
          ROOT: unified_document
@@ -38,6 +51,8 @@
             <xs:attribute name="session_id" type="xs:string" use="required"/>
             <xs:attribute name="page" type="xs:positiveInteger" use="required"/>
             <xs:attribute name="schema_version" type="xs:string" use="required"/>
+            <xs:attribute name="source_format" type="xs:string" use="optional"/>
+            <xs:attribute name="processing_mode" type="xs:string" use="optional"/>
         </xs:complexType>
     </xs:element>
 
@@ -46,9 +61,18 @@
          ================================================================ -->
     <xs:complexType name="MetadataType">
         <xs:sequence>
-            <xs:element name="source_image" type="xs:string"/>
-            <xs:element name="correlation_timestamp" type="xs:string"/>
-            <xs:element name="specialists_executed" type="bct:SpecialistsExecutedType"/>
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="source_document" type="xs:string"/>
+                <xs:element name="source_image" type="xs:string"/>
+                <xs:element name="correlation_timestamp" type="xs:string"/>
+                <xs:element name="session_id" type="xs:string"/>
+                <xs:element name="native_fidelity" type="xs:string"/>
+                <xs:element name="specialists_executed" type="bct:SpecialistsExecutedType"/>
+                <xs:element ref="docx:page_evidence"/>
+                <xs:element ref="pdf:page_evidence"/>
+                <xs:element ref="pptx:slide_evidence"/>
+                <xs:element ref="xlsx:workbook_evidence"/>
+            </xs:choice>
         </xs:sequence>
     </xs:complexType>
 
@@ -58,6 +82,7 @@
                 <xs:complexType>
                     <xs:attribute name="name" type="xs:string" use="required"/>
                     <xs:attribute name="s3_uri" type="xs:string" use="required"/>
+                    <xs:attribute name="model_id" type="xs:string" use="optional"/>
                 </xs:complexType>
             </xs:element>
         </xs:sequence>
@@ -68,7 +93,7 @@
          ================================================================ -->
     <xs:complexType name="ContentTreeType">
         <xs:sequence>
-            <xs:element name="sect" type="bct:SectType"/>
+            <xs:element name="sect" type="bct:SectType" maxOccurs="unbounded"/>
         </xs:sequence>
     </xs:complexType>
 
@@ -78,9 +103,13 @@
             <xs:choice minOccurs="0" maxOccurs="unbounded">
                 <xs:element name="sect" type="bct:SectType"/>
                 <xs:element name="element" type="bct:ElementType"/>
+                <xs:element name="layout" type="xlsx:LayoutType"/>
             </xs:choice>
         </xs:sequence>
         <xs:attribute name="id" type="xs:string" use="required"/>
+        <xs:attribute name="name" type="xs:string" use="optional"/>
+        <xs:attribute name="state" type="xs:string" use="optional"/>
+        <xs:attribute name="sheet_kind" type="xs:string" use="optional"/>
         <xs:attribute name="tag" type="xs:string" use="optional">
             <xs:annotation>
                 <xs:documentation>
@@ -94,12 +123,18 @@
     <!-- Element: a content node in the tree -->
     <xs:complexType name="ElementType">
         <xs:sequence>
-            <xs:element name="text" type="xs:string" minOccurs="0"/>
-            <xs:element name="alt_text" type="xs:string" minOccurs="0"/>
-            <xs:element name="caption" type="xs:string" minOccurs="0"/>
-            <xs:element name="inline" type="bct:InlineType" minOccurs="0"/>
-            <xs:element name="children" type="bct:ChildrenType" minOccurs="0"/>
-            <xs:element name="enrichments" type="bct:EnrichmentsType" minOccurs="0"/>
+            <xs:choice minOccurs="0" maxOccurs="unbounded">
+                <xs:element name="text" type="xs:string"/>
+                <xs:element name="alt_text" type="xs:string"/>
+                <xs:element name="alt_text_note" type="xs:string"/>
+                <xs:element name="caption" type="xs:string"/>
+                <xs:element name="inline" type="bct:InlineType"/>
+                <xs:element name="children" type="bct:ChildrenType"/>
+                <xs:element name="enrichments" type="bct:EnrichmentsType"/>
+                <xs:element name="table_context" type="xlsx:TableContextType"/>
+                <xs:element name="structured_formatting" type="xlsx:StructuredFormattingType"/>
+                <xs:element name="native_visual" type="xlsx:NativeVisualType"/>
+            </xs:choice>
         </xs:sequence>
         <xs:attribute name="id" type="xs:string" use="required"/>
         <xs:attribute name="tag" type="bct:PdfUaTagEnum" use="required"/>
@@ -120,7 +155,47 @@
             </xs:annotation>
         </xs:attribute>
         <xs:attribute name="parent_ref" type="xs:string" use="optional"/>
+        <xs:attribute name="parent_id" type="xs:string" use="optional"/>
         <xs:attribute name="lang" type="xs:string" use="optional"/>
+        <xs:attribute name="bbox" type="xs:string" use="optional"/>
+        <xs:attribute name="provenance" type="xs:string" use="optional"/>
+        <xs:attribute name="range" type="xs:string" use="optional"/>
+        <xs:attribute name="name" type="xs:string" use="optional"/>
+        <xs:attribute name="worksheet_row" type="xs:string" use="optional"/>
+        <xs:attribute name="coordinate" type="xs:string" use="optional"/>
+        <xs:attribute name="data_type" type="xs:string" use="optional"/>
+        <xs:attribute name="style_id" type="xs:string" use="optional"/>
+        <xs:attribute name="number_format" type="xs:string" use="optional"/>
+        <xs:attribute name="value_kind" type="xs:string" use="optional"/>
+        <xs:attribute name="display_value" type="xs:string" use="optional"/>
+        <xs:attribute name="rich_value" type="xs:boolean" use="optional"/>
+        <xs:attribute name="object_kind" type="xs:string" use="optional"/>
+        <xs:attribute name="drawing_name" type="xs:string" use="optional"/>
+        <xs:attribute name="author" type="xs:string" use="optional"/>
+        <xs:attribute name="comment_kind" type="xs:string" use="optional"/>
+        <xs:attribute name="thread_id" type="xs:string" use="optional"/>
+        <xs:attribute name="resolved" type="xs:boolean" use="optional"/>
+        <xs:attribute name="external" type="xs:boolean" use="optional"/>
+        <xs:attribute name="tooltip" type="xs:string" use="optional"/>
+        <xs:attribute name="rule_type" type="xs:string" use="optional"/>
+        <xs:attribute name="ranges" type="xs:string" use="optional"/>
+        <xs:attribute name="priority" type="xs:string" use="optional"/>
+        <xs:attribute name="prompt" type="xs:string" use="optional"/>
+        <xs:attribute name="sparkline_type" type="xs:string" use="optional"/>
+        <xs:attribute name="z_order" type="xs:string" use="optional"/>
+        <xs:attribute name="visible_share" type="xs:string" use="optional"/>
+        <xs:attribute name="container" type="xs:string" use="optional"/>
+        <xs:attribute name="list_level" type="xs:string" use="optional"/>
+        <xs:attribute name="role" type="xs:string" use="optional"/>
+        <xs:attribute name="chart_read" type="xs:string" use="optional"/>
+        <xs:attribute name="sha1" type="xs:string" use="optional"/>
+        <xs:attribute name="content_type" type="xs:string" use="optional"/>
+        <xs:attribute name="frames" type="xs:string" use="optional"/>
+        <xs:attribute name="vision" type="xs:string" use="optional"/>
+        <xs:attribute name="classification" type="xs:string" use="optional"/>
+        <xs:attribute name="confidence_percent" type="xs:string" use="optional"/>
+        <xs:attribute name="requires_human_review" type="xs:boolean" use="optional"/>
+        <xs:attribute name="alt_text_assessment" type="xs:string" use="optional"/>
     </xs:complexType>
 
     <!-- Inline: elements nested inside a block-level parent -->
@@ -168,6 +243,8 @@
                     <xs:attribute name="ref" type="xs:string"/>
                 </xs:complexType>
             </xs:element>
+            <xs:element name="formula" type="xlsx:FormulaEvidenceType" minOccurs="0" maxOccurs="unbounded"/>
+            <xs:element name="vision_analysis" type="xlsx:VisionAnalysisType" minOccurs="0" maxOccurs="unbounded"/>
             <xs:element name="cross_reference" minOccurs="0" maxOccurs="unbounded">
                 <xs:complexType>
                     <xs:sequence>
@@ -225,6 +302,20 @@
          ================================================================ -->
     <xs:complexType name="CrossReferenceIndexType">
         <xs:sequence>
+            <xs:element name="cross_reference" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType>
+                    <xs:attribute name="source" type="xs:string" use="optional"/>
+                    <xs:attribute name="target" type="xs:string" use="optional"/>
+                    <xs:attribute name="type" type="xs:string" use="required"/>
+                    <xs:attribute name="provenance" type="xs:string" use="optional"/>
+                    <xs:attribute name="id" type="xs:string" use="optional"/>
+                    <xs:attribute name="source_id" type="xs:string" use="optional"/>
+                    <xs:attribute name="target_id" type="xs:string" use="optional"/>
+                    <xs:attribute name="directed" type="xs:boolean" use="optional"/>
+                    <xs:attribute name="attached" type="xs:boolean" use="optional"/>
+                    <xs:attribute name="confidence" type="xs:string" use="optional"/>
+                </xs:complexType>
+            </xs:element>
             <xs:element name="by_chart" minOccurs="0">
                 <xs:complexType>
                     <xs:sequence>
@@ -420,6 +511,7 @@
                 <xs:complexType>
                     <xs:attribute name="specialist" type="xs:string" use="required"/>
                     <xs:attribute name="s3_uri" type="xs:string" use="required"/>
+                    <xs:attribute name="model_id" type="xs:string" use="optional"/>
                 </xs:complexType>
             </xs:element>
         </xs:sequence>
@@ -489,6 +581,12 @@
 
             <!-- Non-content -->
             <xs:enumeration value="Artifact"/>
+            <!-- Source-native workbook control and rule records -->
+            <xs:enumeration value="Rule"/>
+            <xs:enumeration value="Validation"/>
+            <xs:enumeration value="Sparkline"/>
+            <xs:enumeration value="PivotTable"/>
+            <xs:enumeration value="Structure"/>
         </xs:restriction>
     </xs:simpleType>
 

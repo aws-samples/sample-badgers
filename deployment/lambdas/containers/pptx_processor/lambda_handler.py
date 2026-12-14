@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,7 @@ from defusedxml.ElementTree import fromstring as safe_fromstring
 from defusedxml.common import DefusedXmlException
 from PIL import Image
 from pptx import Presentation
+from lxml import etree
 
 from foundation import call_log, job_state, operation_state
 
@@ -35,6 +37,9 @@ logger = logging.getLogger()
 logger.setLevel(getattr(logging, os.environ.get("LOGGING_LEVEL", "INFO").upper()))
 
 LIBREOFFICE_BIN = "/usr/bin/libreoffice"
+CONTENT_TREE_NS = "https://github.com/aws-samples/sample-badgers/schemas/content-tree"
+PPTX_EVIDENCE_NS = "https://github.com/aws-samples/sample-badgers/schemas/native-pptx-evidence"
+SCHEMA_DIRECTORY = Path(os.environ.get("BADGERS_SCHEMA_DIRECTORY", "/var/task/schemas"))
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # noqa: ARG001
     """Plan a PPTX deck, or render the plan-selected slides only."""
@@ -351,7 +356,8 @@ def _plan(
             route = scene_model.decide(scene, analyzed=analyses)
             spine = _spine(scene, document_path, session_id, route, analyses, deck_info)
             native_uri = ""
-            if _valid_spine(spine, scene.number):
+            validation = _spine_validation_status(spine, scene.number)
+            if validation["content_tree_schema_valid"]:
                 native_uri = _put(s3, bucket, f"{prefix}/slide_{scene.number:03d}.xml", spine, "application/xml")
                 page_task = f"{specialist}:slide_{scene.number:03d}"
                 job_state.mark_running(job_id, page_task, doc_id=doc_id, specialist=specialist,
@@ -363,7 +369,8 @@ def _plan(
             pages.append({
                 "page_number": scene.number, "slide_number": scene.number, **route,
                 "pictures": _picture_report(scene, vision, analyses),
-                "content_tree_schema_valid": bool(native_uri), "native_output_uri": native_uri,
+                **validation,
+                "native_output_uri": native_uri,
             })
     profile = pptx_profile.build_processing_profile(
         timer, scenes, vision, specialist=specialist, request_id=request_id, config_prefix=os.environ.get("CONFIG_PREFIX", ""))
@@ -416,40 +423,48 @@ def _fraction(value: float) -> str:
 def _spine(scene: Any, path: str, session_id: str, route: dict[str, Any], analyses: dict[str, dict[str, Any]] | None = None,
            deck: dict[str, Any] | None = None) -> str:
     root = ET.Element("unified_document", {"schema_version": "2.0", "page": str(scene.number),
-                                            "source_format": "pptx", "processing_mode": "native_pptx"})
+                                            "session_id": session_id, "source_format": "pptx",
+                                            "processing_mode": "native_pptx"})
     metadata = ET.SubElement(root, "metadata")
     ET.SubElement(metadata, "source_document").text = path
     ET.SubElement(metadata, "source_image").text = path
     ET.SubElement(metadata, "session_id").text = session_id
+    ET.SubElement(metadata, "correlation_timestamp").text = datetime.now(UTC).isoformat()
     ET.SubElement(metadata, "native_fidelity").text = route["native_fidelity"]
-    ET.SubElement(metadata, "hidden").text = "true" if scene.hidden else "false"
-    ET.SubElement(metadata, "slide_background").text = scene.background
-    ET.SubElement(metadata, "topology").text = scene.topology
-    if deck and deck.get("notes_excluded"):
-        ET.SubElement(metadata, "speaker_notes_excluded").text = "true"
-    else:
-        ET.SubElement(metadata, "speaker_notes").text = scene.notes
-    if deck:
-        ET.SubElement(metadata, "deck", {
-            "slides": str(deck["slide_count"]), "included_slides": str(deck["included_slides"]),
-            "hidden_slides": str(deck["hidden_slides"]),
-            "hidden_slide_numbers": ",".join(str(n) for n in deck["hidden_slide_numbers"]),
-            "hidden_slides_excluded": str(deck["hidden_excluded"]).lower(),
-            "notes_excluded": str(deck["notes_excluded"]).lower(),
-        })
-    executed = ET.SubElement(metadata, "specialists_executed")
-    ET.SubElement(executed, "specialist", {"name": "pptx_processor", "s3_uri": ""})
-    completeness = ET.SubElement(metadata, "completeness", {
-        "objects_read": str(len(scene.content())), "flagged": str(len(route["flagged"])),
+    deck = deck or {
+        "slide_count": 1, "included_slides": 1, "hidden_slides": 0,
+        "hidden_slide_numbers": [], "hidden_excluded": False, "notes_excluded": False,
+    }
+    slide_evidence = ET.SubElement(metadata, f"{{{PPTX_EVIDENCE_NS}}}slide_evidence", {
+        "hidden": str(scene.hidden).lower(),
+        "slide_background": scene.background,
+        "topology": scene.topology,
+        "slides": str(deck["slide_count"]),
+        "included_slides": str(deck["included_slides"]),
+        "hidden_slides": str(deck["hidden_slides"]),
+        "hidden_slide_numbers": ",".join(str(n) for n in deck["hidden_slide_numbers"]),
+        "hidden_slides_excluded": str(deck["hidden_excluded"]).lower(),
+        "notes_excluded": str(deck["notes_excluded"]).lower(),
+        "objects_read": str(len(scene.content())),
+        "flagged": str(len(route["flagged"])),
         "unreadable_for_native": str(len(route["vision_objects"])),
     })
+    if not deck["notes_excluded"]:
+        ET.SubElement(slide_evidence, f"{{{PPTX_EVIDENCE_NS}}}speaker_notes").text = scene.notes
     for flag in route["flagged"]:
-        ET.SubElement(completeness, "flag").text = flag
-    layers = ET.SubElement(metadata, "layers")
+        ET.SubElement(slide_evidence, f"{{{PPTX_EVIDENCE_NS}}}flag").text = flag
+    executed = ET.SubElement(metadata, "specialists_executed")
+    ET.SubElement(executed, "specialist", {"name": "pptx_processor", "s3_uri": ""})
     for obj in scene.objects:
         if obj.role != "content" or obj.visible < 0.5:
-            ET.SubElement(layers, "layer", {"id": obj.id, "z": str(obj.z), "kind": obj.kind, "role": obj.role,
-                                            "visible": _fraction(obj.visible), "name": obj.name})
+            ET.SubElement(
+                slide_evidence,
+                f"{{{PPTX_EVIDENCE_NS}}}layer",
+                {
+                    "id": obj.id, "z": str(obj.z), "kind": obj.kind, "role": obj.role,
+                    "visible": _fraction(obj.visible), "name": obj.name,
+                },
+            )
     tree = ET.SubElement(root, "content_tree")
     section = ET.SubElement(tree, "sect", {"id": "sect_root"})
     by_id = {obj.id: obj for obj in scene.objects}
@@ -544,8 +559,18 @@ def _spine(scene: Any, path: str, session_id: str, route: dict[str, Any], analys
     if scene.hidden:
         summary += " Hidden slide."
     ET.SubElement(root, "summary").text = summary
+    _qualify_content_tree(root)
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="unicode", xml_declaration=True)
+
+
+def _qualify_content_tree(root: ET.Element) -> None:
+    """Put every native PPTX spine element in the canonical BADGERS namespace."""
+    ET.register_namespace("", CONTENT_TREE_NS)
+    ET.register_namespace("pptx", PPTX_EVIDENCE_NS)
+    for node in root.iter():
+        if isinstance(node.tag, str) and not node.tag.startswith("{"):
+            node.tag = f"{{{CONTENT_TREE_NS}}}{node.tag}"
 
 
 LIBREOFFICE_HOME = str(Path(tempfile.gettempdir()) / "badgers-libreoffice")
@@ -663,13 +688,49 @@ def _valid_spine(xml: str, slide_number: int) -> bool:
         root = safe_fromstring(xml)
     except (ET.ParseError, DefusedXmlException):
         return False
+    local_name = lambda node: node.tag.rsplit("}", 1)[-1]
+    child = lambda parent, name: next(
+        (node for node in list(parent) if local_name(node) == name), None
+    )
+    metadata = child(root, "metadata")
+    content_tree = child(root, "content_tree")
     return (
-        root.tag == "unified_document"
+        local_name(root) == "unified_document"
         and root.get("schema_version") == "2.0"
         and root.get("page") == str(slide_number)
-        and root.find("./metadata/source_document") is not None
-        and root.find("./content_tree/sect[@id='sect_root']") is not None
+        and root.get("session_id")
+        and metadata is not None
+        and child(metadata, "source_document") is not None
+        and content_tree is not None
+        and any(
+            local_name(node) == "sect" and node.get("id") == "sect_root"
+            for node in list(content_tree)
+        )
     )
+
+
+def _spine_validation_status(xml: str, slide_number: int) -> dict[str, bool]:
+    """Report both canonical XSD validation and a compact structural sanity check."""
+    return {
+        "content_tree_schema_valid": _content_tree_schema_valid(xml),
+        "native_spine_structurally_valid": _valid_spine(xml, slide_number),
+    }
+
+
+def _content_tree_schema_valid(xml: str) -> bool:
+    """Validate a PPTX spine against the canonical, namespaced content-tree XSD."""
+    schema_directory = SCHEMA_DIRECTORY
+    if not (schema_directory / "badgers-content-tree.xsd").is_file():
+        schema_directory = Path(__file__).resolve().parents[4] / "schemas"
+    try:
+        parser = etree.XMLParser(resolve_entities=False, no_network=True)
+        schema = etree.XMLSchema(
+            etree.parse(str(schema_directory / "badgers-content-tree.xsd"), parser)
+        )
+        schema.assertValid(etree.fromstring(xml.encode("utf-8"), parser))
+        return True
+    except (etree.XMLSchemaError, etree.DocumentInvalid, etree.XMLSyntaxError):
+        return False
 
 
 def _put(s3: Any, bucket: str, key: str, body: str, content_type: str) -> str:

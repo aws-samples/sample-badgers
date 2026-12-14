@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Deterministic PPTX slide evidence emitted beside the canonical content tree. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="https://github.com/aws-samples/sample-badgers/schemas/native-pptx-evidence"
+           xmlns:pptx="https://github.com/aws-samples/sample-badgers/schemas/native-pptx-evidence"
+           elementFormDefault="qualified">
+
+  <xs:element name="slide_evidence" type="pptx:SlideEvidenceType"/>
+
+  <xs:complexType name="SlideEvidenceType">
+    <xs:sequence>
+      <xs:element name="speaker_notes" type="xs:string" minOccurs="0"/>
+      <xs:element name="flag" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
+      <xs:element name="layer" type="pptx:LayerType" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+    <xs:attribute name="hidden" type="xs:boolean" use="required"/>
+    <xs:attribute name="slide_background" type="xs:string" use="required"/>
+    <xs:attribute name="topology" type="xs:string" use="required"/>
+    <xs:attribute name="slides" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="included_slides" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="hidden_slides" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="hidden_slide_numbers" type="xs:string" use="optional"/>
+    <xs:attribute name="hidden_slides_excluded" type="xs:boolean" use="required"/>
+    <xs:attribute name="notes_excluded" type="xs:boolean" use="required"/>
+    <xs:attribute name="objects_read" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="flagged" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="unreadable_for_native" type="xs:nonNegativeInteger" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="LayerType">
+    <xs:attribute name="id" type="xs:string" use="required"/>
+    <xs:attribute name="z" type="xs:string" use="required"/>
+    <xs:attribute name="kind" type="xs:string" use="required"/>
+    <xs:attribute name="role" type="xs:string" use="required"/>
+    <xs:attribute name="visible" type="xs:string" use="required"/>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+  </xs:complexType>
+</xs:schema>

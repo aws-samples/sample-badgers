@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
+
+from lxml import etree
+
+
+CONTENT_TREE_NS = "https://github.com/aws-samples/sample-badgers/schemas/content-tree"
+XLSX_EVIDENCE_NS = "https://github.com/aws-samples/sample-badgers/schemas/native-xlsx-evidence"
 
 
 def build_xlsx_content_tree_xml(
@@ -27,13 +35,15 @@ def build_xlsx_content_tree_xml(
             "source_format": "xlsx",
             "processing_mode": "native_xlsx",
             "session_id": session_id,
+            "page": "1",
         },
     )
     metadata = ET.SubElement(root, "metadata")
     ET.SubElement(metadata, "source_document").text = source_document
     ET.SubElement(metadata, "source_image").text = "native:xlsx"
     ET.SubElement(metadata, "correlation_timestamp").text = datetime.now(UTC).isoformat()
-    guarantees = ET.SubElement(metadata, "processing_guarantees")
+    workbook_evidence = ET.SubElement(metadata, f"{{{XLSX_EVIDENCE_NS}}}workbook_evidence")
+    guarantees = ET.SubElement(workbook_evidence, f"{{{XLSX_EVIDENCE_NS}}}processing_guarantees")
     for name, value in sorted((inspection.get("processing_guarantees") or {}).items()):
         ET.SubElement(guarantees, name).text = str(value).lower()
     executed = ET.SubElement(metadata, "specialists_executed")
@@ -56,8 +66,8 @@ def build_xlsx_content_tree_xml(
 
         summary = summarize_visual_analysis(vision)
         vision_element = ET.SubElement(
-            metadata,
-            "visual_analysis",
+            workbook_evidence,
+            f"{{{XLSX_EVIDENCE_NS}}}visual_analysis",
             {
                 "status": summary["status"],
                 "analyzed": str(summary["analyzed_count"]),
@@ -77,12 +87,16 @@ def build_xlsx_content_tree_xml(
             },
         )
         for failure in summary.get("failed_objects", []):
-            ET.SubElement(vision_element, "failed", {"object_id": failure["object_id"]}).text = failure["reason"]
+            ET.SubElement(
+                vision_element,
+                f"{{{XLSX_EVIDENCE_NS}}}failed",
+                {"object_id": failure["object_id"]},
+            ).text = failure["reason"]
 
     analysis_metadata = inspection.get("analysis_metadata") or {}
     ET.SubElement(
-        metadata,
-        "formula_processing",
+        workbook_evidence,
+        f"{{{XLSX_EVIDENCE_NS}}}formula_processing",
         {
             "calculation": str(analysis_metadata.get("formula_calculation", "not_performed")),
             "execution": str(analysis_metadata.get("formula_execution", "not_performed")),
@@ -287,8 +301,62 @@ def build_xlsx_content_tree_xml(
     if extras:
         summary += f" Found: {extras}."
     ET.SubElement(root, "summary").text = summary
+    _qualify_content_tree(root)
     ET.indent(root, space="  ")
     return ET.tostring(root, encoding="UTF-8", xml_declaration=True)
+
+
+def _qualify_content_tree(root: ET.Element) -> None:
+    """Namespace the canonical spine and strict XLSX-owned nested evidence."""
+    ET.register_namespace("", CONTENT_TREE_NS)
+    ET.register_namespace("xlsx", XLSX_EVIDENCE_NS)
+
+    def qualify(node: ET.Element, namespace: str) -> None:
+        if isinstance(node.tag, str) and not node.tag.startswith("{"):
+            node.tag = f"{{{namespace}}}{node.tag}"
+        node_name = node.tag.rsplit("}", 1)[-1] if isinstance(node.tag, str) else ""
+        node_namespace = (
+            node.tag[1:].split("}", 1)[0]
+            if isinstance(node.tag, str) and node.tag.startswith("{")
+            else namespace
+        )
+        for child in list(node):
+            child_namespace = node_namespace
+            if node_namespace == CONTENT_TREE_NS and node_name in {
+                "layout",
+                "native_visual",
+                "formula",
+                "vision_analysis",
+            }:
+                child_namespace = XLSX_EVIDENCE_NS
+            qualify(child, child_namespace)
+
+    qualify(root, CONTENT_TREE_NS)
+
+
+def validate_xlsx_content_tree(
+    xml_payload: bytes,
+    schema_directory: Path | None = None,
+) -> tuple[bool, list[str]]:
+    """Validate the namespaced workbook spine against BADGERS' canonical XSD."""
+    default_directory = Path(
+        str(Path(__file__).resolve().parent / "schemas")
+    )
+    schema_directory = schema_directory or Path(
+        os.environ.get("BADGERS_SCHEMA_DIRECTORY", str(default_directory))
+    )
+    if not (schema_directory / "badgers-content-tree.xsd").is_file():
+        source_checkout = Path(__file__).resolve().parents[4] / "schemas"
+        schema_directory = source_checkout
+    try:
+        parser = etree.XMLParser(resolve_entities=False, no_network=True)
+        schema = etree.XMLSchema(
+            etree.parse(str(schema_directory / "badgers-content-tree.xsd"), parser)
+        )
+        schema.assertValid(etree.fromstring(xml_payload, parser))
+        return True, []
+    except (etree.XMLSchemaError, etree.DocumentInvalid, etree.XMLSyntaxError) as error:
+        return False, [str(error)]
 
 
 def _append_table_context(parent: ET.Element, table: dict[str, Any]) -> None:

@@ -47,6 +47,12 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   `releases/<sha256>/`; later steps pin that prefix. Editing `s3_files/` changes
   nothing in a deployed environment until a new release is cut and consumers
   are redeployed. This is not a Git release.
+- **Native evidence is typed and validated.** PDF, DOCX, PPTX, and XLSX emit the
+  namespaced canonical content tree plus a strict source-specific evidence
+  extension. `schemas/schema-registry.json` and `SCHEMA_ALIGNMENT.md` define
+  the import graph and boundary: native facts have no wildcard escape hatch;
+  model outputs stay attributable supporting evidence in the deliberate open
+  slots. A processor must validate the combined XML before saying it is valid.
 - **Headless document understanding is evidence-led.** Its durable runner
   performs conversion/classification, records a compact `visual_sentinel`
   rubric, sends bounded private evidence to a no-tool supervisor, then invokes

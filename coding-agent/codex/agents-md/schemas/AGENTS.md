@@ -13,4 +13,7 @@
   noncanonical, and change their schemas, manifests/capability mappings,
   runner validation, and contract tests together. A native DOCX/PPTX spine or
   PDF/image correlation result remains the canonical output.
+- Native evidence is schema-owned: update `schemas/schema-registry.json`, the strict source-specific XSD, the canonical
+  content-tree import, container staging, validation tests, and `SCHEMA_ALIGNMENT.md`/vocabulary guides as one change.
+  Native evidence may not use wildcard fields or the model-output open-content slots.
 - See the `badgers-edit-prompts` skill.

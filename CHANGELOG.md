@@ -4,6 +4,8 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **Native document evidence is now a strict, validated interoperability contract.** Native PDF, DOCX, PPTX, and XLSX processors emit the namespaced canonical content tree with a typed source-evidence extension, validate it against the checked XSD import graph before returning it, and surface schema validity through the report path. `schema-registry.json` and `SCHEMA_ALIGNMENT.md` make the exact contract boundary explicit: deterministic source facts never use wildcard fields or model-output open-content slots. This needs the affected container images, the configuration release, report Lambda, and UI image to be redeployed; no deployment has been performed.
+
 - **The security validation gate is pinned, complete, and reported honestly.** The UI uses `ws` 8.23.2,
   which resolves the reported Grype vulnerability. The Headless acceptance client now permits only a
   validated AWS Region in its AgentCore HTTPS endpoint, and the PPTX renderer derives its writable

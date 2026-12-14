@@ -221,7 +221,45 @@ def test_counts_are_per_attempt_and_the_reports_own_run_is_complete(report) -> N
         "complete_count": 3,  # 2 complete attempts + the report itself
         "failed_count": 1,
         "retried_count": 1,
+        "execution_summary": {
+            "processor_invocations": 4,
+            "native_page_evidence_records": 0,
+            "orchestration_records": 1,
+            "document_processor_invocations": 1,
+            "pages": [{
+                "page_number": "1",
+                "processor_invocations": 3,
+                "native_page_evidence_records": 0,
+            }],
+        },
     }
+
+
+def test_native_page_evidence_is_not_counted_or_drawn_as_a_processor_invocation(report) -> None:
+    records = [
+        {"subtask_id": "orchestrator", "status": "RUNNING"},
+        _row("native_pdf_processor", "COMPLETE", subtask="native_pdf_processor#document.pdf"),
+        _row("native_pdf_processor", "COMPLETE", subtask="native_pdf_processor:page_001"),
+        _row("native_pdf_processor", "COMPLETE", subtask="native_pdf_processor:page_002"),
+        _row("full_text_specialist", "COMPLETE", subtask="full_text_specialist#page_001"),
+    ]
+
+    summary = report._execution_summary(records)
+    assert summary == {
+        "processor_invocations": 2,
+        "native_page_evidence_records": 2,
+        "orchestration_records": 1,
+        "document_processor_invocations": 1,
+        "pages": [
+            {"page_number": "1", "processor_invocations": 1, "native_page_evidence_records": 1},
+            {"page_number": "2", "processor_invocations": 0, "native_page_evidence_records": 1},
+        ],
+    }
+    timeline = report._run_profile(records, "2026-11-18T16:01:00+00:00")
+    assert [step["specialist"] for step in timeline["steps"]] == [
+        "native_pdf_processor",
+        "full_text_specialist",
+    ]
 
 
 KEYWORD_RESULT = """<response specialist="keyword_topic">

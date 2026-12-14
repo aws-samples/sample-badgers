@@ -1,0 +1,280 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Deterministic XLSX workbook, cell, drawing, formula, and Vision evidence. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="https://github.com/aws-samples/sample-badgers/schemas/native-xlsx-evidence"
+           xmlns:xlsx="https://github.com/aws-samples/sample-badgers/schemas/native-xlsx-evidence"
+           elementFormDefault="qualified">
+
+  <xs:element name="workbook_evidence" type="xlsx:WorkbookEvidenceType"/>
+
+  <xs:complexType name="WorkbookEvidenceType">
+    <xs:sequence>
+      <xs:element name="processing_guarantees" type="xlsx:ProcessingGuaranteesType" minOccurs="0"/>
+      <xs:element name="visual_analysis" type="xlsx:VisualAnalysisSummaryType" minOccurs="0"/>
+      <xs:element name="formula_processing" type="xlsx:FormulaProcessingType"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ProcessingGuaranteesType">
+    <xs:sequence>
+      <xs:element name="formula_calculation" type="xs:string" minOccurs="0"/>
+      <xs:element name="workbook_execution" type="xs:string" minOccurs="0"/>
+      <xs:element name="macro_or_script_execution" type="xs:string" minOccurs="0"/>
+      <xs:element name="external_link_resolution" type="xs:string" minOccurs="0"/>
+      <xs:element name="connection_refresh" type="xs:string" minOccurs="0"/>
+      <xs:element name="vision_analysis" type="xs:string" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="VisualAnalysisSummaryType">
+    <xs:sequence>
+      <xs:element name="failed" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType mixed="true">
+          <xs:attribute name="object_id" type="xs:string" use="required"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="status" type="xs:string" use="required"/>
+    <xs:attribute name="analyzed" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="skipped" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="failure_reason" type="xs:string" use="optional"/>
+    <xs:attribute name="limit_reached" type="xs:boolean" use="optional"/>
+    <xs:attribute name="max_objects" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="over_limit" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="time_budget_reached" type="xs:boolean" use="optional"/>
+    <xs:attribute name="notice" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="FormulaProcessingType">
+    <xs:attribute name="calculation" type="xs:string" use="required"/>
+    <xs:attribute name="execution" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="TableContextType">
+    <xs:attribute name="data_row_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="column_count" type="xs:nonNegativeInteger" use="required"/>
+    <xs:attribute name="summary" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="StructuredFormattingType">
+    <xs:attribute name="name" type="xs:string" use="optional"/>
+    <xs:attribute name="style_name" type="xs:string" use="optional"/>
+    <xs:attribute name="show_first_column" type="xs:boolean" use="optional"/>
+    <xs:attribute name="show_last_column" type="xs:boolean" use="optional"/>
+    <xs:attribute name="show_row_stripes" type="xs:boolean" use="optional"/>
+    <xs:attribute name="show_column_stripes" type="xs:boolean" use="optional"/>
+    <xs:attribute name="header_row_count" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="totals_row_count" type="xs:nonNegativeInteger" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="LayoutType">
+    <xs:sequence>
+      <xs:element name="region" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="reading_index" type="xs:positiveInteger" use="required"/>
+          <xs:attribute name="kind" type="xs:string" use="required"/>
+          <xs:attribute name="top_left" type="xs:string" use="required"/>
+          <xs:attribute name="ref" type="xs:string" use="required"/>
+          <xs:attribute name="range" type="xs:string" use="optional"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="id" type="xs:string" use="required"/>
+    <xs:attribute name="ordering" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="NativeVisualType">
+    <xs:sequence>
+      <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="alt_text" type="xs:string"/>
+        <xs:element name="title" type="xs:string"/>
+        <xs:element name="text" type="xs:string"/>
+        <xs:element name="hyperlink" type="xs:string"/>
+        <xs:element name="linked_cell" type="xs:string"/>
+        <xs:element name="input_range" type="xs:string"/>
+        <xs:element name="preset" type="xs:string"/>
+        <xs:element name="group_id" type="xs:string"/>
+        <xs:element name="control_type" type="xs:string"/>
+        <xs:element name="slicer_name" type="xs:string"/>
+        <xs:element name="prog_id" type="xs:string"/>
+        <xs:element name="location" type="xs:string"/>
+        <xs:element name="placement" type="xs:string"/>
+        <xs:element name="warning" type="xs:string"/>
+        <xs:element name="linked_image_target" type="xs:string"/>
+        <xs:element name="external_target" type="xs:string"/>
+        <xs:element name="media" type="xlsx:MediaType"/>
+        <xs:element name="anchor" type="xlsx:AnchorType"/>
+        <xs:element name="nearby_cells" type="xlsx:NearbyCellsType"/>
+        <xs:element name="group_members" type="xs:string"/>
+        <xs:element name="drawing_table" type="xlsx:DrawingTableType"/>
+        <xs:element name="chart_evidence" type="xlsx:ChartEvidenceType"/>
+      </xs:choice>
+    </xs:sequence>
+    <xs:attribute name="object_id" type="xs:string" use="required"/>
+    <xs:attribute name="kind" type="xs:string" use="required"/>
+    <xs:attribute name="z_order" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="MediaType">
+    <xs:attribute name="path" type="xs:string" use="required"/>
+    <xs:attribute name="content_type" type="xs:string" use="required"/>
+    <xs:attribute name="bytes" type="xs:string" use="required"/>
+    <xs:attribute name="sha256" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="AnchorType">
+    <xs:attribute name="type" type="xs:string" use="required"/>
+    <xs:attribute name="from_column" type="xs:string" use="optional"/>
+    <xs:attribute name="from_row" type="xs:string" use="optional"/>
+    <xs:attribute name="to_column" type="xs:string" use="optional"/>
+    <xs:attribute name="to_row" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="NearbyCellsType">
+    <xs:sequence>
+      <xs:element name="cell" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType mixed="true">
+          <xs:attribute name="side" type="xs:string" use="required"/>
+          <xs:attribute name="coordinate" type="xs:string" use="required"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="DrawingTableType">
+    <xs:sequence><xs:element name="row" type="xs:string" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ChartEvidenceType">
+    <xs:sequence>
+      <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="narrative" type="xs:string"/>
+        <xs:element name="plot" type="xlsx:PlotEvidenceType"/>
+        <xs:element name="axis" type="xlsx:AxisEvidenceType"/>
+        <xs:element name="series" type="xlsx:SeriesEvidenceType"/>
+        <xs:element name="embedded_media" type="xlsx:EmbeddedMediaType"/>
+      </xs:choice>
+    </xs:sequence>
+    <xs:attribute name="family" type="xs:string" use="required"/>
+    <xs:attribute name="title" type="xs:string" use="required"/>
+    <xs:attribute name="legend" type="xs:string" use="required"/>
+    <xs:attribute name="secondary_axis" type="xs:boolean" use="required"/>
+    <xs:attribute name="data_labels" type="xs:boolean" use="required"/>
+    <xs:attribute name="provenance" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="PlotEvidenceType">
+    <xs:attribute name="type" type="xs:string" use="optional"/>
+    <xs:attribute name="label" type="xs:string" use="optional"/>
+    <xs:attribute name="direction" type="xs:string" use="optional"/>
+    <xs:attribute name="grouping" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="AxisEvidenceType">
+    <xs:attribute name="type" type="xs:string" use="optional"/>
+    <xs:attribute name="title" type="xs:string" use="optional"/>
+    <xs:attribute name="number_format" type="xs:string" use="optional"/>
+    <xs:attribute name="deleted" type="xs:boolean" use="optional"/>
+    <xs:attribute name="min" type="xs:string" use="optional"/>
+    <xs:attribute name="max" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="StatsEvidenceType">
+    <xs:attribute name="count" type="xs:nonNegativeInteger" use="optional"/>
+    <xs:attribute name="first" type="xs:decimal" use="optional"/>
+    <xs:attribute name="last" type="xs:decimal" use="optional"/>
+    <xs:attribute name="min" type="xs:decimal" use="optional"/>
+    <xs:attribute name="max" type="xs:decimal" use="optional"/>
+    <xs:attribute name="trend" type="xs:string" use="optional"/>
+    <xs:attribute name="change_percent" type="xs:decimal" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="SeriesEvidenceType">
+    <xs:sequence>
+      <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="stats" type="xlsx:StatsEvidenceType"/>
+        <xs:element name="categories" type="xs:string"/>
+        <xs:element name="values" type="xs:string"/>
+      </xs:choice>
+    </xs:sequence>
+    <xs:attribute name="name" type="xs:string" use="required"/>
+    <xs:attribute name="plot" type="xs:string" use="required"/>
+    <xs:attribute name="values_ref" type="xs:string" use="required"/>
+    <xs:attribute name="categories_ref" type="xs:string" use="required"/>
+    <xs:attribute name="number_format" type="xs:string" use="required"/>
+    <xs:attribute name="trendline" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="EmbeddedMediaType">
+    <xs:attribute name="path" type="xs:string" use="required"/>
+    <xs:attribute name="sha256" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="FormulaEvidenceType">
+    <xs:sequence>
+      <xs:element name="interpretation" minOccurs="0">
+        <xs:complexType mixed="true">
+          <xs:attribute name="confidence_percent" type="xs:string" use="required"/>
+          <xs:attribute name="confidence_grade" type="xs:string" use="required"/>
+          <xs:attribute name="appears_to_do" type="xs:string" use="required"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="expression" type="xs:string" use="required"/>
+    <xs:attribute name="cached_value_state" type="xs:string" use="required"/>
+    <xs:attribute name="calculation" type="xs:string" use="required"/>
+    <xs:attribute name="execution" type="xs:string" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="VisionAnalysisType">
+    <xs:sequence>
+      <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="visual_summary" type="xs:string"/>
+        <xs:element name="relationship_to_covered_cells" type="xs:string"/>
+        <xs:element name="visual_effect" type="xlsx:VisualEffectType"/>
+        <xs:element name="visible_text" type="xlsx:VisibleTextType"/>
+        <xs:element name="spatial_coverage" type="xlsx:SpatialCoverageType"/>
+      </xs:choice>
+    </xs:sequence>
+    <xs:attribute name="classification" type="xs:string" use="required"/>
+    <xs:attribute name="confidence_percent" type="xs:string" use="required"/>
+    <xs:attribute name="confidence_grade" type="xs:string" use="required"/>
+    <xs:attribute name="requires_human_review" type="xs:boolean" use="required"/>
+    <xs:attribute name="analysis_scope" type="xs:string" use="required"/>
+    <xs:attribute name="picture_uri" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="VisualEffectType">
+    <xs:attribute name="cell_visibility" type="xs:string" use="required"/>
+    <xs:attribute name="semantic_replacement_suspected" type="xs:boolean" use="required"/>
+  </xs:complexType>
+
+  <xs:complexType name="VisibleTextType">
+    <xs:sequence><xs:element name="text" type="xs:string" minOccurs="0" maxOccurs="unbounded"/></xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="SpatialCoverageType">
+    <xs:sequence>
+      <xs:choice minOccurs="0" maxOccurs="unbounded">
+        <xs:element name="from" type="xlsx:CoordinateType"/>
+        <xs:element name="to" type="xlsx:CoordinateType"/>
+        <xs:element name="coordinate_delta" type="xlsx:CoordinateType"/>
+      </xs:choice>
+    </xs:sequence>
+    <xs:attribute name="grid_span" type="xs:string" use="optional"/>
+    <xs:attribute name="relation" type="xs:string" use="optional"/>
+    <xs:attribute name="anchor_type" type="xs:string" use="optional"/>
+    <xs:attribute name="covered_cell_count" type="xs:string" use="optional"/>
+    <xs:attribute name="covered_native_cell_count" type="xs:string" use="optional"/>
+    <xs:attribute name="confidence" type="xs:string" use="optional"/>
+  </xs:complexType>
+
+  <xs:complexType name="CoordinateType">
+    <xs:attribute name="column" type="xs:string" use="optional"/>
+    <xs:attribute name="row" type="xs:string" use="optional"/>
+    <xs:attribute name="coordinate" type="xs:string" use="optional"/>
+    <xs:attribute name="cell" type="xs:string" use="optional"/>
+    <xs:attribute name="columns" type="xs:string" use="optional"/>
+    <xs:attribute name="rows" type="xs:string" use="optional"/>
+  </xs:complexType>
+</xs:schema>
