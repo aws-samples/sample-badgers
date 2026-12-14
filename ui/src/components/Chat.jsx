@@ -772,7 +772,12 @@ function ChatInner({ onNewSession }) {
         </div>
         <div className="card" style={{ padding: 12, fontSize: 12 }}>
           <div style={{ fontWeight: 500, marginBottom: 4 }}>Session</div>
-          <div style={{ fontSize: 11, color: 'var(--text-dim)', wordBreak: 'break-all', marginBottom: 8 }}>{sessionId}</div>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4, marginBottom: 8 }}>
+            <span style={{ fontSize: 11, color: 'var(--text-dim)', wordBreak: 'break-all', flex: 1 }}>
+              <b>Session ID:</b> {sessionId}
+            </span>
+            <CopyButton getText={() => sessionId} label="Copy session ID" />
+          </div>
           {/* Deliberately enabled mid-run: abandoning a stalled turn is a reason to
               start a new session, not something to prevent. */}
           <button onClick={onNewSession} style={{ fontSize: 11, width: '100%' }}>🔄 New Session</button>

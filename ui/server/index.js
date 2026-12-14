@@ -30,6 +30,11 @@ const SSM_PARAM_SUFFIX_MAP = {
     'agentcore-runtime-websocket-arn': 'AGENTCORE_RUNTIME_WEBSOCKET_ARN',
     'agentcore-gateway-id': 'AGENTCORE_GATEWAY_ID',
     'jobs-table-name': 'JOBS_TABLE_NAME',
+    // Keep the fallback aligned with the task-definition secrets. This lets a
+    // newly added parameter reach a task definition from the prior UI image
+    // after that image is redeployed, instead of making every Chat turn fail
+    // before it can open the runtime socket.
+    'chat-turns-table-name': 'CHAT_TURN_LEDGER_TABLE_NAME',
     'config-bucket-name': 'S3_CONFIG_BUCKET',
     'output-bucket-name': 'S3_OUTPUT_BUCKET',
     'source-bucket-name': 'S3_UPLOAD_BUCKET',

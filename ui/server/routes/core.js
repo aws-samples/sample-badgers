@@ -657,7 +657,18 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         if (!isInside(ownerLogDir, logFile)) return res.status(403).json({ error: 'Forbidden' });
         const requestHash = chatRequestFingerprint({ message, sessionId: session_id, docId: doc_id, auditMode: audit_mode, dynamicTokens: dynamic_tokens, enabledTools });
         let turn;
-        try { turn = await claimChatTurn(req.user, turnId, requestHash, session_id); } catch { return res.status(503).json({ error: 'Could not establish idempotency for this turn' }); }
+        try {
+            turn = await claimChatTurn(req.user, turnId, requestHash, session_id);
+        } catch (error) {
+            // Keep the client response intentionally generic: AWS errors can
+            // expose account, table, or policy details. The server log has the
+            // error class needed to distinguish a missing SSM value, IAM grant,
+            // or DynamoDB availability issue for this correlation ID.
+            console.error(
+                `[chat] idempotency claim failed session=${session_id} turn=${turnId} error=${error?.name || 'Error'}`
+            );
+            return res.status(503).json({ error: 'Could not establish idempotency for this turn' });
+        }
         if (!turn.claimed) {
             if (turn.existing.request_hash !== requestHash) return res.status(409).json({ error: 'turn_id was already used for a different request' });
             return res.status(409).json({ error: 'This turn already started; use its existing job status instead of retrying.', turn_id: turnId, job_id: turn.existing.job_id || '', status: turn.existing.status || 'STARTED' });
