@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import tempfile
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,6 +23,7 @@ from typing import Any
 import boto3
 import fitz
 from lxml import etree
+from pygarble import EnsembleDetector, Strategy
 
 from foundation import job_state
 from foundation.lambda_error_handler import (
@@ -39,6 +41,20 @@ _SEMANTIC_VISUAL = re.compile(
     re.IGNORECASE,
 )
 _TABLE_TOKEN = re.compile(r"\b(table|schedule|exhibit)\b", re.IGNORECASE)
+_GARBLED_TEXT_ENSEMBLE = EnsembleDetector(
+    strategies=[
+        Strategy.MARKOV_CHAIN,
+        Strategy.SYMBOL_RATIO,
+        Strategy.UNICODE_SCRIPT,
+    ],
+    voting="any",
+)
+_SYMBOL_AND_SCRIPT_ENSEMBLE = EnsembleDetector(
+    strategies=[Strategy.SYMBOL_RATIO, Strategy.UNICODE_SCRIPT], voting="any"
+)
+_MARKOV_CHAIN_DETECTOR = EnsembleDetector(
+    strategies=[Strategy.MARKOV_CHAIN], voting="any"
+)
 
 
 @dataclass
@@ -230,6 +246,7 @@ def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:  # no
                         "report_preview_uri": report_preview_uri,
                         "visual_semantic_signal": decision["visual_semantic_signal"],
                         "risk_score": decision["risk_score"],
+                        "text_plausibility": decision["text_plausibility"],
                         "evidence": decision["evidence"],
                         "document_evidence_uri": document_evidence_uri,
                         "reasons": decision["reasons"],
@@ -787,6 +804,7 @@ def _decide_route(analysis: PageAnalysis) -> dict[str, Any]:
         / analysis.page_area,
     )
     native_text_usable = len(compact_text) >= 24 and printable_ratio >= 0.85
+    text_plausibility = _native_text_plausibility(text)
     semantic_visual = bool(_SEMANTIC_VISUAL.search(text))
     table_signal = bool(_TABLE_TOKEN.search(text)) and analysis.vector_count >= 8
     risk = 0
@@ -838,6 +856,14 @@ def _decide_route(analysis: PageAnalysis) -> dict[str, Any]:
             if semantic_visual or analysis.vector_count >= 40
             else "native_text_unusable"
         )
+    elif text_plausibility["status"] == "unusable":
+        # The native layer remains retained evidence when a page has visual
+        # objects, but garbled text must not remain the only interpretation.
+        # A text-only page still renders for Vision because no usable canonical
+        # text spine exists.
+        native_fidelity = "uncertain"
+        route = "hybrid" if analysis.image_count or analysis.vector_count else "vision_ai"
+        reasons.append("native_text_plausibility_unusable")
     # A page-sized embedded raster is itself visual content, even when the PDF
     # also exposes enough nominal text to pass the native-text check.  This is
     # common for scans that carry an imperfect OCR/text layer: retaining that
@@ -863,6 +889,7 @@ def _decide_route(analysis: PageAnalysis) -> dict[str, Any]:
         "visual_semantic_signal": semantic_visual,
         "risk_score": risk,
         "reasons": reasons or ["linear_native_text"],
+        "text_plausibility": text_plausibility,
         "evidence": {
             "native_text_characters": len(compact_text),
             "native_text_blocks": len(analysis.text_blocks),
@@ -872,6 +899,7 @@ def _decide_route(analysis: PageAnalysis) -> dict[str, Any]:
             ),
             "native_text_coverage": round(text_coverage, 3),
             "printable_text_ratio": round(printable_ratio, 3),
+            "native_text_plausibility": text_plausibility,
             "reading_order_confidence": reading_order_confidence,
             "image_count": analysis.image_count,
             "image_area_ratio": round(analysis.image_area_ratio, 3),
@@ -885,6 +913,61 @@ def _decide_route(analysis: PageAnalysis) -> dict[str, Any]:
             "column_count": analysis.column_count,
             "tagged_pdf_structure": analysis.tagged_pdf_structure,
         },
+    }
+
+
+def _native_text_plausibility(text: str) -> dict[str, Any]:
+    """Return bounded, language-safe evidence about native text quality.
+
+    pygarble's Markov model is English-oriented. It therefore contributes only
+    when the page is predominantly Latin script; symbol and mixed-script checks
+    remain applicable to every language. This gate routes questionable pages
+    to visual processing but never alters or replaces native text.
+    """
+    compact_text = re.sub(r"\s+", "", text)
+    if not compact_text:
+        return {
+            "status": "not_evaluated",
+            "reasons": ["no_native_text"],
+            "latin_dominant": False,
+            "ensemble_flagged": False,
+        }
+
+    letters = [character for character in compact_text if character.isalpha()]
+    latin_letters = sum(
+        1
+        for character in letters
+        if "LATIN" in unicodedata.name(character, "")
+    )
+    latin_dominant = bool(letters) and latin_letters / len(letters) >= 0.85
+    symbol_or_script_flagged = _SYMBOL_AND_SCRIPT_ENSEMBLE.predict(text)
+    markov_flagged = (
+        _MARKOV_CHAIN_DETECTOR.predict(text) if latin_dominant else False
+    )
+    ensemble_flagged = _GARBLED_TEXT_ENSEMBLE.predict(text)
+    candidate_lines = [
+        line.strip() for line in text.splitlines() if len(line.strip()) >= 8
+    ]
+    flagged_lines = [
+        line
+        for line in candidate_lines
+        if _GARBLED_TEXT_ENSEMBLE.predict(line)
+    ]
+    line_ensemble_flagged = len(flagged_lines) >= 2
+    reasons = []
+    if symbol_or_script_flagged:
+        reasons.append("pygarble_symbol_or_script")
+    if markov_flagged:
+        reasons.append("pygarble_markov_chain")
+    if line_ensemble_flagged:
+        reasons.append("pygarble_multiple_flagged_lines")
+    return {
+        "status": "unusable" if reasons else "credible",
+        "reasons": reasons or ["no_pygarble_signal"],
+        "latin_dominant": latin_dominant,
+        "ensemble_flagged": ensemble_flagged,
+        "candidate_line_count": len(candidate_lines),
+        "flagged_line_count": len(flagged_lines),
     }
 
 

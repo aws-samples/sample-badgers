@@ -40,6 +40,7 @@ dependencies = [
     "pikepdf>=10.0.2",
     "pillow>=13.0.0",
     "pymupdf>=1.26.6",
+    "pygarble==0.12.1",
     "strands-agents[otel]",
     # ── Transitive floors. certifi and urllib3 arrive via botocore; pydantic arrives
     #    via mcp, strands-agents, and bedrock-agentcore. These floors prevent

@@ -83,6 +83,52 @@ def test_full_page_raster_routes_to_hybrid_even_with_extractable_text(native_pdf
     assert "dominant_embedded_image" in decision["reasons"]
 
 
+def test_pygarble_flags_symbol_heavy_native_text_without_rejecting_persian(native_pdf):
+    garbled = native_pdf._native_text_plausibility(
+        " ■ A i £ % ( ) ( + ) )$5 e ^ ; G ^"
+    )
+    persian = native_pdf._native_text_plausibility(
+        "این یک جمله فارسی خوانا با واژه‌های معمولی است."
+    )
+
+    assert garbled["status"] == "unusable"
+    assert "pygarble_symbol_or_script" in garbled["reasons"]
+    assert persian["status"] == "credible"
+    assert persian["latin_dominant"] is False
+
+
+def test_pygarble_uses_multiple_flagged_lines_when_page_signal_is_diluted(native_pdf):
+    plausibility = native_pdf._native_text_plausibility(
+        "Readable context that makes the page-wide symbol ratio less obvious.\n"
+        "+ p X > \\ V > \\ % < X !\n"
+        "A i £ % ( ) ( + ) )$5\n"
+        "More surrounding context without an individual symbol signal."
+    )
+
+    assert plausibility["status"] == "unusable"
+    assert plausibility["flagged_line_count"] >= 2
+    assert "pygarble_multiple_flagged_lines" in plausibility["reasons"]
+
+
+def test_garbled_text_with_native_image_routes_to_hybrid(native_pdf):
+    document = fitz.open()
+    page = document.new_page(width=200, height=200)
+    page.insert_text(
+        (20, 30),
+        "@@@@@@@ ####### !!!!! ????? %%%%% ^^^^^ @@@@@@@ ####### !!!!!",
+        fontsize=8,
+    )
+    pixmap = fitz.Pixmap(fitz.csRGB, (0, 0, 2, 2), False)
+    pixmap.clear_with(0xE0C080)
+    page.insert_image(fitz.Rect(0, 100, 100, 200), pixmap=pixmap)
+
+    decision = native_pdf._decide_route(native_pdf._analyze_page(page, 1, tagged=False))
+
+    assert decision["route"] == "hybrid"
+    assert decision["text_plausibility"]["status"] == "unusable"
+    assert "native_text_plausibility_unusable" in decision["reasons"]
+
+
 def test_no_native_text_routes_directly_to_vision(native_pdf):
     document = fitz.open()
     page = document.new_page()

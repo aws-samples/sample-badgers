@@ -173,6 +173,7 @@ dependencies = [
     { name = "pikepdf" },
     { name = "pillow" },
     { name = "pydantic" },
+    { name = "pygarble" },
     { name = "pymupdf" },
     { name = "strands-agents", extra = ["otel"] },
     { name = "urllib3" },
@@ -202,6 +203,7 @@ requires-dist = [
     { name = "pikepdf", specifier = ">=10.0.2" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pydantic", specifier = ">=2.13.4" },
+    { name = "pygarble", specifier = "==0.12.1" },
     { name = "pylint", marker = "extra == 'dev'" },
     { name = "pymupdf", specifier = ">=1.26.6" },
     { name = "pytest", marker = "extra == 'dev'" },
@@ -1431,6 +1433,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/5c/b5/8f48e906c3e0205276e8bd8cb7512217a87b2685304d64be27cad5b3019f/pydantic_settings-2.14.2.tar.gz", hash = "sha256:c19dd64b19097f1de80184f0cc7b0272a13ae6e170cbf240a3e27e381ed14a5f", size = 237700, upload-time = "2026-06-19T13:44:56.324Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/77/c1/6e422f34e569cf8e18df68d1939c81c099d2b61e4f7d9621c8a77560799c/pydantic_settings-2.14.2-py3-none-any.whl", hash = "sha256:a20c97b37910b6550d5ea50fbcc2d4187defe58cd57070b73863d069419c9440", size = 61715, upload-time = "2026-06-19T13:44:55.02Z" },
+]
+
+[[package]]
+name = "pygarble"
+version = "0.12.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/47/7c/0955a8c84009b8b4aef7aa067b9a6a52c0a8fb60ea7803305e8b6da07dce/pygarble-0.12.1.tar.gz", hash = "sha256:514c0174135fddae054b6ba1a723ccb2e18162b04daffe18aed8e0f6757618f2", size = 3015949, upload-time = "2026-12-14T17:07:59.432Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0d/15/c69377206d610534485eb6fdbcf08dce8b58f3f4cc5cd72495b1282ba60d/pygarble-0.12.1-py3-none-any.whl", hash = "sha256:6d4d7f8cd7d878a722202273251af51de32e62f7ed1f7a2e2f2d90cc2a7662a9", size = 2751983, upload-time = "2026-12-14T17:07:57.21Z" },
 ]
 
 [[package]]
