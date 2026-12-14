@@ -137,6 +137,28 @@ def test_the_manifest_keeps_the_key_but_not_the_text(report) -> None:
     assert manifest["pages"][0]["specialists"] == [{"name": "t", "output_key": "reports/o/r/x.xml"}]
 
 
+def test_report_tool_scope_is_bounded_and_the_downloaded_report_labels_it_availability(report) -> None:
+    import renderer
+
+    scope = report._report_tool_scope({
+        "version": 1,
+        "source": "chat_ui",
+        "requested_mode": "restricted",
+        "requested_targets": ["table", "retired"],
+        "effective_targets": ["table"],
+        "unavailable_requested_targets": ["retired"],
+        "config_release": "releases/r1<unsafe>",
+    })
+    assert scope["effective_targets"] == ["table"]
+    assert report._report_tool_scope({"version": 1, "source": "other"}) == {}
+
+    html = renderer._tool_scope_html({"tool_scope": scope})
+    assert "Tool availability" in html
+    assert "what the runtime could call" in html
+    assert "Requested but unavailable" in html
+    assert "releases/r1&lt;unsafe&gt;" in html
+
+
 # ── the offline modal ────────────────────────────────────────────────────────
 
 

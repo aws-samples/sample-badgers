@@ -289,6 +289,46 @@ def _workbook_profile_html(page_number: Any, profile: dict[str, Any]) -> str:
 AGENT_TRACE_MARKER = "<!--BADGERS_AGENT_TRACE-->"
 
 
+def _tool_scope_html(report: dict[str, Any]) -> str:
+    """Render the runtime's availability snapshot, never a claimed usage record."""
+    scope = report.get("tool_scope")
+    if not isinstance(scope, dict) or scope.get("version") != 1:
+        return ""
+    effective = [item for item in scope.get("effective_targets", []) if isinstance(item, str)]
+    if not effective:
+        return ""
+    requested = [item for item in scope.get("requested_targets", []) if isinstance(item, str)]
+    unavailable = [item for item in scope.get("unavailable_requested_targets", []) if isinstance(item, str)]
+    mode = "All deployed tools" if scope.get("requested_mode") == "all" else "Restricted selection"
+
+    def chips(items: list[str]) -> str:
+        return "".join(f'<span class="chip">{_e(item)}</span>' for item in items)
+
+    requested_detail = (
+        f'<dt>Requested targets</dt><dd><div class="chips">{chips(requested)}</div></dd>'
+        if scope.get("requested_mode") == "restricted" and requested
+        else ""
+    )
+    unavailable_detail = (
+        f'<dt>Requested but unavailable</dt><dd><div class="chips">{chips(unavailable)}</div></dd>'
+        if unavailable
+        else ""
+    )
+    release = _e(scope.get("config_release") or "—")
+    return (
+        '<article class="card audit-card"><h2>Tool availability</h2>'
+        '<p class="muted">This records what the runtime could call for this run, not which tools it used.</p>'
+        '<dl>'
+        f'<dt>Operator selection</dt><dd>{mode}</dd>'
+        f'{requested_detail}'
+        f'<dt>Runtime available</dt><dd><div class="chips">{chips(effective)}</div></dd>'
+        f'{unavailable_detail}'
+        f'<dt>Configuration release</dt><dd>{release}</dd>'
+        f'<dt>Audit schema</dt><dd>v{_e(scope.get("version"))}</dd>'
+        '</dl></article>'
+    )
+
+
 def _run_profile_html(report: dict[str, Any], prices: Any = None) -> str:
     """The audit view's account of the run: a timeline, time by kind of work, and the workbook split."""
     run = report.get("run_profile") if isinstance(report.get("run_profile"), dict) else {}
@@ -298,8 +338,9 @@ def _run_profile_html(report: dict[str, Any], prices: Any = None) -> str:
         for page in report.get("pages", [])
         if isinstance(page.get("processing_profile"), dict) and page["processing_profile"]
     ]
+    tool_scope = _tool_scope_html(report)
     if not steps and not workbook:
-        return AGENT_TRACE_MARKER + (
+        return AGENT_TRACE_MARKER + tool_scope + (
             '<article class="card audit-card"><h2>Run profile</h2>'
             '<p class="muted">This report was built before run profiling existed, so it has no timeline.</p></article>'
         )
@@ -353,7 +394,7 @@ def _run_profile_html(report: dict[str, Any], prices: Any = None) -> str:
         if steps
         else ""
     )
-    return AGENT_TRACE_MARKER + timeline + "".join(_workbook_profile_html(number, profile) for number, profile in workbook)
+    return AGENT_TRACE_MARKER + tool_scope + timeline + "".join(_workbook_profile_html(number, profile) for number, profile in workbook)
 
 
 def render_report(report: dict[str, Any], prices: Any = None) -> str:

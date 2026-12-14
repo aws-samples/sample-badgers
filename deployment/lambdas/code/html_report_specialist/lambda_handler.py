@@ -519,6 +519,12 @@ def lambda_handler(
             "run_profile": run_profile,
             "pages": report_pages,
         }
+        tool_scope = _report_tool_scope(job_row.get("tool_scope"))
+        if tool_scope:
+            # This is the runtime's bounded availability snapshot, not the
+            # browser request and not a record of which tools were called.
+            # Keeping it in both artifacts makes an offline report explainable.
+            report_model["tool_scope"] = tool_scope
         deck_analysis = next((record for record in pptx_analyses.values() if record), None)
         if deck_analysis:
             report_model["deck_summary"] = _pptx_deck_summary(deck_analysis)
@@ -1811,6 +1817,46 @@ def _manifest(
         ]
         manifest["pages"].append(page)
     return manifest
+
+
+def _report_tool_scope(raw: Any) -> dict[str, Any]:
+    """Keep only bounded effective Chat tool availability for report provenance."""
+    if not isinstance(raw, dict):
+        return {}
+    if raw.get("version") != 1 or raw.get("source") != "chat_ui":
+        return {}
+    mode = raw.get("requested_mode")
+    if mode not in {"all", "restricted"}:
+        return {}
+
+    def targets(value: Any) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        result: list[str] = []
+        for item in value[:200]:
+            if isinstance(item, str):
+                name = item.strip()
+                if name and len(name) <= 128 and name not in result:
+                    result.append(name)
+        return result
+
+    effective = targets(raw.get("effective_targets"))
+    if not effective:
+        return {}
+    result: dict[str, Any] = {
+        "version": 1,
+        "source": "chat_ui",
+        "requested_mode": mode,
+        "requested_targets": targets(raw.get("requested_targets")),
+        "effective_targets": effective,
+        "unavailable_requested_targets": targets(
+            raw.get("unavailable_requested_targets")
+        ),
+    }
+    release = raw.get("config_release")
+    if isinstance(release, str) and release.strip():
+        result["config_release"] = release.strip()[:512]
+    return result
 
 
 def _owner_key(user_id: str) -> str:

@@ -375,7 +375,10 @@ test('job routes require the owner on the orchestrator record', async () => {
         if (input.ExpressionAttributeValues?.[':jid'] === 'alice-job') {
             return {
                 Items: [
-                    { job_id: 'alice-job', subtask_id: 'orchestrator', owner_sub: 'alice-sub', doc_id: 'shared-doc', status: 'PENDING' },
+                    {
+                        job_id: 'alice-job', subtask_id: 'orchestrator', owner_sub: 'alice-sub', doc_id: 'shared-doc', status: 'PENDING',
+                        tool_scope: { version: 1, source: 'chat_ui', requested_mode: 'restricted', requested_targets: ['table'], effective_targets: ['table'], unavailable_requested_targets: [], config_release: 'releases/r1' },
+                    },
                     { job_id: 'alice-job', subtask_id: 'page#1', status: 'COMPLETE', specialist: 'page' },
                 ],
             };
@@ -390,6 +393,14 @@ test('job routes require the owner on the orchestrator record', async () => {
         });
         assert.equal(foreignJob.statusCode, 404);
         assert.deepEqual(foreignJob.body, { error: 'Job not found' });
+
+        const ownJob = await invoke('GET /api/jobs/:jobId', {
+            user: { sub: 'alice-sub' },
+            params: { jobId: 'alice-job' },
+        });
+        assert.equal(ownJob.statusCode, 200);
+        assert.deepEqual(ownJob.body.tool_scope.effective_targets, ['table']);
+        assert.equal(ownJob.body.tool_scope.config_release, 'releases/r1');
 
         const foreignDocJobs = await invoke('GET /api/jobs', {
             user: { sub: 'bob-sub' },

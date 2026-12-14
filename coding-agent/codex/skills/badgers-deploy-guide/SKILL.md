@@ -45,6 +45,8 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
   4, 6, then 7 and 8. The tool scope is persisted only on an analysis job's orchestrator row; the separate
   TTL-backed Chat turn ledger and the ECS task role arrive in step 2. No step 3 or 5; the Gateway and the
   release-pinned prompt are unchanged.
+- Tool-availability display (`html_report_specialist`, `Chat.jsx`, `Reports.jsx`): 4, then 7 and 8. The report
+  Lambda must write the bounded scope into new report artifacts; existing reports do not gain it retroactively.
 - Chat run survives a browser disconnect (`stream_relay.py`, turn lock, `TURN_TIMEOUT_MINUTES`) and the idle/turn
   timeouts (`RUNTIME_IDLE_TIMEOUT_MINUTES`, `RUNTIME_TURN_TIMEOUT_MINUTES`, read at synth): 6, then 7 and 8 for the
   "Connection lost" notice. Rebuild the layer first if it is stale. The disconnect behaviour is unproven until a long run

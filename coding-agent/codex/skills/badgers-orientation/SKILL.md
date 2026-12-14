@@ -148,7 +148,8 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   are untouched. The prompt's workflow text is not edited; the override is the runtime's. This is a testing aid, not a
   security boundary. On the first specialist call, the job's orchestrator row records a bounded snapshot of requested,
   effective, and unavailable targets (plus the config release), so later job inspection shows what the runtime actually
-  exposed rather than merely what the browser requested.
+  exposed rather than merely what the browser requested. The same bounded availability snapshot is carried into the
+  report manifest and shown in both the offline report and Reports audit view; it must never be described as tool use.
 - **A chat run outlives the browser.** `runtime/agent/stream_relay.py` keeps consuming the agent's events after a send to the
   browser fails, so the specialists, finalizer and report still happen; a turn lock runs one turn at a time, each turn is
   registered with `add_async_task` and reported `HEALTHY_BUSY` by `ping_handler` (a custom ping handler overrides the

@@ -1149,6 +1149,9 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             session_id: jobRow?.session_id || '',
             reason: jobRow?.reason || '',
             started_at: jobRow?.started_at || '',
+            // Bounded by the runtime before it was persisted. It describes
+            // availability for this run, not the specialist calls that occurred.
+            tool_scope: jobRow?.tool_scope || null,
             counts,
             total: subtasks.length,
             subtasks: subtasks

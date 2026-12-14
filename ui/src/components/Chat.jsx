@@ -497,6 +497,23 @@ function AnalyzerPills({ job }) {
   )
 }
 
+function ToolScopeCard({ scope }) {
+  if (!scope || scope.version !== 1 || !Array.isArray(scope.effective_targets) || !scope.effective_targets.length) return null
+  const requested = Array.isArray(scope.requested_targets) ? scope.requested_targets : []
+  const unavailable = Array.isArray(scope.unavailable_requested_targets) ? scope.unavailable_requested_targets : []
+  const restricted = scope.requested_mode === 'restricted'
+  const chip = name => <span key={name} style={{ border: '1px solid var(--border)', borderRadius: 999, padding: '1px 6px', fontSize: 10 }}>{name}</span>
+  return <div className="card" style={{ padding: 12 }}>
+    <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 6 }}>🔧 Tool availability</div>
+    <div style={{ fontSize: 10, color: 'var(--text-dim)', marginBottom: 6 }}>What the runtime could call for this run, not tools it necessarily used.</div>
+    <div style={{ fontSize: 11, marginBottom: 4 }}><b>Selection:</b> {restricted ? 'Restricted' : 'All deployed tools'}</div>
+    {restricted && requested.length > 0 && <div style={{ marginBottom: 6 }}><div style={{ fontSize: 10, color: 'var(--text-dim)' }}>Requested</div><div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{requested.map(chip)}</div></div>}
+    <div style={{ marginBottom: 6 }}><div style={{ fontSize: 10, color: 'var(--text-dim)' }}>Runtime available</div><div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{scope.effective_targets.map(chip)}</div></div>
+    {unavailable.length > 0 && <div style={{ marginBottom: 6 }}><div style={{ fontSize: 10, color: 'var(--text-dim)' }}>Requested but unavailable</div><div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{unavailable.map(chip)}</div></div>}
+    <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>Configuration release: {scope.config_release || '—'} · audit schema v{scope.version}</div>
+  </div>
+}
+
 // ── Per-turn tool selection ──
 
 const DISABLED_TOOLS_KEY = 'badgers.chat.disabledTools'
@@ -713,6 +730,7 @@ function ChatInner({ onNewSession }) {
             <AnalyzerPills job={job} />
           </div>
         )}
+        <ToolScopeCard scope={job?.tool_scope} />
         <div className="card" style={{ padding: 12 }}>
           <label style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
             <input type="checkbox" checked={auditMode} onChange={e => setAuditMode(e.target.checked)} />

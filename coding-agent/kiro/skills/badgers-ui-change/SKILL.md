@@ -45,7 +45,9 @@ npm run build    # vite build; must pass before commit
 - Chat sends `enabled_tools` (the Gateway targets left checked in the Tools list) and a client-minted UUID `turn_id`.
   `core.js` validates them with `parseEnabledTools` and `parseTurnId`, then conditionally claims the same caller's
   turn in the private TTL-backed ledger. A duplicate with the same request fingerprint returns its existing status
-  and job ID; reusing an ID for a different request is a conflict. Reports show LLM Cost from
+  and job ID; reusing an ID for a different request is a conflict. A specialist-backed turn's effective tool scope
+  is shown in Chat, the Reports audit view, and the downloaded report; call it availability rather than tool use.
+  Reports show LLM Cost from
   `GET /api/model-prices` (`models.js`) through `llmCost.js`.
 - Do not commit `ui/dist/` or `node_modules/`.
 
