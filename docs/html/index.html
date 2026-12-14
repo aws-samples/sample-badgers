@@ -15,6 +15,8 @@
       --blue-soft: #eaf2ff;
       --teal: #087f70;
       --teal-soft: #e4f7f1;
+      --violet: #6b48b5;
+      --violet-soft: #f0ebff;
       --canvas: #f6f8fb;
       --surface: #fff;
       --shadow: 0 16px 40px rgba(26, 51, 78, .11);
@@ -128,7 +130,7 @@
 
     .roles {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(3, 1fr);
       gap: 18px;
       text-align: left;
     }
@@ -160,6 +162,11 @@
       border-color: #9bd8ca;
     }
 
+    .role.quick:hover,
+    .role.quick:focus-visible {
+      border-color: #c8b7ef;
+    }
+
     .role::after {
       position: absolute;
       right: -30px;
@@ -177,6 +184,10 @@
 
     .role.developer::after {
       background: var(--teal-soft);
+    }
+
+    .role.quick::after {
+      background: var(--violet-soft);
     }
 
     .icon {
@@ -197,6 +208,11 @@
     .developer .icon {
       color: var(--teal);
       background: var(--teal-soft);
+    }
+
+    .quick .icon {
+      color: var(--violet);
+      background: var(--violet-soft);
     }
 
     .role h2 {
@@ -246,6 +262,10 @@
 
     .developer .cta {
       color: var(--teal);
+    }
+
+    .quick .cta {
+      color: var(--violet);
     }
 
     .visual-strip {
@@ -340,6 +360,17 @@
         min-height: 0;
       }
     }
+
+    @media (min-width: 651px) and (max-width: 900px) {
+      .roles {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .role.quick {
+        grid-column: 1 / -1;
+        min-height: 0;
+      }
+    }
   </style>
 </head>
 
@@ -350,12 +381,12 @@
   <main class="shell">
     <div class="intro">
       <p class="eyebrow">Broad Agentic Document Generative Extraction &amp; Recognition System</p>
-      <h1>Make documents understandable in the way your role needs.</h1>
+      <h1>Understand documents. Keep the evidence.</h1>
       <p class="lede">BADGERS brings structured, reviewable document analysis to historical records, handwriting, maps,
         invoices, reports, Word documents, PowerPoint decks, and Excel workbooks.</p>
       <a class="repository-link" href="https://github.com/aws-samples/sample-badgers" target="_blank"
         rel="noopener noreferrer">View BADGERS on GitHub <span aria-hidden="true">↗</span></a>
-      <p class="question">What is your role?</p>
+      <p class="question">Where would you like to start?</p>
       <div class="roles">
         <a class="role business" href="business/index.html" data-role="business">
           <span class="icon">✦</span>
@@ -378,6 +409,17 @@
             <li>Plan configuration, testing, and release pinning</li>
           </ul>
           <span class="cta">Explore the developer experience <span>→</span></span>
+        </a>
+        <a class="role quick" href="60-second.html">
+          <span class="icon">⏱</span>
+          <h2>The 60-second version</h2>
+          <p>Get the essential picture of BADGERS before choosing a product, an integration, or a deeper guide.</p>
+          <ul>
+            <li>What BADGERS does</li>
+            <li>How a document becomes a reviewable result</li>
+            <li>When to continue with Business or Developer</li>
+          </ul>
+          <span class="cta">Get the quick overview <span>→</span></span>
         </a>
       </div>
       <a class="visual-strip" href="visuals/index.html">

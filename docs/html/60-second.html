@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A 60-second introduction to BADGERS document analysis.">
+  <title>BADGERS — The 60-second version</title>
+  <style>
+    :root { --ink:#142133; --muted:#66788c; --line:#dbe5ef; --blue:#1769dc; --blue-soft:#eaf2ff; --teal:#087f70; --teal-soft:#e4f7f1; --canvas:#f6f8fb; --surface:#fff; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:radial-gradient(circle at 84% 8%, #dceaff 0, transparent 24%), radial-gradient(circle at 12% 88%, #e0f6ef 0, transparent 24%), var(--canvas); font:16px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    .shell { width:min(940px, calc(100% - 40px)); margin:0 auto; }
+    header { padding:26px 0; }
+    .brand { display:inline-flex; align-items:center; gap:9px; color:var(--ink); font-weight:800; letter-spacing:-.03em; text-decoration:none; }
+    .mark { display:grid; place-items:center; width:31px; height:31px; border-radius:10px; }
+    main { padding:36px 0 64px; }
+    .back { color:var(--blue); font-size:.9rem; font-weight:720; text-decoration:none; }
+    .back:hover { text-decoration:underline; }
+    .hero { max-width:700px; margin:40px auto 34px; text-align:center; }
+    .eyebrow { margin:0 0 12px; color:var(--blue); font-size:.75rem; font-weight:800; letter-spacing:.1em; text-transform:uppercase; }
+    h1 { margin:0 0 14px; font-size:clamp(2.5rem, 7vw, 4.7rem); line-height:1; letter-spacing:-.06em; }
+    .lede { margin:0; color:#465a71; font-size:1.16rem; }
+    .steps { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; }
+    .step { padding:24px; border:1px solid var(--line); border-radius:18px; background:var(--surface); }
+    .number { display:grid; place-items:center; width:32px; height:32px; margin-bottom:16px; border-radius:50%; color:var(--blue); background:var(--blue-soft); font-size:.82rem; font-weight:800; }
+    .step h2 { margin:0 0 8px; font-size:1.2rem; letter-spacing:-.025em; }
+    .step p { margin:0; color:var(--muted); font-size:.94rem; }
+    .choice { margin-top:22px; padding:24px; border:1px solid #cfe0f7; border-radius:18px; background:#fff; text-align:center; }
+    .choice h2 { margin:0 0 6px; font-size:1.28rem; letter-spacing:-.025em; }
+    .choice p { max-width:600px; margin:0 auto 16px; color:var(--muted); }
+    .links { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
+    .link { display:inline-flex; padding:9px 13px; border:1px solid #c8daf5; border-radius:9px; color:var(--blue); background:#fff; font-size:.9rem; font-weight:760; text-decoration:none; }
+    .link:hover { background:var(--blue-soft); }
+    .link.developer { border-color:#b9ded6; color:var(--teal); }
+    .link.developer:hover { background:var(--teal-soft); }
+    footer { padding:22px 0 32px; color:var(--muted); font-size:.75rem; }
+    footer p { margin:9px 0; }
+    footer strong { color:var(--ink); }
+    @media (max-width:700px) { .shell { width:min(100% - 28px, 940px); } .steps { grid-template-columns:1fr; } main { padding-top:25px; } }
+  </style>
+</head>
+<body>
+  <header class="shell"><a class="brand" href="index.html"><span class="mark">🦡</span> BADGERS</a></header>
+  <main class="shell">
+    <a class="back" href="index.html">← All starting points</a>
+    <section class="hero">
+      <p class="eyebrow">The 60-second version</p>
+      <h1>Documents in. Evidence out.</h1>
+      <p class="lede">BADGERS turns difficult documents into structured, reviewable results while preserving the source facts and specialist evidence behind them.</p>
+    </section>
+    <section class="steps" aria-label="How BADGERS works">
+      <article class="step">
+        <span class="number">1</span>
+        <h2>Read the source</h2>
+        <p>Bring in PDFs, images, Word documents, PowerPoint decks, or Excel workbooks. BADGERS retains the relevant native and visual context.</p>
+      </article>
+      <article class="step">
+        <span class="number">2</span>
+        <h2>Apply focused analysis</h2>
+        <p>Specialists handle the difficult parts—such as handwriting, tables, charts, layout, and document structure—rather than treating every file the same way.</p>
+      </article>
+      <article class="step">
+        <span class="number">3</span>
+        <h2>Review a durable result</h2>
+        <p>The result carries structured content, artifacts, provenance, and a report so people or systems can inspect what supports a conclusion.</p>
+      </article>
+    </section>
+    <section class="choice">
+      <h2>Choose the path that matches what you need next.</h2>
+      <p>Use the Business overview to understand product value and outcomes. Use the Developer overview to plan an integration, deployment profile, and operating model.</p>
+      <div class="links">
+        <a class="link" href="business/index.html">Business overview →</a>
+        <a class="link developer" href="developer/index.html">Developer overview →</a>
+        <a class="link" href="visuals/product-choice.html?role=business">Compare products visually →</a>
+      </div>
+    </section>
+  </main>
+  <footer class="shell">
+    <p><strong>Public documentation note.</strong> This public site uses illustrative, sanitized examples. It does not contain credentials, deployment state, customer data, or live service endpoints.</p>
+    <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong> Licensed under the <a href="LICENSE">Apache License, Version 2.0</a>.</p>
+  </footer>
+</body>
+</html>
