@@ -63,6 +63,26 @@ def test_semantic_visual_reference_routes_to_hybrid(native_pdf):
     assert decision["visual_semantic_signal"] is True
 
 
+def test_full_page_raster_routes_to_hybrid_even_with_extractable_text(native_pdf):
+    """A scan can carry a plausible-but-insufficient native OCR text layer."""
+    document = fitz.open()
+    page = document.new_page(width=612, height=792)
+    page.insert_text(
+        (72, 72),
+        "This nominal text layer is long enough for native extraction to accept it.",
+        fontsize=11,
+    )
+    pixmap = fitz.Pixmap(fitz.csRGB, (0, 0, 2, 2), False)
+    pixmap.clear_with(0xE0C080)
+    page.insert_image(page.rect, pixmap=pixmap)
+
+    decision = native_pdf._decide_route(native_pdf._analyze_page(page, 1, tagged=False))
+
+    assert decision["route"] == "hybrid"
+    assert decision["native_fidelity"] == "uncertain"
+    assert "dominant_embedded_image" in decision["reasons"]
+
+
 def test_no_native_text_routes_directly_to_vision(native_pdf):
     document = fitz.open()
     page = document.new_page()

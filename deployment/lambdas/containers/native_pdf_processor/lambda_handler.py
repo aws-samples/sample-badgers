@@ -838,7 +838,13 @@ def _decide_route(analysis: PageAnalysis) -> dict[str, Any]:
             if semantic_visual or analysis.vector_count >= 40
             else "native_text_unusable"
         )
-    elif semantic_visual or risk >= 45:
+    # A page-sized embedded raster is itself visual content, even when the PDF
+    # also exposes enough nominal text to pass the native-text check.  This is
+    # common for scans that carry an imperfect OCR/text layer: retaining that
+    # layer as canonical is useful, but it cannot replace reading the page
+    # image.  Route it through the hybrid path so Vision can interpret figures,
+    # handwriting, and script the native extractor may garble.
+    elif semantic_visual or analysis.image_area_ratio >= 0.60 or risk >= 45:
         native_fidelity = "uncertain"
         route = "hybrid"
     elif reading_order_confidence >= 0.90 and risk < 20:
