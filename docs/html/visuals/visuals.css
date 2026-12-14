@@ -502,6 +502,11 @@ g.node:hover rect, g.node:focus-visible rect { stroke: var(--blue); }
 .xsd-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 1rem 0; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
 .xsd-toolbar > div { display: grid; gap: .2rem; color: var(--ink-soft); font-size: .84rem; }
 .xsd-toolbar code { color: var(--blue); font: .82rem var(--mono); }
+.schema-extension-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.schema-extension-list a { display: grid; gap: .22rem; padding: .72rem .8rem; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); text-decoration: none; }
+.schema-extension-list a:hover { border-color: var(--blue); background: #f6faff; }
+.schema-extension-list code { color: var(--blue); font: .76rem var(--mono); }
+.schema-extension-list span { color: var(--ink-soft); font-size: .8rem; line-height: 1.4; }
 .xsd-layout { display: grid; grid-template-columns: minmax(215px, .34fr) minmax(0, 1fr); gap: 1rem; align-items: start; margin: 1rem 0; }
 .xsd-index, .xsd-panel { padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
 .xsd-index { position: sticky; top: 1rem; }
@@ -555,6 +560,7 @@ g.node:hover rect, g.node:focus-visible rect { stroke: var(--blue); }
   .scenario-visual-arrow { min-height: 20px; transform: rotate(90deg); }
   .spine-explorer-grid, .correlation-map { grid-template-columns: 1fr; }
   .xsd-layout { grid-template-columns: 1fr; }
+  .schema-extension-list { grid-template-columns: 1fr; }
   .xsd-index { position: static; }
   .correlation-map .correlation-arrow { min-height: 20px; transform: rotate(90deg); }
   .scenario { grid-template-columns: 1fr; }
