@@ -509,8 +509,11 @@ the PDF’s selectable text and order are trustworthy, and returns a page plan:
 - `hybrid` → retain native text while adding targeted visual enrichment
 - `vision_ai` → render only that page and use the visual workflow
 
-Pages without usable native text route directly to the visual workflow. The result is
-correlated with any retained native evidence rather than becoming a separate OCR spine.
+Pages without usable native text route directly to the visual workflow. A page-sized
+embedded raster also routes to `hybrid`, even if it carries a selectable or OCR text
+layer: the native spine is retained as evidence, but Vision must read the scanned
+page's script, figures, and visual structure. The result is correlated with any
+retained native evidence rather than becoming a separate OCR spine.
 
 Each run also retains a schema-validated, deterministic PDF evidence artifact. It records
 document metadata, permissions/encryption state, outline, page labels, embedded-file

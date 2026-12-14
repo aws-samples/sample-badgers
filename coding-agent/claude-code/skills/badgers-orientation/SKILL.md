@@ -64,7 +64,9 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
 - **The Foundation layer is a build artifact.** Editing `badgers-foundation/`
   requires rebuilding `layer.zip` (deploy step 1); synth refuses a stale layer.
 - **Native-first intake.** `document_intake_router` inspects the source and picks
-  native processors (PDF/DOCX/PPTX/XLSX) or OCR/vision fallback.
+  native processors (PDF/DOCX/PPTX/XLSX) or OCR/vision fallback. A PDF page dominated
+  by one embedded raster is a visual page even when it exposes an OCR/text layer: retain
+  its native spine, then route it through hybrid Vision analysis.
 - **Visual-guide documentation has two role-specific paths.** The static guides
   under `docs/html/visuals/` share a Business / Developer role switch. Keep
   both paths coherent when changing a guide; use the shared CSS and JavaScript
