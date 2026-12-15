@@ -204,6 +204,28 @@ def test_native_pdf_report_preview_is_derived_from_the_owned_spine(report) -> No
         report._native_pdf_preview_uri("s3://out/session/native_pdf/other.xml", "2")
 
 
+def test_native_pdf_spine_without_source_image_uses_the_trusted_document_source(report) -> None:
+    xml = (
+        '<unified_document page="1">'
+        '<content_tree><sect id="root"><element id="native_p001_001" tag="P">'
+        '<text>Native PDF text.</text></element></sect></content_tree>'
+        '</unified_document>'
+    )
+
+    parsed = report._parse_spine(
+        xml, source_image_fallback="s3://input-bucket/ai-bladder-cancer.pdf"
+    )
+
+    assert parsed["source_image"] == "s3://input-bucket/ai-bladder-cancer.pdf"
+    assert parsed["summary"] == "Native PDF extraction completed."
+    assert parsed["elements"][0]["text"] == "Native PDF text."
+
+
+def test_a_visual_spine_still_requires_its_source_image(report) -> None:
+    with pytest.raises(ValueError, match="missing metadata/source_image"):
+        report._parse_spine("<unified_document page=\"1\"><content_tree/></unified_document>")
+
+
 def test_an_older_row_counts_as_the_one_attempt_it_is_known_to_have_had(report) -> None:
     assert [a["status"] for a in report._attempts_for(_row("charts_specialist", "COMPLETE"))] == ["COMPLETE"]
     assert report._attempts_for({"subtask_id": "x"}) == []

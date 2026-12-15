@@ -277,7 +277,15 @@ def lambda_handler(
                 output_bucket,
                 max_bytes=_MAX_XML_BYTES,
             )
-            parsed = _parse_spine(correlation_xml)
+            # Native PDF spines are valid canonical content trees even when an
+            # older producer omitted metadata/source_image.  The report request's
+            # source_document_path is validated before this loop and is the
+            # authoritative fallback for that one native-only route.  A visual or
+            # hybrid correlation must still name its page image in the XML.
+            parsed = _parse_spine(
+                correlation_xml,
+                source_image_fallback=source_document_path if native_pdf else "",
+            )
             if not native_only and not native_pdf and parsed["source_image"] != image_uri:
                 raise ValueError(
                     f"Page {page_number} image does not match its correlation artifact"
@@ -1226,7 +1234,9 @@ _ELEMENT_BADGES = (
 )
 
 
-def _parse_spine(xml_text: str) -> dict[str, Any]:
+def _parse_spine(
+    xml_text: str, *, source_image_fallback: str = ""
+) -> dict[str, Any]:
     upper = xml_text.upper()
     if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
         raise ValueError("Correlation XML must not contain DTD or entity declarations")
@@ -1250,6 +1260,10 @@ def _parse_spine(xml_text: str) -> dict[str, Any]:
 
     metadata = child(root, "metadata")
     source_image = child_text(metadata, "source_image") if metadata is not None else ""
+    used_source_image_fallback = False
+    if not source_image and source_image_fallback:
+        source_image = source_image_fallback
+        used_source_image_fallback = True
     if not source_image:
         raise ValueError("Correlation XML is missing metadata/source_image")
     summary = child_text(root, "summary") or (
@@ -1257,6 +1271,8 @@ def _parse_spine(xml_text: str) -> dict[str, Any]:
         if source_image == "native:docx"
         else "Native XLSX workbook analysis completed."
         if source_image == "native:xlsx"
+        else "Native PDF extraction completed."
+        if used_source_image_fallback
         else "Correlation completed."
     )
     executed = child(metadata, "specialists_executed") if metadata is not None else None
