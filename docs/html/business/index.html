@@ -1678,18 +1678,19 @@
               <div class="route-options"><span>native PDF</span><span>hybrid</span><span>vision</span>
               </div>
             </div>
-            <div class="pipeline-node ocr-gate"><b>3 · Visual workflow</b><span>Analyze text, layout, and visible
-                relationships from the selected page image.</span></div>
+            <div class="pipeline-node ocr-gate"><b>3 · Use the selected path</b><span>Keep a validated native spine, or
+                render only hybrid/vision pages for visual analysis.</span></div>
             <div class="pdf-outcomes" aria-label="OCR gate outcomes">
-              <div class="pipeline-node pdf-outcome ocr-pass"><b>Pass · Canonical OCR</b><span>Keep the schema-valid OCR
-                  content tree and its page image.</span></div>
-              <div class="pipeline-node pdf-outcome vision-path"><b>Escalate · Vision + correlation</b><span>Retain OCR
-                  as evidence, then analyze the same page image for richer structure.</span></div>
+              <div class="pipeline-node pdf-outcome ocr-pass"><b>Native · Canonical PDF spine</b><span>Keep the
+                  schema-valid native content tree; no visual model call is needed.</span></div>
+              <div class="pipeline-node pdf-outcome vision-path"><b>Hybrid / Vision · Correlate</b><span>Keep native
+                  evidence where available, then add visual analysis for the material pixels carry.</span></div>
             </div>
           </div>
           <div class="boundary-note"><strong>Why visual analysis is selective:</strong> BADGERS keeps a trustworthy
             native spine when available and sends only pages with missing or visually meaningful evidence through the
-            richer, correlated visual workflow.</div>
+            richer, correlated visual workflow. Local OCR, when selected, is supplementary evidence—not a canonical
+            replacement for native or correlated content.</div>
           <div class="deep-grid">
             <aside class="deep-aside">
               <h3>What changes in the output?</h3>
@@ -2101,7 +2102,8 @@
   <footer class="shell">
     <strong>Source basis</strong><br>
     This public documentation overview is synthesized from the BADGERS product, profile, workflow, contract, and UI
-    documentation. All examples are illustrative and sanitized.
+    documentation. All examples are illustrative and sanitized. The described 6.0 source is a private, untagged beta
+    candidate; verify the approved source release and target-account behavior before implementation or external use.
     <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the
         BADGERS source repository on GitHub ↗</a></p>
     <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong></p>

@@ -29,14 +29,14 @@
   <div class="crumb"><a href="index.html">← Visual guides</a></div>
   <p class="eyebrow">Visual guide</p>
   <h1>Document <span>lifecycle map</span></h1>
-  <p class="sub">A document is not flattened into an image by default. BADGERS first preserves the strongest available structure, then adds only the evidence needed to answer the task. Follow realistic PDF, DOCX, PPTX, and XLSX files from upload through the canonical result and report.</p>
+  <p class="sub">A document is not flattened into an image by default. BADGERS first preserves the strongest available structure, then adds only the evidence needed to answer the task. Follow realistic PDF, DOCX, PPTX, and XLSX files from upload through the canonical result and product-appropriate result surface.</p>
   <div class="role-chips"><span class="chip business">Business path</span><span class="chip developer">Developer path</span></div>
-<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>BADGERS reads a document’s <b>own structure first</b> — headings and tables in Word, shapes on a slide, formulas in a workbook — and adds OCR or vision only for facts that can be seen but not read. The report points back to the evidence behind every claim.</p></aside><aside class="devnote dev-only"><b class="lbl">For developers</b><p>Routing is deterministic by file type and selected workflow. The concrete handoff records (route, canonical spine, evidence URIs) are shown near the bottom of this page. Tracked XLSX artifacts belong under <code>results/&lt;owner&gt;/&lt;job&gt;/xlsx/…</code>, never <code>temp/</code>.</p></aside><div>
+<aside class="plain biz-only"><b class="lbl">In plain terms</b><p>BADGERS reads a document’s <b>own structure first</b> — headings and tables in Word, shapes on a slide, formulas in a workbook — and adds OCR or vision only for facts that can be seen but not read. A Full report points back to the evidence behind every claim; Headless and direct-specialist integrations return private result artifacts for their caller-owned surfaces.</p></aside><aside class="devnote dev-only"><b class="lbl">For developers</b><p>Routing is deterministic by file type and selected workflow. The concrete handoff records (route, canonical spine, evidence URIs) are shown near the bottom of this page. Tracked XLSX artifacts belong under <code>results/&lt;owner&gt;/&lt;job&gt;/xlsx/…</code>, never <code>temp/</code>.</p></aside><div>
 
     <div class="legend pills-legend">
       <span class="native">● Native / authoritative structure</span>
       <span class="conditional">● Conditional enrichment</span>
-      <span class="canonical">● Canonical result and report artifact</span>
+      <span class="canonical">● Canonical result and Full report artifact</span>
       <span>Click any outlined lifecycle box for a request/response example.</span>
     </div>
 
@@ -58,14 +58,14 @@
         </div>
         <div class="stage-arrow">→</div>
         <div class="stage node report-stage">
-          <b>4. Correlate and report</b>
-          <small>Ordered records plus cited enrichment become a document package and private result artifacts.</small>
+          <b>4. Correlate and deliver</b>
+          <small>Ordered records plus cited enrichment become private result artifacts; Full can also assemble a report/package.</small>
         </div>
       </div>
       <div class="route-summary">
         <div class="native-route"><strong>Native first</strong>DOCX, PPTX, and selected XLSX workflows use native OOXML facts as the authoritative spine.</div>
         <div class="conditional-route"><strong>Enrich only when needed</strong>OCR is for pages without useful native text. Vision is for image meaning, rendered overlap, color, or another pixel-only fact.</div>
-        <div class="report-route"><strong>Preserve provenance</strong>The final report points back to ordered canonical records and the evidence artifact that supports every added relationship.</div>
+        <div class="report-route"><strong>Preserve provenance</strong>A Full report points back to ordered canonical records and supporting evidence; Headless and direct-specialist callers consume their own private artifacts.</div>
       </div>
     </section>
 
@@ -91,7 +91,7 @@
             <div class="fact"><b>Conditional enrichment</b><span>For visual ambiguity, the page can collect fast sentinel evidence, bounded OCR hints, and selective details analysis before correlation; none replaces the canonical result on its own.</span></div>
             <div class="fact"><b>Useful answer</b><span>“USD 4,218.72 is due; the handwritten note requests a tax review, so approval remains pending,” with the total and note evidence kept distinct.</span></div>
           </div>
-          <div class="mini-flow"><span>PDF upload</span><em>→</em><span>native inspection or page render</span><em>→</em><span>bounded evidence plan</span><em>→</em><span>canonical spine</span><em>→</em><span>report</span></div>
+          <div class="mini-flow"><span>PDF upload</span><em>→</em><span>native inspection or page render</span><em>→</em><span>bounded evidence plan</span><em>→</em><span>canonical spine</span><em>→</em><span>result surface</span></div>
           <div class="node good"><b>Why PDF takes two possible evidence paths</b><small>A PDF may contain reliable digital structure, scanned pixels, or both. BADGERS retains native facts where they are trustworthy and asks visual tools only about missing or pixel-only facts.</small></div>
         </div>
       </article>
@@ -113,7 +113,7 @@
             <div class="fact"><b>Conditional enrichment</b><span><code>docx_structure_specialist</code> can add cited hierarchy or reference relationships. Vision is reserved for pixel-only ambiguity such as an image’s meaning or rendered overlap.</span></div>
             <div class="fact"><b>Useful answer</b><span>“Renewal approval is owned by Finance Operations,” linked to the heading, table row, and source node IDs that establish it.</span></div>
           </div>
-          <div class="mini-flow"><span>DOCX upload</span><em>→</em><span>native page plan</span><em>→</em><span>content tree</span><em>→</em><span>optional relationship evidence</span><em>→</em><span>report</span></div>
+          <div class="mini-flow"><span>DOCX upload</span><em>→</em><span>native page plan</span><em>→</em><span>content tree</span><em>→</em><span>optional relationship evidence</span><em>→</em><span>result surface</span></div>
           <div class="node good"><b>Why this stays native</b><small>Columns or alignment uncertainty alone do not trigger Vision. Moderate risk can be marked <code>deterministic_review_required</code> while the native output remains canonical.</small></div>
         </div>
       </article>
@@ -135,7 +135,7 @@
             <div class="fact"><b>Conditional enrichment</b><span>Each visible picture is described from its original image bytes, in parallel. A chart or SmartArt that cannot be read, or a cluster of drawn shapes, gets a cropped render. <code>pptx_gestalt_specialist</code> can add cited alignment and connector findings from a scene graph, but the processor does not send it one yet.</span></div>
             <div class="fact"><b>Useful answer</b><span>“Priority: onboarding; supporting measure: 42% growth,” with the title, callout, chart series, and connector evidence kept separately.</span></div>
           </div>
-          <div class="mini-flow"><span>PPTX upload</span><em>→</em><span>native slide objects</span><em>→</em><span>pictures described from original bytes</span><em>→</em><span>slide spines and plan</span><em>→</em><span>report</span></div>
+          <div class="mini-flow"><span>PPTX upload</span><em>→</em><span>native slide objects</span><em>→</em><span>pictures described from original bytes</span><em>→</em><span>slide spines and plan</span><em>→</em><span>result surface</span></div>
           <div class="node good"><b>What “visual” means here</b><small>Spatial relations can be deterministic from native shape geometry. Rendered overlap, a photograph’s meaning, or a color-coded cue is a separate visual-semantic question.</small></div>
         </div>
       </article>
@@ -156,7 +156,7 @@
             <div class="fact"><b>Conditional enrichment</b><span>Each eligible pasted raster image is extracted from OOXML and sent as its own bounded, type-aware Vision request. That evidence is additive, not a replacement for cell/formula facts.</span></div>
             <div class="fact"><b>Useful answer</b><span>“Q3 misses plan by $180K; the embedded map identifies Northeast as the affected region,” with formula and visual evidence kept distinct.</span></div>
           </div>
-          <div class="mini-flow"><span>XLSX upload</span><em>→</em><span>read-only OOXML inspection</span><em>→</em><span>canonical XML</span><em>→</em><span>per-image Vision evidence</span><em>→</em><span>report</span></div>
+          <div class="mini-flow"><span>XLSX upload</span><em>→</em><span>read-only OOXML inspection</span><em>→</em><span>canonical XML</span><em>→</em><span>per-image Vision evidence</span><em>→</em><span>result surface</span></div>
           <div class="node good"><b>Safety and storage boundary</b><small>The processor does not calculate formulas, run macros or scripts, refresh connections, or follow external links. For tracked jobs, workbook artifacts belong under <code>results/&lt;owner&gt;/&lt;job&gt;/xlsx/…</code>, never <code>temp/</code>.</small></div>
         </div>
       </article>
@@ -177,7 +177,7 @@
       <article class="card">
         <h2>One document package, several evidence layers</h2>
         <p>The finalizer works from ordered canonical records. It can attach specialist findings, keyword/correlation tags, and private evidence URIs without letting an enrichment silently overwrite the native source structure.</p>
-        <div class="pills"><span class="pill ok">native content tree</span><span class="pill">OCR quality gate</span><span class="pill">relationship evidence</span><span class="pill good">ordered report package</span></div>
+        <div class="pills"><span class="pill ok">native content tree</span><span class="pill">OCR quality gate</span><span class="pill">relationship evidence</span><span class="pill good">Full report package</span></div>
       </article>
     </section>
 
@@ -225,7 +225,7 @@
       <article><b>Visual analysis is explicit</b>Pages without a trustworthy native spine enter the visual workflow, where evidence is correlated before it becomes canonical.</article>
       <article><b>Evidence stays attributable</b>Each private artifact is tied to its job path and ordered source record, so report claims can be traced to the native facts or enrichment that support them.</article>
     </section>
-    <div class="callout">Shorthand: <strong>parse first, enrich precisely, report with provenance.</strong> Use the three scenarios to show why the same question may inspect a DOCX heading, a PPTX connector, or an XLSX formula before considering a visual model.</div>
+    <div class="callout">Shorthand: <strong>parse first, enrich precisely, deliver with provenance.</strong> Use the scenarios to show why the same question may inspect a DOCX heading, a PPTX connector, or an XLSX formula before considering a visual model.</div>
 
     <dialog class="scenario-modal" id="scenario-example-modal" aria-labelledby="scenario-example-title">
       <article class="scenario-modal-card">
@@ -241,8 +241,9 @@
 </main>
 <footer class="shell legal-footer">
   <p><strong>Public documentation note.</strong> These visual guides use sanitized, illustrative examples. They are
-    implementation aids derived from the repository, not deployment blueprints or security certifications. Consult the
-    repository’s current deployment, profile, contract, and release documentation before implementation.</p>
+    implementation aids derived from the repository, not deployment blueprints or security certifications. The described
+    6.0 source is a private, untagged beta candidate; consult the repository’s current deployment, profile, contract,
+    and release documentation before implementation or external use.</p>
   <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the BADGERS source repository on GitHub ↗</a></p>
   <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong>
     Licensed under the <a href="../LICENSE">Apache License, Version 2.0</a>.</p>
