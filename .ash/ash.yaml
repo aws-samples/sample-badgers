@@ -55,6 +55,9 @@ global_settings:
     - path: deployment/stacks/s3_stack.py
       rule_id: generic-api-key
       reason: The match is the variable s3_kms_key beside the tag label "s3-encryption-alias"; no credential is present
+    - path: deployment/lambdas/containers/native_pdf_processor/lambda_handler.py
+      rule_id: SECRET-SECRET-KEYWORD
+      reason: The needs_password XML attribute records PDF encryption state; it is not a credential or secret value
     - path: 'deployment/tests/**'
       rule_id: B101
       reason: pytest relies on bare assert statements; B101 stays active for production code
