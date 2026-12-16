@@ -4,7 +4,9 @@ import json
 import logging
 import base64
 import os
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import Any
 from foundation.lambda_error_handler import (
     create_error_response,
     ValidationError,
@@ -17,6 +19,78 @@ from foundation.revision_handler import try_revision
 logger = logging.getLogger()
 log_level = os.environ.get("LOGGING_LEVEL", "INFO").upper()
 logger.setLevel(getattr(logging, log_level, logging.INFO))
+
+
+def _classify_page(
+    *,
+    index: int,
+    image_path: str,
+    config: dict[str, Any],
+    config_source: str,
+    config_bucket: str | None,
+    specialist_name: str,
+    aws_profile: str | None,
+    audit_mode: bool,
+) -> tuple[int, str]:
+    """Classify one independent page for a concurrent document request.
+
+    Each worker has its own SpecialistFoundation and Bedrock client. Foundation
+    helpers have mutable per-analysis state, so sharing one instance across
+    concurrent pages would make the output and call audit unsafe.
+    """
+    logger.info("Classifying page %d", index + 1)
+    if image_path.startswith("data:") or len(image_path) > 1000:
+        image_data = base64.b64decode(image_path.split(",")[-1])
+    else:
+        image_data = _get_image_data({"image_path": image_path})
+    specialist = _initialize_specialist(
+        config, config_source, config_bucket, specialist_name
+    )
+    return index, specialist.analyze(image_data, aws_profile, audit_mode)
+
+
+def _classify_pages_concurrently(
+    image_paths: list[str],
+    *,
+    config: dict[str, Any],
+    config_source: str,
+    config_bucket: str | None,
+    specialist_name: str,
+    aws_profile: str | None,
+    audit_mode: bool,
+) -> list[dict[str, Any]]:
+    """Classify every page concurrently and return source-page ordered results.
+
+    Page classification has no dependency on another page. A single MCP request
+    must therefore not wait for N serial Bedrock calls: the slowest page, not
+    the sum of all pages, determines the response time. Results keep their
+    original one-based page anchors even when workers finish out of order.
+    """
+    results: list[str | None] = [None] * len(image_paths)
+    with ThreadPoolExecutor(max_workers=len(image_paths)) as executor:
+        futures = [
+            executor.submit(
+                _classify_page,
+                index=index,
+                image_path=image_path,
+                config=config,
+                config_source=config_source,
+                config_bucket=config_bucket,
+                specialist_name=specialist_name,
+                aws_profile=aws_profile,
+                audit_mode=audit_mode,
+            )
+            for index, image_path in enumerate(image_paths)
+        ]
+        for future in as_completed(futures):
+            index, classification = future.result()
+            results[index] = classification
+
+    return [
+        {"page": index + 1, "classification": classification}
+        for index, classification in enumerate(results)
+        if classification is not None
+    ]
 
 
 def lambda_handler(event, context):
@@ -88,10 +162,15 @@ def lambda_handler(event, context):
             )
 
         image_paths = json.loads(image_paths_str)
-        if not isinstance(image_paths, list):
+        if not isinstance(image_paths, list) or not image_paths:
             raise ValidationError(
-                message="image_paths must be a JSON array",
+                message="image_paths must be a non-empty JSON array",
                 details={"type": type(image_paths).__name__},
+            )
+        if not all(isinstance(path, str) and path for path in image_paths):
+            raise ValidationError(
+                message="image_paths must contain only non-empty strings",
+                details={"count": len(image_paths)},
             )
 
         # Job tracking (doc_id -> job_id -> subtask_id). All of these no-op when
@@ -119,33 +198,16 @@ def lambda_handler(event, context):
         else:
             config = _load_config_from_local()
 
-        # Initialize specialist
-        specialist = _initialize_specialist(
-            config, config_source, config_bucket, specialist_name
+        logger.info("Classifying all %d pages concurrently", len(image_paths))
+        classifications = _classify_pages_concurrently(
+            image_paths,
+            config=config,
+            config_source=config_source,
+            config_bucket=config_bucket,
+            specialist_name=specialist_name,
+            aws_profile=body.get("aws_profile"),
+            audit_mode=audit_mode,
         )
-
-        # Classify each image
-        classifications = []
-        for idx, image_path in enumerate(image_paths):
-            logger.info("Classifying page %d/%d", idx + 1, len(image_paths))
-
-            # Get image data
-            if image_path.startswith("data:") or len(image_path) > 1000:
-                # Base64 encoded
-                image_data = base64.b64decode(image_path.split(",")[-1])
-            else:
-                # Path - load from S3 or local
-                image_data = _get_image_data({"image_path": image_path})
-
-            # Run classification
-            result = specialist.analyze(image_data, body.get("aws_profile"), audit_mode)
-
-            classifications.append(
-                {
-                    "page": idx + 1,
-                    "classification": result,
-                }
-            )
 
         logger.info(
             "Classification completed for %d pages (session: %s)",
