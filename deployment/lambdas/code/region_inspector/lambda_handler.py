@@ -9,7 +9,7 @@ when the crop was enlarged past the point of new detail, and writes one JSON res
 Pipeline per region: crop (region_inspector.py) -> upload crop -> blind read
 (blind_reader.py) -> compare + cap (comparison.py) -> assemble. See KNOWLEDGE.md §4.
 
-Follows the full_text_specialist handler scaffolding: job IDs read before the try, S3/local
+Follows the elements_specialist handler scaffolding: job IDs read before the try, S3/local
 config, save to S3, mark_complete, fail-loud on missing OUTPUT_BUCKET.
 """
 
@@ -283,7 +283,7 @@ def _load_config_from_s3(specialist_name: str) -> Dict[str, Any]:
 
 def _get_image_data(body: Dict[str, Any]) -> bytes:
     """Extract image bytes from the request (base64 or S3/local path). Mirrors the
-    full_text_specialist handler, including .b64 pre-encoded page files."""
+    elements_specialist handler, including .b64 pre-encoded page files."""
     if "image_data" in body:
         return base64.b64decode(body["image_data"])
 

@@ -55,7 +55,7 @@ def load_manifest_from_s3(
 
     Args:
         bucket: S3 bucket name
-        specialist_name: Name of the specialist (e.g., 'full_text_specialist')
+        specialist_name: Name of the specialist (e.g., 'elements_specialist')
         custom: Whether this is a custom specialist (uses custom_specialists/ prefix)
 
     Returns:

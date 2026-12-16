@@ -133,7 +133,7 @@ JSON configuration files defining each specialist tool's metadata, model selecti
 
 | Manifest                             | Specialist Purpose                            |
 | ------------------------------------ | --------------------------------------------- |
-| 📄 `full_text_specialist.json`        | General text extraction with reading order    |
+| 🧩 `elements_specialist.json`         | Canonical text, reading order, and structure  |
 | 📊 `table_specialist.json`            | Structured table data extraction              |
 | 📈 `charts_specialist.json`           | Chart and graph data extraction               |
 | 🔀 `diagram_specialist.json`          | Flowchart and diagram interpretation          |

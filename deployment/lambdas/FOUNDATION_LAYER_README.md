@@ -182,11 +182,11 @@ Individual specialists only need ~50 lines of code:
 ```python
 from foundation import SpecialistFoundation
 
-class FullTextSpecialist:
+class ElementsSpecialist:
     def __init__(self):
-        self.foundation = SpecialistFoundation("full_text")
+        self.foundation = SpecialistFoundation("elements_specialist")
 
-    def analyze_full_text(self, image_path, aws_profile=None):
+    def analyze_elements(self, image_path, aws_profile=None):
         return self.foundation.analyze(image_path, aws_profile)
 ```
 

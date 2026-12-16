@@ -25,7 +25,7 @@ def _get_output_extension(specialist_name: str) -> str:
     """Get output extension from specialist manifest.
 
     Args:
-        specialist_name: Name of the specialist (e.g., 'full_text_specialist')
+        specialist_name: Name of the specialist (e.g., 'elements_specialist')
 
     Returns:
         File extension ('xml' or 'json'), defaults to 'xml'

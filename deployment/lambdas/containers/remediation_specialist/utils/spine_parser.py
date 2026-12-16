@@ -657,7 +657,7 @@ def _self_test():
             <source_image>test.png</source_image>
             <correlation_timestamp>2026-01-01T00:00:00Z</correlation_timestamp>
             <specialists_executed>
-                <specialist name="full_text" s3_uri="s3://test/ft.xml"/>
+                <specialist name="elements" s3_uri="s3://test/elements.xml"/>
             </specialists_executed>
         </metadata>
         <content_tree>

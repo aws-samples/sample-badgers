@@ -96,7 +96,7 @@
     "specialist-composition": {
       narrative: "A pack is an ordered selection of enabled specialists. Selecting a container-backed native processor causes its image and ECR dependency to be included; the profile determines whether a workflow runner is also present.",
       request: { profile: "headless", packs: ["document-essentials", "workbook-analysis"], routing_template: "native-xlsx-workbook-analysis" },
-      response: { selected_specialists: ["xlsx_processor", "classify_pdf_content", "full_text_specialist"], requires_container_image: true, workflow_available: "native XLSX workbook analysis" }
+      response: { selected_specialists: ["xlsx_processor", "classify_pdf_content", "elements_specialist"], requires_container_image: true, workflow_available: "native XLSX workbook analysis" }
     },
     "failure-recovery": {
       narrative: "A failed subtask is recorded as evidence. An owner can correct input or configuration and re-run, then generate a new report. Cleanup stays owner-scoped and retains authorization until artifacts are removed.",

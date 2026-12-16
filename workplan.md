@@ -1079,7 +1079,7 @@ Phases 1–3 establish stable contracts.
      subsequent capabilities; it is never forced through a fixed visual
      checklist;
    - prefer `elements_specialist` for page/region structure, visual objects,
-     and spatial grounding when it is available; use `full_text_specialist`
+     and spatial grounding when it is available; use `elements_specialist`
      only when a specific visual transcription gap remains after native and
      element evidence;
    - the details agent returns findings, tool trace, evidence references,

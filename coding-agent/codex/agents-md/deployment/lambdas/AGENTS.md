@@ -7,10 +7,9 @@
   environment. Job tracking (`job_state`) must no-op when `JOBS_TABLE_NAME` is unset.
 - In `except` paths, mark the subtask failed using identifiers initialized before the `try`.
 - Parse XML with `defusedxml`, never the stdlib parser, on untrusted input.
-- `keyword_topic_specialist` receives a visual page's `full_text_uri` (and optional correlation URI), but a
-  schema-valid native PDF/DOCX/PPTX/XLSX spine must use `native_spine_uri`. Parse only its ordered
-  canonical content-tree text locally; never send raw XML, character coordinates, bounding boxes, or evidence
-  extensions to the model. Native and visual sources are mutually exclusive.
+- `keyword_topic_specialist` receives one `canonical_spine_uri`: a visual page's correlation URI or a
+  schema-valid native PDF/DOCX/PPTX/XLSX spine. Parse only its ordered canonical content-tree text locally;
+  never send raw XML, character coordinates, bounding boxes, or evidence extensions to the model.
 - Editing `badgers-foundation/` requires rebuilding the layer (deploy step 1) and, for containers,
   re-staging. The staged copies under `containers/*/foundation/` and `config/` are gitignored; never edit or commit them.
 - A container specialist's `Dockerfile` copies its Python modules by name. A module added beside the handler

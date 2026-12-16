@@ -39,7 +39,7 @@ BADGERS uses five types of Lambda functions:
 
 | Type                     | Purpose                                             | Example                                          |
 | ------------------------ | --------------------------------------------------- | ------------------------------------------------ |
-| 🔍 **Vision Specialists** | Analyze images using Bedrock vision models          | `full_text_specialist`, `table_specialist`, etc. |
+| 🔍 **Vision Specialists** | Analyze images using Bedrock vision models          | `elements_specialist`, `table_specialist`, etc. |
 | 🐳 **Container Lambdas**  | Processing requiring large deps or custom pipelines | `image_enhancer`, `remediation_specialist`, `native_pdf_processor`, `docx_processor`, `pptx_processor`, `xlsx_processor`, `local_ocr_evidence` |
 | 🔧 **Native-first intake** | Inspect source structure and selectively prepare fallback pages | `document_intake_router`, `native_pdf_processor`, `pdf_to_images_converter` |
 | 🔗 **Correlators**        | Correlate outputs across specialists per page       | `correlation_specialist`                         |
@@ -72,7 +72,7 @@ BADGERS uses five types of Lambda functions:
 | ------------------------ | -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `CONFIG_BUCKET`          | ✅        | -           | S3 bucket containing specialist configs                                                                                                                                                                                                                                                                |
 | `OUTPUT_BUCKET`          | ✅        | -           | S3 bucket for saving results                                                                                                                                                                                                                                                                           |
-| `SPECIALIST_NAME`        | ✅        | -           | Specialist identifier (e.g., `full_text_specialist`)                                                                                                                                                                                                                                                   |
+| `SPECIALIST_NAME`        | ✅        | -           | Specialist identifier (e.g., `elements_specialist`)                                                                                                                                                                                                                                                    |
 | `MODEL_PROFILES_PARAM`   | ✅        | -           | Name of the SSM parameter mapping model ID → application inference profile ARN (`/badgers-{id}-{suffix}/model-profiles`). Set by the Lambda stack from the InferenceProfiles stack; the Bedrock client resolves the manifest's `model_id` through it. Replaces the per-model `*_PROFILE_ARN` variables |
 | `LOGGING_LEVEL`          | ❌        | `INFO`      | Log verbosity                                                                                                                                                                                                                                                                                          |
 | `MAX_TOKENS`             | ❌        | `16000`     | Max response tokens from Bedrock; the Lambda stack sets `16000`. Thinking models pin `temperature` to 1 regardless of `TEMPERATURE`                                                                                                                                                                    |
@@ -305,7 +305,7 @@ Supports three input modes:
 ```python
 from foundation.specialist_foundation import SpecialistFoundation
 
-specialist = SpecialistFoundation("full_text_specialist")
+specialist = SpecialistFoundation("elements_specialist")
 result = specialist.analyze(image_data, aws_profile)
 ```
 
@@ -533,14 +533,14 @@ meaning. Original embedded-file bytes are never copied into the evidence artifac
 
 ### Native-page keyword tagging
 
-`keyword_topic_specialist` has two intentionally separate input paths. A visual or hybrid
-page supplies `full_text_uri` and, when available, `correlation_specialist_uri`. A
-schema-valid native PDF, DOCX, PPTX, or XLSX result supplies `native_spine_uri` instead.
+`keyword_topic_specialist` accepts one `canonical_spine_uri`. A visual or hybrid
+page supplies its correlation result; a schema-valid native PDF, DOCX, PPTX, or XLSX page
+supplies its native canonical output.
 The Lambda parses that canonical content tree with `defusedxml` and projects ordered
 `element/text` content (with its element tag) before calling the text model. It never sends
 the raw spine: per-character coordinates, bounding boxes, source-specific evidence
-extensions, and XML markup remain audit evidence only. Native and visual sources cannot be
-combined in one keyword request. If the resulting semantic text itself exceeds the model-safe
+extensions, and XML markup remain audit evidence only. Each request has exactly one canonical
+spine. If the resulting semantic text itself exceeds the model-safe
 limit, keyword tagging fails explicitly rather than silently truncating the source.
 
 Password-protected PDFs are rejected during native intake with
@@ -621,8 +621,8 @@ Output structure:
   "pdf_name": "document.pdf",
   "total_pages": 3,
   "pages": [
-    {"page": 1, "analyses": [{"tool": "full_text", "result": "..."}]},
-    {"page": 2, "analyses": [{"tool": "full_text", "result": "..."}]}
+    {"page": 1, "analyses": [{"tool": "elements", "result": "..."}]},
+    {"page": 2, "analyses": [{"tool": "elements", "result": "..."}]}
   ]
 }
 ```

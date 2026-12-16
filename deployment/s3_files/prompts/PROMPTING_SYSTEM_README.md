@@ -320,24 +320,25 @@ Defines element types and domain-specific terms.
 
 ---
 
-## 🔬 Full Text Specialist Deep Dive
+## 🔬 Elements Specialist Deep Dive
 
-The `full_text_specialist` demonstrates the complete pattern. Here's how each file contributes:
+The `elements_specialist` demonstrates the complete pattern. It is the canonical source of
+verbatim text, reading order, and document structure. Here's how each file contributes:
 
 ### 📂 File Loading Order (from manifest)
 
 ```json
 {
     "specialist": {
-        "name": "full_text_specialist",
+        "name": "elements_specialist",
         "prompt_files": [
-            "full_text_job_role.xml",
-            "full_text_context.xml",
-            "full_text_rules.xml",
-            "full_text_tasks_extraction.xml",
-            "full_text_format.xml",
-            "full_text_help.xml",
-            "full_text_dictionary.xml"
+            "elements_job_role.xml",
+            "elements_context.xml",
+            "elements_rules.xml",
+            "elements_tasks_extraction.xml",
+            "elements_format.xml",
+            "elements_help.xml",
+            "elements_dictionary.xml"
         ],
         "expected_output_tokens": 6000
     }
@@ -346,7 +347,7 @@ The `full_text_specialist` demonstrates the complete pattern. Here's how each fi
 
 ### 🔗 How Files Work Together
 
-1. **👤 Job Role** tells the model it's a "Full Text Extraction Specialist" with expertise in document layouts, reading order, and accessibility requirements.
+1. **👤 Job Role** tells the model it is the canonical elements specialist, with expertise in document layouts, reading order, and accessibility requirements.
 
 2. **🎯 Context** explains that output will be used for PDF/UA accessibility tagging, that IDs enable joining with bounding box data, and that heading hierarchy is critical for screen readers.
 
@@ -451,18 +452,18 @@ s3_files/
 │       ├── error_handler.xml          # Standard error format
 │       └── not_found_handler.xml      # No elements found format
 ├── manifests/
-│   ├── full_text_specialist.json        # Specialist configurations
+│   ├── elements_specialist.json          # Specialist configurations
 │   ├── table_specialist.json
 │   └── ...
 ├── prompts/
-│   ├── full_text_specialist/
-│   │   ├── full_text_job_role.xml
-│   │   ├── full_text_context.xml
-│   │   ├── full_text_rules.xml
-│   │   ├── full_text_tasks_extraction.xml
-│   │   ├── full_text_format.xml
-│   │   ├── full_text_help.xml
-│   │   └── full_text_dictionary.xml
+│   ├── elements_specialist/
+│   │   ├── elements_job_role.xml
+│   │   ├── elements_context.xml
+│   │   ├── elements_rules.xml
+│   │   ├── elements_tasks_extraction.xml
+│   │   ├── elements_format.xml
+│   │   ├── elements_help.xml
+│   │   └── elements_dictionary.xml
 │   ├── table_specialist/
 │   └── ...
 └── schemas/
@@ -478,7 +479,7 @@ Each specialist has a manifest file in `manifests/` with this structure:
 ```json
 {
     "tool": {
-        "name": "analyze_full_text_tool",
+        "name": "analyze_elements_tool",
         "description": "Tool description for MCP registration",
         "inputSchema": {
             "type": "object",
@@ -492,7 +493,7 @@ Each specialist has a manifest file in `manifests/` with this structure:
         }
     },
     "specialist": {
-        "name": "full_text_specialist",
+        "name": "elements_specialist",
         "description": "Specialist description",
         "enhancement_eligible": true,
         "model_selections": {
@@ -501,13 +502,13 @@ Each specialist has a manifest file in `manifests/` with this structure:
         },
         "max_retries": 3,
         "prompt_files": [
-            "full_text_job_role.xml",
-            "full_text_context.xml",
-            "full_text_rules.xml",
-            "full_text_tasks_extraction.xml",
-            "full_text_format.xml",
-            "full_text_help.xml",
-            "full_text_dictionary.xml"
+            "elements_job_role.xml",
+            "elements_context.xml",
+            "elements_rules.xml",
+            "elements_tasks_extraction.xml",
+            "elements_format.xml",
+            "elements_help.xml",
+            "elements_dictionary.xml"
         ],
         "examples": { "max": 2, "images": [] },
         "analysis_text": "full text content",
