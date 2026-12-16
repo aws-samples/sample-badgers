@@ -4,6 +4,14 @@
 
 ### 6.0 beta candidate — private and untagged
 
+- **Native-page keyword tagging now sends semantic text rather than raw XML evidence.** `keyword_topic_specialist`
+  accepts a native page's canonical spine through `native_spine_uri`, projects ordered content-tree text locally with
+  hardened XML parsing, and keeps coordinate-heavy native evidence out of the model request. Visual and hybrid pages
+  continue to use their full-text/correlation artifacts; mixed source modes are rejected. This prevents a small native
+  page from losing keyword tags merely because its audit XML includes per-character geometry. Deploy the immutable
+  configuration release (step 3), then the keyword-specialist Lambda (step 4) and Gateway schema (step 5); no deployment
+  has been performed.
+
 - **The browser workbench now separates practical evaluation, planning, and custom-specialist boundaries.** Evaluation accepts caller-owned XML, JSON, HTML, and text artifacts and saves ratings against opaque artifact identities, preserving the S3-key boundary. The pricing calculator estimates an evidence-led route rather than a generic token count. Wizard-created specialists are explicitly Inline Lambda implementations, appear in the editor with their local/deployment handoff, and reject unavailable container creation. The obsolete in-browser Observability and Chat Log tabs were removed; CloudWatch remains a deployment operation. This needs the UI image to be redeployed; no deployment has been performed.
 
 - **Native document evidence is now a strict, validated interoperability contract.** Native PDF, DOCX, PPTX, and XLSX processors emit the namespaced canonical content tree with a typed source-evidence extension, validate it against the checked XSD import graph before returning it, and surface schema validity through the report path. `schema-registry.json` and `SCHEMA_ALIGNMENT.md` make the exact contract boundary explicit: deterministic source facts never use wildcard fields or model-output open-content slots. This needs the affected container images, the configuration release, report Lambda, and UI image to be redeployed; no deployment has been performed.

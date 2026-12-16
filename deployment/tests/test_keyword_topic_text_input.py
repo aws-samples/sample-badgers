@@ -78,7 +78,7 @@ class FakeSpecialist:
 
 def _run(handler, monkeypatch, body: dict, texts: dict[str, str]):
     specialist = FakeSpecialist()
-    monkeypatch.setattr(handler, "_fetch_s3_text", lambda uri: texts[uri])
+    monkeypatch.setattr(handler, "_fetch_s3_text", lambda uri, **kwargs: texts[uri])
     monkeypatch.setattr(handler, "_load_config_from_local", lambda: {})
     monkeypatch.setattr(handler, "_initialize_specialist", lambda *a, **k: specialist)
     return handler.lambda_handler(body, None), specialist
@@ -110,11 +110,56 @@ def test_the_correlation_output_is_optional(handler, monkeypatch) -> None:
     assert handler.saved[0]["image_path"] == "s3://b/full.xml"
 
 
+def test_a_native_spine_is_projected_to_content_tree_text(handler, monkeypatch) -> None:
+    native_spine = """<?xml version=\"1.0\"?>
+    <unified_document xmlns=\"https://github.com/aws-samples/sample-badgers/schemas/content-tree\"
+      xmlns:pdf=\"https://github.com/aws-samples/sample-badgers/schemas/native-pdf-evidence\">
+      <pdf:page_evidence><pdf:character value=\"x\"/></pdf:page_evidence>
+      <content_tree><sect>
+        <element id=\"one\" tag=\"H1\" order=\"1\"><text>License Summary</text></element>
+        <element id=\"two\" tag=\"P\" order=\"2\"><text>Worldwide sync rights.</text></element>
+      </sect></content_tree>
+    </unified_document>"""
+    body = {
+        "session_id": "s1",
+        "native_spine_uri": "s3://b/native.xml",
+        "page_number": "1",
+    }
+    response, specialist = _run(
+        handler, monkeypatch, body, {"s3://b/native.xml": native_spine}
+    )
+    assert response["statusCode"] == 200
+    content = specialist.calls[1][2][0]["content"]
+    assert "CANONICAL NATIVE-SPINE TEXT PROJECTION" in content
+    assert "[H1] License Summary" in content
+    assert "[P] Worldwide sync rights." in content
+    assert "pdf:character" not in content
+    assert handler.saved[0]["image_path"] == "s3://b/native.xml"
+
+
+def test_native_and_visual_sources_cannot_be_combined(handler) -> None:
+    with pytest.raises(FakeValidationError, match="exactly one text source"):
+        handler._get_text_inputs("s3://b/full.xml", "", "s3://b/native.xml")
+
+
+def test_native_projection_rejects_doctype_and_oversized_semantic_text(handler) -> None:
+    with pytest.raises(FakeValidationError, match="prohibited XML"):
+        handler._project_native_spine_text("<!DOCTYPE root><root/>", "s3://b/native.xml")
+    projection = "x" * (handler.MAX_INPUT_CHARS + 1)
+    spine = (
+        '<unified_document xmlns="https://github.com/aws-samples/sample-badgers/schemas/content-tree">'
+        f"<content_tree><element tag=\"P\"><text>{projection}</text></element></content_tree>"
+        "</unified_document>"
+    )
+    with pytest.raises(FakeValidationError, match="projection is too large"):
+        handler._project_native_spine_text(spine, "s3://b/native.xml")
+
+
 def test_an_image_path_is_refused_with_an_instruction_and_no_model_call(handler, monkeypatch) -> None:
     body = {"session_id": "s1", "image_path": "s3://b/corr/correlation_specialist_page_1.xml"}
     response, specialist = _run(handler, monkeypatch, body, {})
     assert response["statusCode"] == 500
-    assert "full_text_uri" in json.loads(response["body"])["error"]
+    assert "text source" in json.loads(response["body"])["error"]
     assert specialist.calls == []
 
 
@@ -129,8 +174,8 @@ def test_the_manifest_asks_for_text_and_not_for_vision() -> None:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     schema = manifest["tool"]["inputSchema"]
     assert "image_path" not in schema["properties"]
-    assert set(schema["required"]) == {"full_text_uri", "session_id"}
-    assert {"full_text_uri", "correlation_specialist_uri"} <= set(schema["properties"])
+    assert set(schema["required"]) == {"session_id"}
+    assert {"full_text_uri", "native_spine_uri", "correlation_specialist_uri"} <= set(schema["properties"])
     assert "requires" not in manifest["specialist"]
     files = manifest["specialist"]["prompt_files"]
     assert "shared/gestalt_perception_foundation.xml" not in files
@@ -149,6 +194,7 @@ def test_no_prompt_tells_the_model_to_look_at_an_image() -> None:
 def test_the_agent_is_told_to_pass_text_uris_and_never_an_image_path() -> None:
     prompt = AGENT_PROMPT.read_text(encoding="utf-8")
     assert "full_text_uri and correlation_specialist_uri" in prompt
+    assert "native_spine_uri" in prompt
     assert "no image_path parameter" in prompt
 
 

@@ -22,5 +22,8 @@ fileMatchPattern: ["deployment/s3_files/**", "schemas/**"]
   PDF/image correlation result remains the canonical output.
 - Native evidence is schema-owned: update `schemas/schema-registry.json`, the strict source-specific XSD, the canonical
   content-tree import, container staging, validation tests, and `SCHEMA_ALIGNMENT.md`/vocabulary guides as one change.
+- A tool schema that accepts canonical native content must name a native-spine URI separately from visual-text inputs.
+  Keep the manifest, Gateway schema, agent routing instructions, handler validation, and focused tests aligned; release
+  the configuration before deploying the consuming Lambda.
   Native evidence may not use wildcard fields or the model-output open-content slots.
 - See the `badgers-edit-prompts` skill.

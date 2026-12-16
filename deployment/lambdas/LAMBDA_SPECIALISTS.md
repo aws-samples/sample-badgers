@@ -531,6 +531,18 @@ form widgets, fonts, XObjects and paint operations. It records native facts only
 native image object or vector path does not imply that BADGERS has inferred its visual
 meaning. Original embedded-file bytes are never copied into the evidence artifact.
 
+### Native-page keyword tagging
+
+`keyword_topic_specialist` has two intentionally separate input paths. A visual or hybrid
+page supplies `full_text_uri` and, when available, `correlation_specialist_uri`. A
+schema-valid native PDF, DOCX, PPTX, or XLSX result supplies `native_spine_uri` instead.
+The Lambda parses that canonical content tree with `defusedxml` and projects ordered
+`element/text` content (with its element tag) before calling the text model. It never sends
+the raw spine: per-character coordinates, bounding boxes, source-specific evidence
+extensions, and XML markup remain audit evidence only. Native and visual sources cannot be
+combined in one keyword request. If the resulting semantic text itself exceeds the model-safe
+limit, keyword tagging fails explicitly rather than silently truncating the source.
+
 Password-protected PDFs are rejected during native intake with
 `PASSWORD_PROTECTED_PDF`; BADGERS does not solicit, retain, or attempt passwords.
 

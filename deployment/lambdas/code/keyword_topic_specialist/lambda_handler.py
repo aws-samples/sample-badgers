@@ -11,6 +11,8 @@ import logging
 import os
 from pathlib import Path
 
+from defusedxml import ElementTree as ET
+
 from foundation.lambda_error_handler import (
     create_error_response,
     ValidationError,
@@ -28,6 +30,13 @@ logger.setLevel(getattr(logging, log_level, logging.INFO))
 #: Upper bound on the text sent to the model, per input. A page's text is far smaller; this
 #: only stops a wrong URI (a whole-document dump, a binary) from becoming a huge request.
 MAX_INPUT_CHARS = int(os.environ.get("MAX_INPUT_CHARS", "400000"))
+
+# A canonical native spine contains detailed per-character evidence.  It is safe to
+# read a moderately larger artifact locally so that its much smaller content-tree
+# projection, rather than its XML markup, is what reaches the model.
+MAX_NATIVE_SPINE_CHARS = int(os.environ.get("MAX_NATIVE_SPINE_CHARS", "4000000"))
+_CONTENT_TREE_NS = "https://github.com/aws-samples/sample-badgers/schemas/content-tree"
+_BCT = f"{{{_CONTENT_TREE_NS}}}"
 
 
 def lambda_handler(event, context):
@@ -80,12 +89,13 @@ def lambda_handler(event, context):
 
         full_text_uri = body.get("full_text_uri") or ""
         correlation_uri = body.get("correlation_specialist_uri") or ""
+        native_spine_uri = body.get("native_spine_uri") or ""
         page_number = str(body.get("page_number") or "")
         source_image_path = body.get("source_image_path") or ""
         # The row is keyed off the page this text came from, so it lines up with the other
         # specialists' rows for the page. Older callers have no source image; fall back to
         # the text's own URI.
-        tracking_path = source_image_path or full_text_uri
+        tracking_path = source_image_path or full_text_uri or native_spine_uri
 
         # Job tracking (doc_id -> job_id -> subtask_id). All of these no-op when
         # JOBS_TABLE_NAME is unset, so untracked deployments are unaffected.
@@ -107,7 +117,9 @@ def lambda_handler(event, context):
             logger.info("Audit mode enabled - confidence assessment will be included")
 
         # Get the page text: full text and, optionally, the correlated spine
-        full_text, correlation = _get_text_inputs(full_text_uri, correlation_uri)
+        full_text, correlation = _get_text_inputs(
+            full_text_uri, correlation_uri, native_spine_uri
+        )
 
         # Load configuration
         if config_source == "s3":
@@ -128,6 +140,7 @@ def lambda_handler(event, context):
             correlation,
             page_number,
             source_image_path,
+            native_spine_uri,
         )
         result = _analyze_text(
             specialist, user_message, body.get("aws_profile"), audit_mode
@@ -171,24 +184,45 @@ def lambda_handler(event, context):
         return create_error_response(e)
 
 
-def _get_text_inputs(full_text_uri: str, correlation_uri: str) -> tuple[str, str]:
-    """Read the page text from S3. The full text is required; the correlated spine is optional."""
+def _get_text_inputs(
+    full_text_uri: str, correlation_uri: str, native_spine_uri: str = ""
+) -> tuple[str, str]:
+    """Read visual text or project a canonical native spine into bounded page text."""
+    if native_spine_uri:
+        if full_text_uri:
+            raise ValidationError(
+                message=(
+                    "Pass exactly one text source: full_text_uri for a visual page or "
+                    "native_spine_uri for a native page."
+                ),
+                details={"full_text_uri": full_text_uri, "native_spine_uri": native_spine_uri},
+            )
+        if correlation_uri:
+            raise ValidationError(
+                message=(
+                    "A native keyword projection already carries canonical structure; "
+                    "do not pass correlation_specialist_uri with native_spine_uri."
+                ),
+                details={"correlation_specialist_uri": correlation_uri},
+            )
+        native_spine = _fetch_s3_text(
+            native_spine_uri, max_chars=MAX_NATIVE_SPINE_CHARS
+        )
+        return _project_native_spine_text(native_spine, native_spine_uri), ""
     if not full_text_uri:
         raise ValidationError(
             message=(
-                "Missing required parameter: full_text_uri. This specialist reads the "
-                "page's extracted text, not an image: pass the analyze_full_text_tool "
-                "result URI as full_text_uri and, when available, the correlation result "
-                "URI as correlation_specialist_uri."
+                "Missing text source. Pass full_text_uri for a visual page or "
+                "native_spine_uri for a schema-valid native page."
             ),
-            details={"required": "full_text_uri"},
+            details={"required_one_of": ["full_text_uri", "native_spine_uri"]},
         )
     full_text = _fetch_s3_text(full_text_uri)
     correlation = _fetch_s3_text(correlation_uri) if correlation_uri else ""
     return full_text, correlation
 
 
-def _fetch_s3_text(s3_uri: str) -> str:
+def _fetch_s3_text(s3_uri: str, *, max_chars: int = MAX_INPUT_CHARS) -> str:
     """Download one S3 object as UTF-8 text, refusing a path that is not an s3:// URI."""
     parts = s3_uri[len("s3://") :].split("/", 1) if s3_uri.startswith("s3://") else []
     if len(parts) != 2 or not parts[0] or not parts[1]:
@@ -210,12 +244,70 @@ def _fetch_s3_text(s3_uri: str) -> str:
             message="The URI does not point to a text result (it is not UTF-8 text).",
             details={"uri": s3_uri, "error": str(e)},
         )
-    if len(text) > MAX_INPUT_CHARS:
+    if len(text) > max_chars:
         raise ValidationError(
             message="The text result is too large to tag in one request.",
-            details={"uri": s3_uri, "characters": len(text), "limit": MAX_INPUT_CHARS},
+            details={"uri": s3_uri, "characters": len(text), "limit": max_chars},
         )
     return text
+
+
+def _project_native_spine_text(native_spine: str, source_uri: str) -> str:
+    """Extract ordered semantic text from a canonical BADGERS native spine.
+
+    Native-PDF spines deliberately retain per-character coordinates and other
+    evidence for auditability.  That evidence is not semantic keyword input and
+    can exceed a model-safe request size by orders of magnitude.
+    """
+    upper_spine = native_spine.upper()
+    if "<!DOCTYPE" in upper_spine or "<!ENTITY" in upper_spine:
+        raise ValidationError(
+            message="The native spine contains prohibited XML declarations.",
+            details={"uri": source_uri},
+        )
+    try:
+        root = ET.fromstring(native_spine)
+    except ET.ParseError as error:
+        raise ValidationError(
+            message="The native spine is not well-formed XML.",
+            details={"uri": source_uri, "error": str(error)},
+        ) from error
+
+    content_tree = root.find(f"{_BCT}content_tree")
+    if content_tree is None:
+        raise ValidationError(
+            message="The native spine has no canonical content tree to tag.",
+            details={"uri": source_uri},
+        )
+
+    parts: list[str] = []
+    for element in content_tree.iter(f"{_BCT}element"):
+        text_node = element.find(f"{_BCT}text")
+        if text_node is None or not text_node.text:
+            continue
+        text = " ".join(text_node.text.split())
+        if not text:
+            continue
+        tag = element.get("tag", "P")
+        parts.append(f"[{tag}] {text}")
+
+    if not parts:
+        raise ValidationError(
+            message="The native spine has no extracted text to tag.",
+            details={"uri": source_uri},
+        )
+
+    projection = "\n\n".join(parts)
+    if len(projection) > MAX_INPUT_CHARS:
+        raise ValidationError(
+            message="The native text projection is too large to tag in one request.",
+            details={
+                "uri": source_uri,
+                "characters": len(projection),
+                "limit": MAX_INPUT_CHARS,
+            },
+        )
+    return projection
 
 
 def _build_user_message(
@@ -225,6 +317,7 @@ def _build_user_message(
     correlation: str,
     page_number: str,
     source_image_path: str,
+    native_spine_uri: str = "",
 ) -> str:
     """The user turn: the page's text, each input labeled with its URI."""
     parts = [
@@ -233,14 +326,24 @@ def _build_user_message(
     ]
     if source_image_path:
         parts.append(f"Source image: {source_image_path}")
-    parts += [
-        "",
-        "=== FULL TEXT SPECIALIST OUTPUT ===",
-        f"S3 URI: {full_text_uri}",
-        "",
-        full_text,
-        "",
-    ]
+    if native_spine_uri:
+        parts += [
+            "",
+            "=== CANONICAL NATIVE-SPINE TEXT PROJECTION ===",
+            f"Source native spine S3 URI: {native_spine_uri}",
+            "",
+            full_text,
+            "",
+        ]
+    else:
+        parts += [
+            "",
+            "=== FULL TEXT SPECIALIST OUTPUT ===",
+            f"S3 URI: {full_text_uri}",
+            "",
+            full_text,
+            "",
+        ]
     if correlation:
         parts += [
             "=== CORRELATION SPECIALIST OUTPUT (STRUCTURE AND ELEMENT IDS) ===",
