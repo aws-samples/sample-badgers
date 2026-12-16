@@ -102,7 +102,7 @@ def test_no_manifest_still_uses_the_old_example_fields() -> None:
 
 def test_every_vision_specialist_declares_its_examples_block() -> None:
     declared = {name for name, body in _manifests().items() if "examples" in body}
-    assert {"charts_specialist", "full_text_specialist", "table_specialist", "war_map_specialist"} <= declared
+    assert {"charts_specialist", "elements_specialist", "table_specialist", "war_map_specialist"} <= declared
     for name in declared:
         examples = manifest_examples(_manifests()[name])
         assert examples is not None and examples["max"] <= MAX_EXAMPLES_PER_CALL
@@ -228,8 +228,8 @@ def test_local_loading_takes_the_first_max_images_and_the_script(real_foundation
 
 def test_a_specialist_without_images_loads_no_examples(real_foundation) -> None:
     prompt_loader = real_foundation("foundation.prompt_loader")
-    loader = prompt_loader.PromptLoader(config_source="local", specialist_name="full_text_specialist")
-    assets = loader.load_examples(_manifests()["full_text_specialist"])
+    loader = prompt_loader.PromptLoader(config_source="local", specialist_name="elements_specialist")
+    assets = loader.load_examples(_manifests()["elements_specialist"])
     assert assets.images == [] and assets.script is None
     assert loader.load_examples({}).images == []
 

@@ -87,27 +87,26 @@ def _run(handler, monkeypatch, body: dict, texts: dict[str, str]):
 def test_the_text_goes_to_the_model_as_text_and_the_result_is_saved(handler, monkeypatch) -> None:
     body = {
         "session_id": "s1",
-        "full_text_uri": "s3://b/full.xml",
-        "correlation_specialist_uri": "s3://b/corr.xml",
+        "canonical_spine_uri": "s3://b/corr.xml",
         "page_number": "3",
         "source_image_path": "s3://b/page_3.png",
     }
-    response, specialist = _run(handler, monkeypatch, body, {"s3://b/full.xml": "FULL TEXT", "s3://b/corr.xml": "<corr/>"})
+    spine = ('<unified_document xmlns="https://github.com/aws-samples/sample-badgers/schemas/content-tree">'
+             '<content_tree><element tag="P"><text>FULL TEXT</text></element></content_tree>'
+             '</unified_document>')
+    response, specialist = _run(handler, monkeypatch, body, {"s3://b/corr.xml": spine})
     assert response["statusCode"] == 200 and json.loads(response["body"])["success"] is True
     _, system_prompt, messages, _ = specialist.calls[1]
     assert system_prompt == "SYSTEM" and specialist.calls[0] == ("prompt", None, False)
     content = messages[0]["content"]
-    assert isinstance(content, str) and "FULL TEXT" in content and "<corr/>" in content
-    assert "s3://b/full.xml" in content and "Page: 3." in content
+    assert isinstance(content, str) and "FULL TEXT" in content
+    assert "s3://b/corr.xml" in content and "Page: 3." in content
     assert handler.saved[0]["image_path"] == "s3://b/page_3.png"
 
 
-def test_the_correlation_output_is_optional(handler, monkeypatch) -> None:
-    body = {"session_id": "s1", "full_text_uri": "s3://b/full.xml"}
-    response, specialist = _run(handler, monkeypatch, body, {"s3://b/full.xml": "FULL TEXT"})
-    assert response["statusCode"] == 200
-    assert "CORRELATION" not in specialist.calls[1][2][0]["content"]
-    assert handler.saved[0]["image_path"] == "s3://b/full.xml"
+def test_a_canonical_spine_is_required(handler) -> None:
+    with pytest.raises(FakeValidationError, match="canonical_spine_uri"):
+        handler._get_canonical_text("")
 
 
 def test_a_native_spine_is_projected_to_content_tree_text(handler, monkeypatch) -> None:
@@ -122,7 +121,7 @@ def test_a_native_spine_is_projected_to_content_tree_text(handler, monkeypatch) 
     </unified_document>"""
     body = {
         "session_id": "s1",
-        "native_spine_uri": "s3://b/native.xml",
+        "canonical_spine_uri": "s3://b/native.xml",
         "page_number": "1",
     }
     response, specialist = _run(
@@ -130,21 +129,16 @@ def test_a_native_spine_is_projected_to_content_tree_text(handler, monkeypatch) 
     )
     assert response["statusCode"] == 200
     content = specialist.calls[1][2][0]["content"]
-    assert "CANONICAL NATIVE-SPINE TEXT PROJECTION" in content
+    assert "CANONICAL SPINE TEXT PROJECTION" in content
     assert "[H1] License Summary" in content
     assert "[P] Worldwide sync rights." in content
     assert "pdf:character" not in content
     assert handler.saved[0]["image_path"] == "s3://b/native.xml"
 
 
-def test_native_and_visual_sources_cannot_be_combined(handler) -> None:
-    with pytest.raises(FakeValidationError, match="exactly one text source"):
-        handler._get_text_inputs("s3://b/full.xml", "", "s3://b/native.xml")
-
-
-def test_native_projection_rejects_doctype_and_oversized_semantic_text(handler) -> None:
+def test_canonical_projection_rejects_doctype_and_oversized_semantic_text(handler) -> None:
     with pytest.raises(FakeValidationError, match="prohibited XML"):
-        handler._project_native_spine_text("<!DOCTYPE root><root/>", "s3://b/native.xml")
+        handler._project_canonical_spine_text("<!DOCTYPE root><root/>", "s3://b/native.xml")
     projection = "x" * (handler.MAX_INPUT_CHARS + 1)
     spine = (
         '<unified_document xmlns="https://github.com/aws-samples/sample-badgers/schemas/content-tree">'
@@ -152,14 +146,14 @@ def test_native_projection_rejects_doctype_and_oversized_semantic_text(handler) 
         "</unified_document>"
     )
     with pytest.raises(FakeValidationError, match="projection is too large"):
-        handler._project_native_spine_text(spine, "s3://b/native.xml")
+        handler._project_canonical_spine_text(spine, "s3://b/native.xml")
 
 
 def test_an_image_path_is_refused_with_an_instruction_and_no_model_call(handler, monkeypatch) -> None:
     body = {"session_id": "s1", "image_path": "s3://b/corr/correlation_specialist_page_1.xml"}
     response, specialist = _run(handler, monkeypatch, body, {})
     assert response["statusCode"] == 500
-    assert "text source" in json.loads(response["body"])["error"]
+    assert "canonical_spine_uri" in json.loads(response["body"])["error"]
     assert specialist.calls == []
 
 
@@ -174,8 +168,9 @@ def test_the_manifest_asks_for_text_and_not_for_vision() -> None:
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     schema = manifest["tool"]["inputSchema"]
     assert "image_path" not in schema["properties"]
-    assert set(schema["required"]) == {"session_id"}
-    assert {"full_text_uri", "native_spine_uri", "correlation_specialist_uri"} <= set(schema["properties"])
+    assert set(schema["required"]) == {"canonical_spine_uri", "session_id"}
+    assert "canonical_spine_uri" in schema["properties"]
+    assert {"full_text_uri", "native_spine_uri", "correlation_specialist_uri"}.isdisjoint(schema["properties"])
     assert "requires" not in manifest["specialist"]
     files = manifest["specialist"]["prompt_files"]
     assert "shared/gestalt_perception_foundation.xml" not in files
@@ -193,8 +188,7 @@ def test_no_prompt_tells_the_model_to_look_at_an_image() -> None:
 
 def test_the_agent_is_told_to_pass_text_uris_and_never_an_image_path() -> None:
     prompt = AGENT_PROMPT.read_text(encoding="utf-8")
-    assert "full_text_uri and correlation_specialist_uri" in prompt
-    assert "native_spine_uri" in prompt
+    assert "canonical_spine_uri" in prompt
     assert "no image_path parameter" in prompt
 
 

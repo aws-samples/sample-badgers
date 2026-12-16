@@ -134,15 +134,15 @@ def test_resolving_saves_the_mapping_and_invalidates_the_stages_that_use_it(tmp_
     assert saved["desired_model_mapping"]["profile"] == "headless"
     assert saved["s3_files_uploaded"] is False
     rows = _by_name(view)
-    assert rows["full_text_specialist"]["status"] == "ok"
-    assert rows["full_text_specialist"]["requires"] == ["vision"]
-    assert rows["full_text_specialist"]["chain"][0]["model_id"] == SONNET
+    assert rows["elements_specialist"]["status"] == "ok"
+    assert rows["elements_specialist"]["requires"] == ["vision"]
+    assert rows["elements_specialist"]["chain"][0]["model_id"] == SONNET
 
 
 def test_an_unusable_primary_shows_as_changed_with_how_to_change_it(tmp_path: Path) -> None:
     _setup(tmp_path, _availability(blocked={SONNET}))
     view = _act(tmp_path, "resolve")
-    row = _by_name(view)["full_text_specialist"]
+    row = _by_name(view)["elements_specialist"]
     assert row["status"] == "changed"
     assert row["chain"][0]["model_id"] != SONNET
     assert "Blocked by SCP." in row["notices"][0] and "models map set" in row["notices"][0]
@@ -164,27 +164,29 @@ def test_a_specialist_with_no_usable_model_is_unresolved_and_says_why(tmp_path: 
 def test_choosing_a_primary_keeps_the_manifests_fallbacks_and_clearing_goes_back(tmp_path: Path) -> None:
     _setup(tmp_path, _availability())
     _act(tmp_path, "resolve")
-    view = _act(tmp_path, "set", specialist="full_text_specialist", primary=NOVA)
-    row = _by_name(view)["full_text_specialist"]
+    view = _act(tmp_path, "set", specialist="elements_specialist", primary=NOVA)
+    row = _by_name(view)["elements_specialist"]
     assert row["source"] == "override" and row["chain"][0]["model_id"] == NOVA
     assert [c["model_id"] for c in row["chain"]][1:] == [SONNET, "us.openai.gpt-5.6-terra"]
-    view = _act(tmp_path, "set", specialist="full_text_specialist", clear=True)
-    row = _by_name(view)["full_text_specialist"]
+    view = _act(tmp_path, "set", specialist="elements_specialist", clear=True)
+    row = _by_name(view)["elements_specialist"]
     assert row["source"] == "manifest" and row["chain"][0]["model_id"] == SONNET
 
 
 def test_a_remap_resolves_a_specialist_that_had_no_model(tmp_path: Path) -> None:
-    # image_enhancer, xlsx_processor and pptx_processor are Full specialists whose only model is Sonnet 5.5.
+    # These Full specialists have no usable fallback when Sonnet 5.5 is blocked.
     _setup(tmp_path, _availability(blocked={SONNET}), "full")
     view = _act(tmp_path, "resolve", "full")
-    for name in ("image_enhancer", "xlsx_processor", "pptx_processor"):
+    for name in ("docx_processor", "image_enhancer", "xlsx_processor", "pptx_processor"):
         assert _by_name(view)[name]["status"] == "unresolved"
     view = _act(tmp_path, "set", "full", specialist="image_enhancer", primary=NOVA)
     assert _by_name(view)["image_enhancer"]["chain"][0]["model_id"] == NOVA
-    assert view["unresolved_count"] == 2
+    assert view["unresolved_count"] == 3
     view = _act(tmp_path, "set", "full", specialist="xlsx_processor", primary=NOVA)
-    assert view["unresolved_count"] == 1
+    assert view["unresolved_count"] == 2
     view = _act(tmp_path, "set", "full", specialist="pptx_processor", primary=NOVA)
+    assert view["unresolved_count"] == 1
+    view = _act(tmp_path, "set", "full", specialist="docx_processor", primary=NOVA)
     assert view["unresolved_count"] == 0
 
 
@@ -192,8 +194,8 @@ def test_a_remap_resolves_a_specialist_that_had_no_model(tmp_path: Path) -> None
     ("payload", "message"),
     [
         ({"specialist": "nope", "primary": NOVA}, "not part of this configuration"),
-        ({"specialist": "full_text_specialist", "primary": "not-a-model"}, "Not an active registry model"),
-        ({"specialist": "full_text_specialist", "primary": ""}, "Not an active registry model"),
+        ({"specialist": "elements_specialist", "primary": "not-a-model"}, "Not an active registry model"),
+        ({"specialist": "elements_specialist", "primary": ""}, "Not an active registry model"),
     ],
 )
 def test_a_bad_remap_is_refused(tmp_path: Path, payload: dict, message: str) -> None:
@@ -252,7 +254,7 @@ def test_a_changed_selection_marks_the_mapping_out_of_date(tmp_path: Path) -> No
     state = json.loads(state_path.read_text(encoding="utf-8"))
     resolved = state["desired_specialist_selection"]["resolved_specialists"]
     state["desired_specialist_selection"]["resolved_specialists"] = [
-        item for item in resolved if item != "full_text_specialist"
+        item for item in resolved if item != "elements_specialist"
     ]
     state_path.write_text(json.dumps(state), encoding="utf-8")
     assert model_mapping_overview(tmp_path, "beta", "headless")["outdated"] is True
@@ -300,9 +302,9 @@ def test_the_routes_read_resolve_remap_and_require_the_session(tmp_path: Path) -
         status, body = _call(server, "POST", "/api/model-mapping/resolve", base)
         assert status == 200 and body["mapped"] is True
         status, body = _call(
-            server, "POST", "/api/model-mapping/set", {**base, "specialist": "full_text_specialist", "primary": NOVA}
+            server, "POST", "/api/model-mapping/set", {**base, "specialist": "elements_specialist", "primary": NOVA}
         )
-        assert status == 200 and _by_name(body)["full_text_specialist"]["chain"][0]["model_id"] == NOVA
+        assert status == 200 and _by_name(body)["elements_specialist"]["chain"][0]["model_id"] == NOVA
         status, body = _call(server, "POST", "/api/model-mapping/confirm", {**base, "kind": "nope", "model_id": NOVA})
         assert status == 400 and "Confirm either" in body["error"]
         status, _ = _call(server, "POST", "/api/model-mapping/resolve", base, origin=False)

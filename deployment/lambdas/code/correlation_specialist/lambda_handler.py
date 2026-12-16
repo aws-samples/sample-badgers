@@ -39,14 +39,14 @@ def lambda_handler(
         body = json.loads(event["body"]) if "body" in event else event
 
         session_id = body.get("session_id", "no_session")
-        full_text_uri = body.get("full_text_uri")
+        elements_uri = body.get("elements_uri")
         specialist_uris = body.get("specialist_uris", [])
         native_spine_uri = body.get("native_spine_uri", "")
         page_number = body.get("page_number", "1")
         source_image_path = body.get("source_image_path", "")
 
         logger.info("Correlating page %s for session %s", page_number, session_id)
-        logger.info("Full text URI: %s", full_text_uri)
+        logger.info("Canonical elements URI: %s", elements_uri)
         logger.info(
             "Other specialists: %s", [a["specialist_name"] for a in specialist_uris]
         )
@@ -72,19 +72,9 @@ def lambda_handler(
             session_id=session_id,
         )
 
-        if not full_text_uri:
-            job_state.mark_failed(job_id, subtask, "full_text_uri is required")
-            return _error_response("full_text_uri is required")
-
-        if not specialist_uris:
-            job_state.mark_failed(
-                job_id,
-                subtask,
-                "specialist_uris must contain at least one other specialist result",
-            )
-            return _error_response(
-                "specialist_uris must contain at least one other specialist result"
-            )
+        if not elements_uri:
+            job_state.mark_failed(job_id, subtask, "elements_uri is required")
+            return _error_response("elements_uri is required")
 
         # Load configuration from manifest
         config_bucket = os.environ.get("CONFIG_BUCKET", "")
@@ -93,7 +83,7 @@ def lambda_handler(
         s3 = boto3.client("s3")
 
         # Fetch specialist outputs from S3
-        full_text_content = _fetch_s3_content(s3, full_text_uri)
+        elements_content = _fetch_s3_content(s3, elements_uri)
         native_spine_content = (
             _fetch_s3_content(s3, native_spine_uri) if native_spine_uri else ""
         )
@@ -114,8 +104,8 @@ def lambda_handler(
 
         # Build the user message with all specialist outputs
         user_message = _build_user_message(
-            full_text_uri,
-            full_text_content,
+            elements_uri,
+            elements_content,
             specialist_contents,
             page_number,
             source_image_path,
@@ -212,7 +202,7 @@ def lambda_handler(
             unified_document = specialist_outputs.attach(
                 unified_document,
                 [
-                    {"name": "full_text", "uri": full_text_uri, "content": full_text_content},
+                    {"name": "elements", "uri": elements_uri, "content": elements_content},
                     *(
                         {"name": item["name"], "uri": item["uri"], "content": item["content"]}
                         for item in specialist_contents
@@ -350,8 +340,8 @@ def _load_correlation_prompts(config_bucket: str, config: dict) -> str:
 
 
 def _build_user_message(
-    full_text_uri: str,
-    full_text_content: str,
+    elements_uri: str,
+    elements_content: str,
     specialist_contents: list,
     page_number: str,
     source_image_path: str,
@@ -363,10 +353,10 @@ def _build_user_message(
         f"Correlate the following specialist outputs for page {page_number}.",
         f"Source image: {source_image_path}",
         "",
-        "=== FULL TEXT SPECIALIST OUTPUT (CANONICAL SPINE) ===",
-        f"S3 URI: {full_text_uri}",
+        "=== ELEMENTS SPECIALIST OUTPUT (CANONICAL TEXT AND STRUCTURE) ===",
+        f"S3 URI: {elements_uri}",
         "",
-        full_text_content,
+        elements_content,
         "",
     ]
     if native_spine_uri:

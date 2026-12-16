@@ -1,7 +1,7 @@
 """Per-turn narrowing of the agent's Gateway tools, and the prompt override that goes with it.
 
 The Gateway publishes one MCP tool per deployed specialist, named
-``<target>___<tool>`` (for example ``full-text___analyze_full_text_tool``). The
+``<target>___<tool>`` (for example ``elements___analyze_elements_tool``). The
 Gateway *target* name is what the UI lists and what a user checks or unchecks.
 Target names are built from hyphens only (see ``agentcore_gateway_stack``), so
 the target is everything before the first underscore of the MCP tool name.

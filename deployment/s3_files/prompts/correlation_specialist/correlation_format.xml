@@ -30,7 +30,6 @@ ADDED (additive, schema_version stays "2.0"):
             <source_image>{SOURCE_IMAGE_PATH}</source_image>
             <correlation_timestamp>{TIMESTAMP}</correlation_timestamp>
             <specialists_executed>
-                <specialist name="full_text" s3_uri="{FULL_TEXT_URI}"/>
                 <specialist name="elements" s3_uri="{ELEMENTS_URI}"/>
                 <!-- Include all specialists that contributed -->
                 <specialist name="{OTHER_SPECIALIST}" s3_uri="{OTHER_URI}"/>
@@ -51,7 +50,7 @@ ADDED (additive, schema_version stays "2.0"):
         4. When you encounter an H4, open a new <sect> INSIDE the current H3 sect
         5. Non-heading elements go into the innermost open <sect>
         6. Close a <sect> when a same-level or higher-level heading appears
-        7. Preserve ALL full_text content verbatim in <text> tags
+        7. Preserve ALL elements-specialist text verbatim in <text> tags
         8. Artifacts go inside sect_root but are excluded from tree at build time
 
         HEADING-TO-SECT MAPPING:
@@ -296,7 +295,6 @@ ADDED (additive, schema_version stays "2.0"):
         </cross_reference_index>
 
         <raw_outputs>
-            <output specialist="full_text" s3_uri="{FULL_TEXT_URI}"/>
             <output specialist="elements" s3_uri="{ELEMENTS_URI}"/>
             <output specialist="{OTHER}" s3_uri="{OTHER_URI}"/>
         </raw_outputs>

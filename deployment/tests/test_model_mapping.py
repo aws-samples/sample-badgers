@@ -117,7 +117,7 @@ def test_the_vision_requirement_matches_what_each_handler_does() -> None:
         if body.get("model_selections") and (".analyze(" in _handler_source(name))
     } | {"region_inspector", "image_enhancer", "docx_processor"}
     assert declared == sends_images
-    assert len(declared) == 25
+    assert len(declared) == 24
 
 
 def test_text_only_and_optional_vision_specialists_do_not_require_vision() -> None:
@@ -270,7 +270,7 @@ def test_blocking_sonnet_moves_specialists_to_their_fallbacks_or_stops_them() ->
     bodies = mm.load_bodies(sorted(_manifest_bodies()))
     mapping = _resolve(bodies, _availability(blocked={SONNET: "Blocked by SCP."}))
     moved = {n for n, r in mapping["specialists"].items() if r["notices"]}
-    assert "full_text_specialist" in moved
+    assert "elements_specialist" in moved
     # image_enhancer has no fallback, so with Sonnet 4.6 blocked it has nowhere to go.
     assert "image_enhancer" in mapping["unresolved"]
     for name, record in mapping["specialists"].items():
@@ -343,7 +343,7 @@ def test_resolve_saves_a_mapping_and_exits_zero_when_everything_is_usable(tmp_pa
     assert code == 0
     mapping = mm.load_mapping(state)
     assert mapping["profile"] == "full" and mapping["unresolved"] == {}
-    assert "full_text_specialist" in mapping["specialists"]
+    assert "elements_specialist" in mapping["specialists"]
     assert "Every specialist has a model" in capsys.readouterr().out
 
 
@@ -376,13 +376,13 @@ def test_set_rejects_an_unknown_model_and_confirm_is_remembered(tmp_path: Path, 
     state = _state(tmp_path)
     availability = _write_availability(tmp_path, vision={SONNET: None})
     common = ["--state", str(state), "--profile", "full", "--availability", str(availability)]
-    assert _run("set", "full_text_specialist", "not-a-model", *common) == 2
+    assert _run("set", "elements_specialist", "not-a-model", *common) == 2
     assert "Not an active registry model" in capsys.readouterr().err
     _run("resolve", *common)
-    unconfirmed = mm.primary_models(mm.load_mapping(state)).get("full_text_specialist")
+    unconfirmed = mm.primary_models(mm.load_mapping(state)).get("elements_specialist")
     assert unconfirmed != SONNET
     _run("confirm", "--unknown-vision", SONNET, *common)
-    assert mm.primary_models(mm.load_mapping(state))["full_text_specialist"] == SONNET
+    assert mm.primary_models(mm.load_mapping(state))["elements_specialist"] == SONNET
     _run("resolve", *common)
     assert mm.load_mapping(state)["confirmed"]["unknown_vision"] == [SONNET]
 
@@ -394,7 +394,7 @@ def test_show_prints_the_saved_mapping_and_reports_a_missing_one(tmp_path: Path,
     _run("resolve", "--state", str(state), "--profile", "full", "--availability", str(_write_availability(tmp_path)))
     capsys.readouterr()
     assert _run("show", "--state", str(state)) == 0
-    assert "full_text_specialist" in capsys.readouterr().out
+    assert "elements_specialist" in capsys.readouterr().out
 
 
 def test_the_state_and_product_default_from_the_environment(tmp_path: Path, monkeypatch) -> None:
@@ -464,8 +464,8 @@ def test_staging_refuses_a_mapping_for_another_product_or_one_that_misses_a_spec
     with pytest.raises(ConfigurationStagingError, match="made for the headless product"):
         _stage(wrong)
     partial = json.loads(json.dumps(mapping))
-    partial["specialists"].pop("full_text_specialist")
-    with pytest.raises(ConfigurationStagingError, match="full_text_specialist"):
+    partial["specialists"].pop("elements_specialist")
+    with pytest.raises(ConfigurationStagingError, match="elements_specialist"):
         _stage(partial)
     with pytest.raises(ConfigurationStagingError, match="invalid"):
         _stage({"specialists": []})

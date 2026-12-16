@@ -145,7 +145,7 @@ def table(monkeypatch):
 
 
 def test_finishing_stores_the_calls_on_the_row_as_json_and_clears_them(table) -> None:
-    job_state.mark_running("job", "full_text#p1", specialist="full_text_specialist")
+    job_state.mark_running("job", "elements#p1", specialist="elements_specialist")
     call_log.record(model_id="m", seconds=2.5, usage={"inputTokens": 900, "outputTokens": 120})
     job_state.mark_complete("job", "full_text#p1", "s3://out/r.json")
 

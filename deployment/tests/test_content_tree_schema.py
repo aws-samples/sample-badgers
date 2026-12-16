@@ -25,7 +25,7 @@ def _document(review: str = "") -> str:
         f'<unified_document xmlns="{NAMESPACE}" session_id="s1" page="1" schema_version="2.0">'
         "<metadata><source_image>page.png</source_image>"
         "<correlation_timestamp>2026-11-16T00:00:00Z</correlation_timestamp>"
-        '<specialists_executed><specialist name="full_text_specialist" s3_uri="s3://b/k"/>'
+        '<specialists_executed><specialist name="elements_specialist" s3_uri="s3://b/k"/>'
         "</specialists_executed></metadata>"
         '<content_tree><sect id="s1"/></content_tree>'
         f"{review}"

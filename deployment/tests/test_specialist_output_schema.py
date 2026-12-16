@@ -52,7 +52,7 @@ def test_the_format_prompts_own_example_satisfies_the_envelope(schema, path: Pat
 
 
 def test_every_format_prompt_was_checked() -> None:
-    assert len(FORMATS) >= 19, [p.parent.name for p in FORMATS]
+    assert len(FORMATS) >= 18, [p.parent.name for p in FORMATS]
 
 
 def test_an_unknown_specialized_type_is_rejected(schema) -> None:

@@ -282,7 +282,7 @@ def test_details_request_bounds_the_optional_tool_selection() -> None:
         "math_specialist",
         "code_specialist",
         "diagram_specialist",
-        "full_text_specialist"
+        "table_specialist"
     ]
     with pytest.raises(ValidationError):
         Draft202012Validator(schema).validate(request)

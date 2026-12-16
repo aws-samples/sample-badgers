@@ -25,11 +25,11 @@ Updated for schema_version 2.0 — hierarchical content_tree.
 
     <task>
         <n>Place content into sections</n>
-        <description>Walk through the full_text elements in reading order and place each one into the correct sect:</description>
+        <description>Walk through the elements output in reading order and place each one into the correct sect:</description>
         <sub_task>For each non-heading element, determine which sect it belongs in — it goes in the innermost currently-open sect at the point where it appears in reading order.</sub_task>
-        <sub_task>Preserve the EXACT element ID and verbatim text from the full_text specialist.</sub_task>
-        <sub_task>Map the full_text element type to the correct PDF/UA tag: h1→H1, h2→H2, paragraph→P, figure→Figure, footnote→Note, header→Artifact, footer→Artifact, etc.</sub_task>
-        <sub_task>Figures MUST have an alt_text tag. Use the full_text specialist's alt_text if available. Otherwise use the specialized specialist's description.</sub_task>
+        <sub_task>Preserve the EXACT element ID and verbatim text from the elements specialist.</sub_task>
+        <sub_task>Map the elements element type to the correct PDF/UA tag: h1→H1, h2→H2, paragraph→P, figure→Figure, footnote→Note, header→Artifact, footer→Artifact, etc.</sub_task>
+        <sub_task>Figures MUST have an alt_text tag. Use the elements specialist's alt_text if available. Otherwise use the specialized specialist's description.</sub_task>
         <sub_task>Captions should include parent_ref pointing to their Figure or Table.</sub_task>
     </task>
 
@@ -45,7 +45,7 @@ Updated for schema_version 2.0 — hierarchical content_tree.
 
     <task>
         <n>Build table substructure</n>
-        <description>When a table is present (identified by full_text and/or table specialist):</description>
+        <description>When a table is present (identified by elements and/or table specialist):</description>
         <sub_task>Create a Table element with a children block.</sub_task>
         <sub_task>If a caption exists, include it as the first child (Caption element).</sub_task>
         <sub_task>Create THead with TR containing TH elements. Each TH MUST have scope="Column".</sub_task>
@@ -61,7 +61,7 @@ Updated for schema_version 2.0 — hierarchical content_tree.
         <sub_task>Each list item becomes LI containing Lbl (bullet/number) and LBody.</sub_task>
         <sub_task>LBody contains one or more P elements with the item's text.</sub_task>
         <sub_task>For nested lists (sub-items), place a nested L element inside the parent LBody.</sub_task>
-        <sub_task>Use the full_text specialist's list content for text. If the elements specialist identifies list structure, use it for nesting depth.</sub_task>
+        <sub_task>Use the elements specialist's list content and structure for text and nesting depth.</sub_task>
     </task>
 
     <task>
@@ -117,7 +117,7 @@ Updated for schema_version 2.0 — hierarchical content_tree.
     <task>
         <n>Final validation</n>
         <description>Before outputting, verify:</description>
-        <sub_task>Every full_text element ID appears in the content_tree (no elements lost).</sub_task>
+        <sub_task>Every elements element ID appears in the content_tree (no elements lost).</sub_task>
         <sub_task>Every text tag contains exact verbatim text (no truncation).</sub_task>
         <sub_task>Heading hierarchy has no level skips within any sect.</sub_task>
         <sub_task>Every Figure has alt_text.</sub_task>

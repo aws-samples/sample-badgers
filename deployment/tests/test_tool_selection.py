@@ -17,7 +17,7 @@ def _tool(name: str) -> SimpleNamespace:
 
 
 TOOLS = [
-    _tool("full-text___analyze_full_text_tool"),
+    _tool("canonical-text___analyze_canonical_text_tool"),
     _tool("elements___analyze_elements_tool"),
     _tool("table___analyze_table_tool"),
     _tool("custom-foo-bar___analyze_custom_foo_bar_tool"),
@@ -25,8 +25,8 @@ TOOLS = [
 
 
 def test_target_is_everything_before_the_first_underscore() -> None:
-    assert ts.target_of("full-text___analyze_full_text_tool") == "full-text"
-    assert ts.target_of("full-text__analyze_full_text_tool") == "full-text"
+    assert ts.target_of("canonical-text___analyze_canonical_text_tool") == "canonical-text"
+    assert ts.target_of("canonical-text__analyze_canonical_text_tool") == "canonical-text"
     assert ts.target_of("custom-foo-bar___x") == "custom-foo-bar"
 
 
@@ -45,9 +45,9 @@ def test_no_selection_returns_every_tool_and_no_override() -> None:
 
 
 def test_selection_keeps_only_picked_targets() -> None:
-    kept = ts.filter_tools(TOOLS, ["full-text", "table"])
+    kept = ts.filter_tools(TOOLS, ["canonical-text", "table"])
     assert [ts.tool_name(t) for t in kept] == [
-        "full-text___analyze_full_text_tool",
+        "canonical-text___analyze_canonical_text_tool",
         "table___analyze_table_tool",
     ]
 
@@ -67,16 +67,16 @@ def test_unreadable_tool_is_dropped_under_an_active_selection() -> None:
 
 
 def test_selecting_everything_produces_no_override() -> None:
-    kept = ts.filter_tools(TOOLS, ["full-text", "elements", "table", "custom-foo-bar"])
+    kept = ts.filter_tools(TOOLS, ["canonical-text", "elements", "table", "custom-foo-bar"])
     assert len(kept) == len(TOOLS)
     assert ts.build_override_block(TOOLS, kept) == ""
 
 
 def test_override_block_lists_available_and_unavailable_tools_exactly() -> None:
-    kept = ts.filter_tools(TOOLS, ["full-text"])
+    kept = ts.filter_tools(TOOLS, ["canonical-text"])
     block = ts.build_override_block(TOOLS, kept)
     available, unavailable = block.split("Unavailable tools")
-    assert "<tool>full-text___analyze_full_text_tool</tool>" in available
+    assert "<tool>canonical-text___analyze_canonical_text_tool</tool>" in available
     assert "elements___" not in available
     for name in (
         "elements___analyze_elements_tool",
@@ -84,7 +84,7 @@ def test_override_block_lists_available_and_unavailable_tools_exactly() -> None:
         "custom-foo-bar___analyze_custom_foo_bar_tool",
     ):
         assert f"<tool>{name}</tool>" in unavailable
-    assert "full-text___" not in unavailable
+    assert "canonical-text___" not in unavailable
     assert "takes priority over" in block
     assert "treat the missing tool as an error" in block
 
@@ -97,7 +97,7 @@ def test_override_block_with_nothing_available_says_none() -> None:
 
 def test_normalize_enabled_tools() -> None:
     assert ts.normalize_enabled_tools(None) is None
-    assert ts.normalize_enabled_tools("full-text") is None
+    assert ts.normalize_enabled_tools("canonical-text") is None
     assert ts.normalize_enabled_tools({"a": 1}) is None
     assert ts.normalize_enabled_tools([]) == []
     assert ts.normalize_enabled_tools([" a ", "a", "", 3, None, "b"]) == ["a", "b"]

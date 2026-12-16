@@ -22,7 +22,7 @@ if str(FOUNDATION_DIR) not in sys.path:
 
 RULES_MARKER = "Do not surround any of your ouput in backticks"
 AUDIT_MARKER = "CONFIDENCE_ASSESSMENT"
-SPECIALIST = "full_text_specialist"
+SPECIALIST = "elements_specialist"
 
 
 def _manifest() -> dict:

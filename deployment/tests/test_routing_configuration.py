@@ -101,7 +101,6 @@ def test_pdf_workflow_and_its_ocr_variant_cannot_compete_for_automatic_dispatch(
         "pdf_to_images_converter",
         "classify_pdf_content",
         "visual_sentinel",
-        "full_text_specialist",
         "elements_specialist",
         "correlation_specialist",
         "image_enhancer",

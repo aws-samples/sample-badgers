@@ -12,7 +12,6 @@
     "validate_source",
     "convert_source",
     "classify_pages",
-    "full_text",
     "elements",
     "correlate",
     "write_completion_manifest"
@@ -20,7 +19,6 @@
   "invariant_capabilities": {
     "convert_source": "source_conversion",
     "classify_pages": "classification",
-    "full_text": "full_text",
     "elements": "elements",
     "correlate": "correlation"
   },
@@ -28,7 +26,6 @@
   "allowed_capabilities": [
     "source_conversion",
     "classification",
-    "full_text",
     "elements",
     "table",
     "correlation"

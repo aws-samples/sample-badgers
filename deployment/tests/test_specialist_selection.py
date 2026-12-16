@@ -87,8 +87,8 @@ def test_pack_name_validation_uses_an_explicit_ascii_pattern(
 ) -> None:
     monkeypatch.setattr(specialist_selection, "PACKS_DIR", tmp_path)
 
-    saved = save_pack("review-pack-2", "test pack", ["full_text_specialist"])
+    saved = save_pack("review-pack-2", "test pack", ["elements_specialist"])
 
     assert saved.name == "review-pack-2.json"
     with pytest.raises(SelectionError, match="lowercase letters"):
-        save_pack("Review pack", "test pack", ["full_text_specialist"])
+        save_pack("Review pack", "test pack", ["elements_specialist"])

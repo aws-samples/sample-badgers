@@ -10,7 +10,6 @@
   "required_capabilities": [
     "source_conversion",
     "classification",
-    "full_text",
     "elements",
     "correlation"
   ],

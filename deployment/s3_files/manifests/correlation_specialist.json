@@ -1,13 +1,13 @@
 {
     "tool": {
         "name": "correlate_page_results_tool",
-        "description": "Correlates outputs from multiple specialists for a single page into a unified_document structure. Call this AFTER running 2+ specialists on the same page. Takes S3 URIs of specialist results (full_text required as spine, plus diagram/table/chart/etc.), produces a correlated unified_document with enrichments attached to the content spine, saves to S3, and returns the S3 URI with a brief summary. Do NOT call for pages with only one specialist result.",
+        "description": "Builds a unified_document from a page's canonical elements result and any optional specialist enrichments. Call it after analyze_elements_tool and any needed page specialists. The elements result supplies both verbatim text and document structure; diagram, table, chart, and other results are additive enrichments.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "full_text_uri": {
+                "elements_uri": {
                     "type": "string",
-                    "description": "S3 URI of the full_text_specialist result (required as canonical spine)"
+                    "description": "S3 URI of the elements_specialist result (required as the canonical text and structure source)."
                 },
                 "native_spine_uri": {
                     "type": "string",
@@ -32,7 +32,7 @@
                             "s3_uri"
                         ]
                     },
-                    "description": "Array of other specialist results to correlate with full_text"
+                    "description": "Optional array of specialist results to attach as enrichments; do not repeat elements_specialist here."
                 },
                 "page_number": {
                     "type": "string",
@@ -48,8 +48,7 @@
                 }
             },
             "required": [
-                "full_text_uri",
-                "specialist_uris",
+                "elements_uri",
                 "page_number",
                 "session_id"
             ]

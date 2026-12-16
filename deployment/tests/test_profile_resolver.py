@@ -57,7 +57,6 @@ def test_headless_profile_resolves_curated_packs_without_ui() -> None:
         "pptx_processor",
         "pdf_to_images_converter",
         "classify_pdf_content",
-        "full_text_specialist",
         "layout_specialist",
         "elements_specialist",
         "correlation_specialist",

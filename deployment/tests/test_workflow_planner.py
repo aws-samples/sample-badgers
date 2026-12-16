@@ -104,7 +104,6 @@ def test_fixed_release_and_classifier_facts_resolve_identical_plans() -> None:
     assert first["recommended_capabilities"] == [
         "source_conversion",
         "classification",
-        "full_text",
         "elements",
         "table",
         "correlation",
@@ -112,7 +111,6 @@ def test_fixed_release_and_classifier_facts_resolve_identical_plans() -> None:
     assert first["resolved_specialists"] == [
         "pdf_to_images_converter",
         "classify_pdf_content",
-        "full_text_specialist",
         "elements_specialist",
         "table_specialist",
         "correlation_specialist",
@@ -169,7 +167,7 @@ def test_manual_capability_selection_cannot_omit_an_invariant() -> None:
             policy=policy,
             capability_index=capability_index,
             routing_mode="manual",
-            requested_capabilities=["full_text", "elements", "correlation"],
+            requested_capabilities=["elements", "correlation"],
         )
 
 

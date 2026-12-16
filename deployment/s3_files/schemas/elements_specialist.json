@@ -1,7 +1,7 @@
 [
   {
     "name": "analyze_elements_tool",
-    "description": "Specialized tool for extracting and identifying structural elements from document images. ONLY use for: document structure analysis, layout element identification, page component extraction, structural markup analysis, and document element classification. NOT for: content analysis, text extraction, metadata extraction, diagrams, or tables. If no structural elements are found, returns that no document elements were detected and suggests checking with user for appropriate tool selection.",
+      "description": "Canonical vision tool for extracting verbatim page text, reading order, and structural elements from document images. Use it on every visual page before optional diagram, table, chart, or handwriting enrichment. It is the canonical text and structure spine; specialized tools add only their domain evidence.",
     "inputSchema": {
       "type": "object",
       "properties": {

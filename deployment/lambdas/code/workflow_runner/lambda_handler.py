@@ -1306,9 +1306,9 @@ def _run_page_specialists(event: Mapping[str, Any]) -> dict[str, Any]:
         raise WorkflowRunnerError("Resolved plan and page image are required")
     if event.get("execution_mode") == "agentic_document":
         # The supervisor/details path is noncanonical supporting evidence. Every
-        # page still receives this deterministic base pair so correlation emits
-        # the existing canonical BADGERS spine.
-        specialists = ["full_text_specialist", "elements_specialist"]
+        # page still receives elements analysis so correlation emits the
+        # canonical BADGERS spine without a duplicate text-only model call.
+        specialists = ["elements_specialist"]
         unavailable = sorted(set(specialists) - set(_specialist_functions()))
         if unavailable:
             raise WorkflowRunnerError(
@@ -1378,8 +1378,8 @@ def _correlate_page(event: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(image, str) or not image.startswith("s3://"):
         raise WorkflowRunnerError("Page image is required for correlation")
     artifacts = _completed_artifacts(operation_id, owner_sub, image)
-    full_text = next(
-        (artifact for artifact in artifacts if artifact["specialist"] == "full_text_specialist"),
+    elements = next(
+        (artifact for artifact in artifacts if artifact["specialist"] == "elements_specialist"),
         None,
     )
     enrichments = [
@@ -1389,12 +1389,10 @@ def _correlate_page(event: Mapping[str, Any]) -> dict[str, Any]:
         }
         for artifact in artifacts
         if artifact["specialist"]
-        not in {"full_text_specialist", "classify_pdf_content", "pdf_to_images_converter"}
+        not in {"elements_specialist", "classify_pdf_content", "pdf_to_images_converter"}
     ]
-    if not full_text or not enrichments:
-        raise WorkflowRunnerError(
-            "Correlation requires completed full-text and enrichment artifacts"
-        )
+    if not elements:
+        raise WorkflowRunnerError("Correlation requires a completed elements artifact")
     page_index = event.get("page_index", 0)
     try:
         page_number = str(int(page_index) + 1)
@@ -1404,7 +1402,7 @@ def _correlate_page(event: Mapping[str, Any]) -> dict[str, Any]:
         _invoke_specialist(
             "correlation_specialist",
             {
-                "full_text_uri": full_text["s3_uri"],
+                "elements_uri": elements["s3_uri"],
                 "specialist_uris": enrichments,
                 "page_number": page_number,
                 "source_image_path": image,

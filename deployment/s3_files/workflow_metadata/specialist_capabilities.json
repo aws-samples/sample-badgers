@@ -12,7 +12,6 @@
     "pptx_gestalt_specialist": { "capabilities": ["pptx_gestalt"] },
     "classify_pdf_content": { "capabilities": ["classification"] },
     "visual_sentinel": { "capabilities": ["visual_sentinel"] },
-    "full_text_specialist": { "capabilities": ["full_text"] },
     "layout_specialist": { "capabilities": ["layout"] },
     "elements_specialist": { "capabilities": ["elements"] },
     "table_specialist": { "capabilities": ["table"] },

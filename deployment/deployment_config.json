@@ -46,10 +46,6 @@
             "default_enabled": false,
             "category": "Document Processing"
         },
-        "full_text_specialist": {
-            "enabled": true,
-            "category": "Document Processing"
-        },
         "page_specialist": {
             "enabled": true,
             "category": "Document Processing"

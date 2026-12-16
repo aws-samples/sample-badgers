@@ -10,17 +10,17 @@ Updated for schema_version 2.0 — hierarchical content_tree.
          ============================================================ -->
     <rule priority="critical">
         <name>Verbatim text preservation</name>
-        <description>Every text-bearing element MUST carry the EXACT verbatim text from the full_text specialist. Do not summarize, truncate, paraphrase, or correct any text. The downstream tagger uses this text for invisible overlays and screen reader content. If text is lost, screen readers will skip that content entirely.</description>
+        <description>Every text-bearing element MUST carry the EXACT verbatim text from the elements specialist. Do not summarize, truncate, paraphrase, or correct any text. The downstream tagger uses this text for invisible overlays and screen reader content. If text is lost, screen readers will skip that content entirely.</description>
     </rule>
 
     <rule priority="critical">
         <name>Element ID preservation</name>
-        <description>Preserve ALL element IDs from the full_text specialist exactly (elem_001, elem_002, etc.). These IDs link the structure tree to content stream MCIDs. Renaming, merging, or omitting IDs breaks the tagging pipeline.</description>
+        <description>Preserve ALL element IDs from the elements specialist exactly (elem_001, elem_002, etc.). These IDs link the structure tree to content stream MCIDs. Renaming, merging, or omitting IDs breaks the tagging pipeline.</description>
     </rule>
 
     <rule priority="critical">
         <name>No elements omitted</name>
-        <description>Every element from the full_text specialist MUST appear in the content_tree. If you cannot determine where an element belongs structurally, place it in the innermost currently-open sect. A misplaced element is better than a missing one.</description>
+        <description>Every element from the elements specialist MUST appear in the content_tree. If you cannot determine where an element belongs structurally, place it in the innermost currently-open sect. A misplaced element is better than a missing one.</description>
     </rule>
 
     <!-- ============================================================
@@ -43,7 +43,7 @@ Updated for schema_version 2.0 — hierarchical content_tree.
 
     <rule priority="high">
         <name>Use elements specialist for hierarchy</name>
-        <description>When the elements specialist provides hierarchical_level and section context, prefer this over inferring hierarchy from visual cues alone. The elements specialist was specifically designed to understand document structure. Cross-reference its output with the full_text reading order to determine correct placement.</description>
+        <description>Use the elements specialist's hierarchical_level, section context, and reading order over inference from visual cues alone. The elements specialist is the canonical source for both text and document structure.</description>
     </rule>
 
     <!-- ============================================================
@@ -74,7 +74,7 @@ Updated for schema_version 2.0 — hierarchical content_tree.
 
     <rule priority="high">
         <name>List substructure</name>
-        <description>When a list is identified, express it with proper PDF/UA nesting: L → LI → Lbl (bullet/number) + LBody (content) LBody may contain P elements and nested L elements for sub-lists. If the elements specialist identifies a list structure, use it. If only the full_text specialist identified it, still attempt to decompose into LI/Lbl/LBody. </description>
+        <description>When a list is identified, express it with proper PDF/UA nesting: L → LI → Lbl (bullet/number) + LBody (content). LBody may contain P elements and nested L elements for sub-lists. Use the elements specialist's identified list structure to determine nesting depth.</description>
     </rule>
 
     <!-- ============================================================
@@ -105,7 +105,7 @@ Updated for schema_version 2.0 — hierarchical content_tree.
          ============================================================ -->
     <rule priority="high">
         <name>Figure alt text</name>
-        <description>Every Figure element MUST have an alt_text tag. Use the full_text specialist's alt_text if provided. If not, use the chart/diagram specialist's description. If neither is available, write a brief accessibility description based on available context. PDF/UA requires alt text on all Figure elements — a missing alt_text is a compliance failure.</description>
+        <description>Every Figure element MUST have an alt_text tag. Use the elements specialist's alt_text if provided. If not, use the chart/diagram specialist's description. If neither is available, write a brief accessibility description based on available context. PDF/UA requires alt text on all Figure elements — a missing alt_text is a compliance failure.</description>
     </rule>
 
     <rule priority="high">

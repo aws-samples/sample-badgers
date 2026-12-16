@@ -905,7 +905,6 @@ def test_agentic_canonical_page_work_does_not_repeat_the_sentinel(
         "SPECIALIST_FUNCTIONS_JSON",
         json.dumps(
             {
-                "full_text_specialist": "full-text",
                 "elements_specialist": "elements",
                 "visual_sentinel": "sentinel",
             }
@@ -930,11 +929,10 @@ def test_agentic_canonical_page_work_does_not_repeat_the_sentinel(
             "plan": {
                 "resolved_specialists": [
                     "visual_sentinel",
-                    "full_text_specialist",
                     "elements_specialist",
                 ]
             },
         }
     )
 
-    assert invoked == ["full_text_specialist", "elements_specialist"]
+    assert invoked == ["elements_specialist"]

@@ -1,21 +1,13 @@
 [
   {
     "name": "analyze_keyword_topic_tool",
-    "description": "Extracts semantic keywords and topics from a page's canonical text. For a visual page, pass analyze_full_text_tool output as full_text_uri and, when available, correlation_specialist_uri. For a schema-valid native page, pass its canonical native output as native_spine_uri; the tool projects ordered content-tree text locally and never sends raw XML evidence to the model. Pass exactly one text source. It reads text, not images: never pass an image path.",
+    "description": "Extracts semantic keywords and topics from a page's canonical BADGERS spine. Pass the correlation result for a visual or hybrid page, or the schema-valid native output for a native page, as canonical_spine_uri. The tool projects ordered content-tree text locally and never sends raw XML evidence to the model. It reads text, not images: never pass an image path.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "full_text_uri": {
+        "canonical_spine_uri": {
           "type": "string",
-          "description": "S3 URI of the full_text_specialist result for a visual or hybrid page. Do not combine with native_spine_uri."
-        },
-        "native_spine_uri": {
-          "type": "string",
-          "description": "S3 URI of the schema-valid canonical native page spine for a native page. Do not combine with full_text_uri or correlation_specialist_uri."
-        },
-        "correlation_specialist_uri": {
-          "type": "string",
-          "description": "S3 URI of the correlation_specialist result for the page, used for structure and element IDs when available."
+          "description": "S3 URI of the canonical correlated or native page spine whose ordered text will be tagged."
         },
         "page_number": {
           "type": "string",
@@ -42,7 +34,7 @@
           "description": "Identifier of the source document being analysed. Pass through the doc_id supplied in the orchestrator context."
         }
       },
-      "required": ["session_id"]
+      "required": ["canonical_spine_uri", "session_id"]
     },
     "outputSchema": {
       "type": "object",

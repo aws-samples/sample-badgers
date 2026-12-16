@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from 'react'
 
 const SPECIALIST_CATALOG = {
   'Content Extraction': {
-    full_text_specialist: 'Full Text',
     elements_specialist: 'Elements',
     robust_elements_specialist: 'Robust Elements',
     table_specialist: 'Tables',

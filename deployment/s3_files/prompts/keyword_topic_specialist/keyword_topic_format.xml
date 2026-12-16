@@ -19,8 +19,8 @@
         </metadata>
 
         <!--
-        The keyword/topic specialist consumes pre-extracted text (the full_text and
-        correlation output) and is never given the page image. The common_spine
+        The keyword/topic specialist consumes pre-extracted text from one canonical
+        page spine and is never given the page image. The common_spine
         references the source elements of that upstream XML.
         -->
         <common_spine element_count="{NUMBER_OF_TEXT_ELEMENTS}">

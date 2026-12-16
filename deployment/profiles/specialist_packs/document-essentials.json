@@ -2,7 +2,7 @@
   "name": "document-essentials",
   "display_name": "Document Essentials",
   "version": 1,
-  "description": "PDF/image ingestion, native Office intake, classification, full text, and structural analysis.",
+  "description": "PDF/image ingestion, native Office intake, classification, and canonical structural analysis.",
   "tags": [
     "documents",
     "text",
@@ -13,7 +13,6 @@
     "pptx_processor",
     "pdf_to_images_converter",
     "classify_pdf_content",
-    "full_text_specialist",
     "layout_specialist",
     "elements_specialist",
     "correlation_specialist"
