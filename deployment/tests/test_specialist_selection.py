@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -80,6 +81,39 @@ def test_reconciliation_tracks_additions_removals_and_applied_fingerprint(
     assert plan["in_sync"] is False
     assert plan["add"] == ["pptx_processor"]
     assert plan["remove"] == ["docx_processor"]
+
+
+def test_saved_retired_full_text_selection_is_migrated_without_hiding_unknowns(
+    tmp_path: Path,
+) -> None:
+    state = tmp_path / "full.json"
+    state.write_text(
+        json.dumps(
+            {
+                "desired_specialist_selection": {
+                    "profile": "full",
+                    "packs": [],
+                    "direct_specialists": ["elements_specialist", "full_text_specialist"],
+                    "fingerprint": "stale",
+                },
+                "applied_specialist_selection": {
+                    "resolved_specialists": ["elements_specialist", "full_text_specialist"],
+                    "fingerprint": "deployed-before-retirement",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    desired, changed = load_or_create_desired(state, "full")
+
+    assert changed is True
+    assert "full_text_specialist" not in desired["resolved_specialists"]
+    assert reconciliation(state, desired)["remove"] == ["full_text_specialist"]
+    persisted = json.loads(state.read_text(encoding="utf-8"))
+    assert persisted["retired_specialist_selection_migration"]["retired_specialists"] == [
+        "full_text_specialist"
+    ]
 
 
 def test_pack_name_validation_uses_an_explicit_ascii_pattern(

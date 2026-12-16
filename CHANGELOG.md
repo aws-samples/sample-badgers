@@ -4,13 +4,14 @@
 
 ### 6.0 beta candidate — private and untagged
 
-- **Native-page keyword tagging now sends semantic text rather than raw XML evidence.** `keyword_topic_specialist`
-  accepts a native page's canonical spine through `native_spine_uri`, projects ordered content-tree text locally with
-  hardened XML parsing, and keeps coordinate-heavy native evidence out of the model request. Visual and hybrid pages
-  continue to use their full-text/correlation artifacts; mixed source modes are rejected. This prevents a small native
-  page from losing keyword tags merely because its audit XML includes per-character geometry. Deploy the immutable
-  configuration release (step 3), then the keyword-specialist Lambda (step 4), Gateway schema (step 5), and runtime
-  (step 6); no deployment has been performed.
+- **Elements is now the only visual canonical spine.** `elements_specialist` provides verbatim text, reading order,
+  and structure in one vision call; the duplicate full-text specialist is retired. Correlation accepts `elements_uri`
+  plus optional enrichments, and keyword tagging accepts one `canonical_spine_uri` (a correlation output for visual
+  pages or a native spine for native pages), projects ordered semantic text locally with hardened XML parsing, and
+  keeps coordinate-heavy evidence out of the model request. Existing deployment state automatically drops the retired
+  direct selection and records the migration, so it can reconcile the Lambda removal instead of failing preflight.
+  Deploy the immutable configuration release (step 3), specialist Lambdas (step 4), Gateway schema (step 5), runtime
+  (step 6), and UI (steps 7–8); no deployment has been performed.
 
 - **The browser workbench now separates practical evaluation, planning, and custom-specialist boundaries.** Evaluation accepts caller-owned XML, JSON, HTML, and text artifacts and saves ratings against opaque artifact identities, preserving the S3-key boundary. The pricing calculator estimates an evidence-led route rather than a generic token count. Wizard-created specialists are explicitly Inline Lambda implementations, appear in the editor with their local/deployment handoff, and reject unavailable container creation. The obsolete in-browser Observability and Chat Log tabs were removed; CloudWatch remains a deployment operation. This needs the UI image to be redeployed; no deployment has been performed.
 

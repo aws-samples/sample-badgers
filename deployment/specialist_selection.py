@@ -44,6 +44,10 @@ PROFILES_DIR = DEPLOYMENT_DIR / "profiles"
 PACKS_DIR = PROFILES_DIR / "specialist_packs"
 CATALOG_PATH = DEPLOYMENT_DIR / "deployment_config.json"
 _PACK_NAME = re.compile(r"[a-z0-9-]+")
+# These names were intentionally removed from the deployable catalog. Retain a
+# narrow migration list so an existing deployment state can reconcile instead
+# of becoming permanently undeployable after a specialist retirement.
+_RETIRED_DIRECT_SPECIALISTS = frozenset({"full_text_specialist"})
 
 
 def _clear_terminal() -> None:
@@ -154,6 +158,20 @@ def resolve_selection(
     }
 
 
+def _migrate_retired_direct_specialists(
+    direct_specialists: list[str],
+) -> tuple[list[str], list[str]]:
+    """Remove only explicitly retired direct selections from persisted state."""
+
+    retired = sorted(set(direct_specialists) & _RETIRED_DIRECT_SPECIALISTS)
+    if not retired:
+        return direct_specialists, []
+    return (
+        [name for name in direct_specialists if name not in _RETIRED_DIRECT_SPECIALISTS],
+        retired,
+    )
+
+
 def load_or_create_desired(
     state_path: Path,
     profile_name: str,
@@ -166,6 +184,7 @@ def load_or_create_desired(
     state = _load_json(state_path) if state_path.exists() else {}
     saved = state.get("desired_specialist_selection")
     explicit = packs is not None or direct_specialists is not None
+    retired: list[str] = []
 
     if explicit:
         desired = resolve_selection(profile_name, packs or [], direct_specialists or [])
@@ -175,11 +194,10 @@ def load_or_create_desired(
                 f"Saved specialist selection belongs to profile '{saved.get('profile')}', "
                 f"not '{profile_name}'. Use a separate deployment identity."
             )
-        desired = resolve_selection(
-            profile_name,
-            list(saved.get("packs", [])),
-            list(saved.get("direct_specialists", [])),
+        direct, retired = _migrate_retired_direct_specialists(
+            list(saved.get("direct_specialists", []))
         )
+        desired = resolve_selection(profile_name, list(saved.get("packs", [])), direct)
     else:
         default_packs, default_direct = _profile_defaults(profile_name)
         desired = resolve_selection(profile_name, default_packs, default_direct)
@@ -191,6 +209,11 @@ def load_or_create_desired(
             state.get("specialist_selection_revision", 0)
         ) + 1
         state["specialist_selection_updated_at"] = _timestamp()
+        if retired:
+            state["retired_specialist_selection_migration"] = {
+                "retired_specialists": retired,
+                "migrated_at": state["specialist_selection_updated_at"],
+            }
         _write_json(state_path, state)
     return desired, changed
 
