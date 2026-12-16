@@ -9,8 +9,8 @@
   hardened XML parsing, and keeps coordinate-heavy native evidence out of the model request. Visual and hybrid pages
   continue to use their full-text/correlation artifacts; mixed source modes are rejected. This prevents a small native
   page from losing keyword tags merely because its audit XML includes per-character geometry. Deploy the immutable
-  configuration release (step 3), then the keyword-specialist Lambda (step 4) and Gateway schema (step 5); no deployment
-  has been performed.
+  configuration release (step 3), then the keyword-specialist Lambda (step 4), Gateway schema (step 5), and runtime
+  (step 6); no deployment has been performed.
 
 - **The browser workbench now separates practical evaluation, planning, and custom-specialist boundaries.** Evaluation accepts caller-owned XML, JSON, HTML, and text artifacts and saves ratings against opaque artifact identities, preserving the S3-key boundary. The pricing calculator estimates an evidence-led route rather than a generic token count. Wizard-created specialists are explicitly Inline Lambda implementations, appear in the editor with their local/deployment handoff, and reject unavailable container creation. The obsolete in-browser Observability and Chat Log tabs were removed; CloudWatch remains a deployment operation. This needs the UI image to be redeployed; no deployment has been performed.
 
