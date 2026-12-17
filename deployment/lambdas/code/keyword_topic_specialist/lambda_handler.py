@@ -34,8 +34,19 @@ MAX_INPUT_CHARS = int(os.environ.get("MAX_INPUT_CHARS", "400000"))
 # a moderately larger artifact locally so its much smaller content-tree projection,
 # rather than XML markup, is what reaches the model.
 MAX_CANONICAL_SPINE_CHARS = int(os.environ.get("MAX_CANONICAL_SPINE_CHARS", "4000000"))
-_CONTENT_TREE_NS = "https://github.com/aws-samples/sample-badgers/schemas/content-tree"
-_BCT = f"{{{_CONTENT_TREE_NS}}}"
+
+
+def _local_name(tag: str) -> str:
+    """Return an XML tag name without an optional namespace."""
+    return tag.rsplit("}", 1)[-1]
+
+
+def _child_by_local_name(element, name: str):
+    """Find a direct child regardless of the canonical spine namespace version."""
+    return next(
+        (child for child in element if _local_name(child.tag) == name),
+        None,
+    )
 
 
 def lambda_handler(event, context):
@@ -243,7 +254,11 @@ def _project_canonical_spine_text(canonical_spine: str, source_uri: str) -> str:
             details={"uri": source_uri, "error": str(error)},
         ) from error
 
-    content_tree = root.find(f"{_BCT}content_tree")
+    # Correlation currently emits the v2 canonical shape without an XML
+    # namespace, while native spines use the namespaced content-tree schema.
+    # Both are canonical BADGERS artifacts; match on the local tag name so a
+    # valid correlation result is not rejected before keyword analysis begins.
+    content_tree = _child_by_local_name(root, "content_tree")
     if content_tree is None:
         raise ValidationError(
             message="The canonical spine has no content tree to tag.",
@@ -251,8 +266,10 @@ def _project_canonical_spine_text(canonical_spine: str, source_uri: str) -> str:
         )
 
     parts: list[str] = []
-    for element in content_tree.iter(f"{_BCT}element"):
-        text_node = element.find(f"{_BCT}text")
+    for element in content_tree.iter():
+        if _local_name(element.tag) != "element":
+            continue
+        text_node = _child_by_local_name(element, "text")
         if text_node is None or not text_node.text:
             continue
         text = " ".join(text_node.text.split())
