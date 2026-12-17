@@ -771,12 +771,14 @@ test('the agent timeline is rebuilt from the sessions trace, stored once complet
     const manifest = (extra = {}) => ({
         owner_sub: 'alice-sub', report_id: 'rep4', manifest_key: `${prefix}manifest.json`, html_key: `${prefix}report.html`,
         download_filename: 'Quarterly-Review_BADGERS_report.html',
+        archive_key: `${prefix}report.zip`, archive_download_filename: 'Quarterly-Review_BADGERS_report.zip',
         session_id: SESSION, created_at: '2026-11-30T18:35:32.035927+00:00',
         run_profile: { started_at: '2026-11-30T18:34:57.066323+00:00' },
         pages: [], ...extra,
     });
     objects.set(`${prefix}manifest.json`, JSON.stringify(manifest()));
     objects.set(`${prefix}report.html`, '<main>before <!--BADGERS_AGENT_TRACE--> after</main>');
+    objects.set(`${prefix}report.zip`, 'ZIPBYTES');
 
     const T0 = 1796063696000000000n;
     const span = (name, op, offsetS, durS, extra = {}) => ({
@@ -853,6 +855,11 @@ test('the agent timeline is rebuilt from the sessions trace, stored once complet
         assert.ok(String(download.body).includes('before ') && String(download.body).includes(' after'));
         assert.equal(download.headers['Content-Disposition'], 'attachment; filename="Quarterly-Review_BADGERS_report.html"');
 
+        const archive = await get('GET /api/reports/:reportId/download.zip');
+        assert.equal(String(archive.body), 'ZIPBYTES');
+        assert.equal(archive.headers['Content-Type'], 'application/zip');
+        assert.equal(archive.headers['Content-Disposition'], 'attachment; filename="Quarterly-Review_BADGERS_report.zip"');
+
         assert.equal((await get(route, 'bob-sub')).statusCode, 404, 'another user cannot reach the report or its trace');
 
         // A trace still arriving (the agent span reports more tokens than the turns seen) is not stored.
@@ -869,6 +876,7 @@ test('the agent timeline is rebuilt from the sessions trace, stored once complet
         objects.set(`${hostilePrefix}manifest.json`, JSON.stringify({
             ...manifest({ session_id: 'x" | stats count(*) #' }), report_id: 'rep5',
             manifest_key: `${hostilePrefix}manifest.json`, html_key: `${hostilePrefix}report.html`,
+            archive_key: `${hostilePrefix}report.zip`,
         }));
         queries.length = 0;
         const hostile = await get(route, 'alice-sub', 'rep5');

@@ -59,6 +59,7 @@ LOCAL_OCR_EPHEMERAL_STORAGE_MIB = 1_024
 VISUAL_SENTINEL_TIMEOUT_SECONDS = 45
 VISUAL_SENTINEL_MEMORY_MB = 2_048
 VISUAL_SENTINEL_RESERVED_CONCURRENCY = 5
+REPORT_ARCHIVE_EPHEMERAL_STORAGE_GIB = 2
 
 
 class LambdaSpecialistStack(Stack):
@@ -370,6 +371,11 @@ class LambdaSpecialistStack(Stack):
                 VISUAL_SENTINEL_MEMORY_MB
                 if specialist_name == "visual_sentinel"
                 else SPECIALIST_MEMORY_MB
+            ),
+            ephemeral_storage_size=(
+                Size.gibibytes(REPORT_ARCHIVE_EPHEMERAL_STORAGE_GIB)
+                if specialist_name == "html_report_specialist"
+                else None
             ),
             reserved_concurrent_executions=(
                 VISUAL_SENTINEL_RESERVED_CONCURRENCY

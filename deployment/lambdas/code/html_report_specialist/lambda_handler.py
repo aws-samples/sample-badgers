@@ -8,6 +8,8 @@ import json
 import logging
 import os
 import re
+import tempfile
+import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Any
@@ -36,7 +38,6 @@ _MAX_XML_BYTES = 5 * 1024 * 1024
 _MAX_IMAGE_OBJECT_BYTES = 8 * 1024 * 1024
 _MAX_INSPECTION_JSON_BYTES = 5 * 1024 * 1024
 _MAX_INSPECTIONS_PER_PAGE = 12
-_MAX_AGGREGATE_BYTES = 150 * 1024 * 1024
 def _env_bytes(name: str, default: int) -> int:
     """A byte limit that can be set on the Lambda (environment) instead of edited in code."""
     try:
@@ -45,6 +46,11 @@ def _env_bytes(name: str, default: int) -> int:
         return default
     return value if value > 0 else default
 
+
+# The portable archive is written to Lambda's temporary filesystem and streamed
+# to S3.  This is an operational guard, not a browser/HTML restriction: images
+# are retained as binary files rather than base64 embedded in report.html.
+_MAX_ARCHIVE_BYTES = _env_bytes("BADGERS_REPORT_MAX_ARCHIVE_BYTES", 1024 * 1024 * 1024)
 
 # The number of pictures is set by the xlsx processor's manifest, so the report does not
 # cap the count; what it bounds is bytes, and both limits can be set on the Lambda.
@@ -294,13 +300,11 @@ def lambda_handler(
             # correlation. Keep that exact URI for provenance, but render the
             # immutable input as Page and the derivative as Enhanced.
             original_uri, enhanced_uri = _image_variants(job_records, image_uri)
-            image_base64 = ""
             image_bytes = b""
             if not native_only:
-                image_base64, image_bytes = _get_image(s3, original_uri, output_bucket)
-            aggregate_bytes += len(correlation_xml.encode("utf-8")) + len(image_base64)
-            if aggregate_bytes > _MAX_AGGREGATE_BYTES:
-                raise ValueError("report artifacts exceed the 150 MiB aggregate limit")
+                image_bytes = _get_image_bytes(s3, original_uri, output_bucket)
+            aggregate_bytes += len(correlation_xml.encode("utf-8")) + len(image_bytes)
+            _require_archive_budget(aggregate_bytes)
 
             page_token = _safe_id(page_number, str(len(report_pages) + 1))
             image_key = f"{report_prefix}/pages/page-{page_token}.jpg"
@@ -325,23 +329,14 @@ def lambda_handler(
             # report: the page simply carries no enhanced key and the reader falls
             # back to a single view.
             enhanced_image_key = ""
-            enhanced_image_data = ""
             if enhanced_uri:
                 try:
-                    enhanced_base64, enhanced_bytes = _get_image(
-                        s3, enhanced_uri, output_bucket
-                    )
-                    # Counted against the same aggregate ceiling as everything else;
-                    # a second image per page doubles the image budget.
-                    aggregate_bytes += len(enhanced_base64)
-                    if aggregate_bytes > _MAX_AGGREGATE_BYTES:
-                        raise ValueError(
-                            "report artifacts exceed the 150 MiB aggregate limit"
-                        )
+                    enhanced_bytes = _get_image_bytes(s3, enhanced_uri, output_bucket)
+                    aggregate_bytes += len(enhanced_bytes)
+                    _require_archive_budget(aggregate_bytes)
                     enhanced_image_key = (
                         f"{report_prefix}/pages/page-{page_token}-enhanced.jpg"
                     )
-                    enhanced_image_data = enhanced_base64
                     s3.put_object(
                         Bucket=output_bucket,
                         Key=enhanced_image_key,
@@ -357,7 +352,6 @@ def lambda_handler(
                         error,
                     )
                     enhanced_image_key = ""
-                    enhanced_image_data = ""
 
             inspections: list[dict[str, Any]] = []
             if not native_only:
@@ -479,8 +473,16 @@ def lambda_handler(
                     # and provenance when it was an enhanced derivative.
                     "source_image_path": parsed["source_image"] if spine_names_source else original_uri,
                     "analysis_image_path": parsed["source_image"] if spine_names_source else image_uri,
-                    "image_data": image_base64,
-                    "enhanced_image_data": enhanced_image_data,
+                    # Native PDF pages are the only native route with a rendered
+                    # page preview. Keep that small compatibility payload for the
+                    # standalone reader; visual routes use archive-relative files.
+                    "image_data": (
+                        base64.b64encode(image_bytes).decode("ascii")
+                        if native_pdf and image_bytes
+                        else ""
+                    ),
+                    "image_href": _relative_report_key(image_key, report_prefix),
+                    "enhanced_image_href": _relative_report_key(enhanced_image_key, report_prefix),
                     "xml": correlation_xml,
                 }
             )
@@ -508,6 +510,9 @@ def lambda_handler(
             # The stable S3 object remains report.html, but people downloading it
             # receive a useful name derived from the input document.
             "download_filename": _download_filename(
+                source_document_path, document_title, report_id
+            ),
+            "archive_download_filename": _archive_download_filename(
                 source_document_path, document_title, report_id
             ),
             "owner_sub": user_id,
@@ -544,7 +549,8 @@ def lambda_handler(
         html_report = render_report(report_model, prices=llm_cost.load_prices(s3))
         html_key = f"{report_prefix}/report.html"
         manifest_key = f"{report_prefix}/manifest.json"
-        manifest = _manifest(report_model, html_key, manifest_key)
+        archive_key = f"{report_prefix}/report.zip"
+        manifest = _manifest(report_model, html_key, manifest_key, archive_key)
         s3.put_object(
             Bucket=output_bucket,
             Key=html_key,
@@ -561,8 +567,17 @@ def lambda_handler(
             ContentType="application/json; charset=utf-8",
             CacheControl="no-store",
         )
+        _write_report_archive(
+            s3,
+            output_bucket=output_bucket,
+            report_prefix=report_prefix,
+            archive_key=archive_key,
+            archive_filename=report_model["archive_download_filename"],
+            object_keys=_report_archive_keys(manifest),
+        )
         html_uri = f"s3://{output_bucket}/{html_key}"
         manifest_uri = f"s3://{output_bucket}/{manifest_key}"
+        archive_uri = f"s3://{output_bucket}/{archive_key}"
         job_state.mark_complete(job_id, subtask, manifest_uri)
         # Point the job-level row at this report so the UI can enumerate a user's
         # reports from the owner-index GSI instead of listing the output bucket.
@@ -579,6 +594,7 @@ def lambda_handler(
             200,
             html_report_uri=html_uri,
             report_manifest_uri=manifest_uri,
+            report_zip_uri=archive_uri,
             summary=summary,
             page_count=len(report_pages),
             success=True,
@@ -591,6 +607,7 @@ def lambda_handler(
             500,
             html_report_uri=None,
             report_manifest_uri=None,
+            report_zip_uri=None,
             summary=f"Error: {error}",
             page_count=0,
             success=False,
@@ -770,7 +787,7 @@ def _workbook_pictures(
             if not image_bytes or len(image_bytes) > _MAX_WORKBOOK_PICTURE_BYTES:
                 continue
             encoded = base64.b64encode(image_bytes).decode("ascii")
-            if aggregate_bytes + len(encoded) > _MAX_AGGREGATE_BYTES:
+            if aggregate_bytes + len(encoded) > _MAX_ARCHIVE_BYTES:
                 break
             aggregate_bytes += len(encoded)
             report_key = f"{report_prefix}/pages/page-{page_token}-picture-{number}.{extension}"
@@ -801,6 +818,7 @@ def _workbook_pictures(
                     "requires_human_review": bool(item.get("requires_human_review")),
                     "content_type": content_type,
                     "image_key": report_key,
+                    "image_href": _relative_report_key(report_key, report_prefix),
                     "image_data": encoded,
                 }
             )
@@ -890,11 +908,11 @@ def _pptx_pictures(
                     else:
                         encoded = base64.b64encode(body).decode("ascii")
             for occurrence in here:
-                if encoded and aggregate_bytes + len(encoded) > _MAX_AGGREGATE_BYTES:
+                if body and aggregate_bytes + len(body) > _MAX_ARCHIVE_BYTES:
                     break
-                aggregate_bytes += len(encoded)
+                aggregate_bytes += len(body)
                 report_key = ""
-                if encoded:
+                if body:
                     report_key = f"{report_prefix}/pages/page-{page_token}-picture-{len(pictures) + 1}.{extension}"
                     s3.put_object(Bucket=output_bucket, Key=report_key, Body=body, ContentType=content_type,
                                   CacheControl="private, max-age=3600")
@@ -927,6 +945,7 @@ def _pptx_pictures(
                     "shared_with_slides": sorted({o.get("slide") for o in item.get("occurrences") or [] if isinstance(o, dict)} - {slide_number}),
                     "content_type": content_type,
                     "image_key": report_key,
+                    "image_href": _relative_report_key(report_key, report_prefix),
                     "image_data": encoded,
                 })
         summary["analyzed"] = sum(1 for picture in pictures if picture["status"] == "analyzed")
@@ -1043,7 +1062,7 @@ def _workbook_processing_profile(
         return {}
 
 
-def _get_png(s3: Any, uri: str, expected_bucket: str) -> tuple[str, bytes]:
+def _get_png_bytes(s3: Any, uri: str, expected_bucket: str) -> bytes:
     bucket, key = _parse_s3_uri(uri)
     if bucket != expected_bucket:
         raise ValueError("Report inputs must come from the configured output bucket")
@@ -1062,7 +1081,7 @@ def _get_png(s3: Any, uri: str, expected_bucket: str) -> tuple[str, bytes]:
         raise ValueError(f"Unsupported inspection crop content type: {content_type}")
     if body[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError(f"Report inspection crop is not a valid PNG: {uri}")
-    return base64.b64encode(body).decode("ascii"), body
+    return body
 
 
 def _region_inspector_uri(specialists: list[dict[str, str]]) -> str:
@@ -1119,8 +1138,7 @@ def _copy_page_inspections(
         max_bytes=_MAX_INSPECTION_JSON_BYTES,
     )
     aggregate_bytes += len(raw.encode("utf-8"))
-    if aggregate_bytes > _MAX_AGGREGATE_BYTES:
-        raise ValueError("report artifacts exceed the 150 MiB aggregate limit")
+    _require_archive_budget(aggregate_bytes)
     try:
         document = json.loads(raw)
     except json.JSONDecodeError as error:
@@ -1162,7 +1180,7 @@ def _copy_page_inspections(
 
         inspection = {field: region.get(field) for field in _INSPECTION_FIELDS}
         inspection["crop_image_key"] = ""
-        inspection["crop_data"] = ""
+        inspection["crop_href"] = ""
         crop_uri = str(region.get("crop_uri") or "").strip()
         if region.get("error"):
             inspections.append(inspection)
@@ -1172,10 +1190,9 @@ def _copy_page_inspections(
         crop_bucket, crop_source_key = _parse_s3_uri(crop_uri)
         if crop_bucket != output_bucket or not crop_source_key.startswith(crop_prefix):
             raise ValueError(f"Region inspection {region_id} has an invalid crop URI")
-        crop_data, crop_bytes = _get_png(s3, crop_uri, output_bucket)
-        aggregate_bytes += len(crop_data)
-        if aggregate_bytes > _MAX_AGGREGATE_BYTES:
-            raise ValueError("report artifacts exceed the 150 MiB aggregate limit")
+        crop_bytes = _get_png_bytes(s3, crop_uri, output_bucket)
+        aggregate_bytes += len(crop_bytes)
+        _require_archive_budget(aggregate_bytes)
         crop_key = (
             f"{report_prefix}/pages/page-{page_token}-inspection-"
             f"{index:02d}-{_safe_id(region_id, 'region')}.png"
@@ -1188,13 +1205,13 @@ def _copy_page_inspections(
             CacheControl="private, max-age=3600",
         )
         inspection["crop_image_key"] = crop_key
-        inspection["crop_data"] = crop_data
+        inspection["crop_href"] = _relative_report_key(crop_key, report_prefix)
         inspections.append(inspection)
 
     return inspections, aggregate_bytes
 
 
-def _get_image(s3: Any, uri: str, expected_bucket: str) -> tuple[str, bytes]:
+def _get_image_bytes(s3: Any, uri: str, expected_bucket: str) -> bytes:
     bucket, key = _parse_s3_uri(uri)
     if bucket != expected_bucket:
         raise ValueError("Report inputs must come from the configured output bucket")
@@ -1207,7 +1224,7 @@ def _get_image(s3: Any, uri: str, expected_bucket: str) -> tuple[str, bytes]:
     if key.lower().endswith(".b64"):
         encoded = body.decode("utf-8").strip()
         try:
-            return encoded, base64.b64decode(encoded, validate=True)
+            return base64.b64decode(encoded, validate=True)
         except ValueError as error:
             raise ValueError(f"Invalid base64 image artifact: {uri}") from error
     content_type = str(response.get("ContentType") or "")
@@ -1225,7 +1242,7 @@ def _get_image(s3: Any, uri: str, expected_bucket: str) -> tuple[str, bytes]:
         raise ValueError(
             f"Report image is not a valid JPEG (missing SOI marker): {uri}"
         )
-    return base64.b64encode(body).decode("ascii"), body
+    return body
 
 
 _ELEMENT_BADGES = (
@@ -1777,7 +1794,7 @@ def _copy_specialist_outputs(
                 logger.warning("Specialist result not copied (%s): %s", uri, error)
             else:
                 size = len(text.encode("utf-8"))
-                if aggregate_bytes + size > _MAX_AGGREGATE_BYTES:
+                if aggregate_bytes + size > _MAX_ARCHIVE_BYTES:
                     entry["output_status"] = "too_large"
                 else:
                     is_json = text.lstrip().startswith(("{", "["))
@@ -1798,7 +1815,12 @@ def _copy_specialist_outputs(
                         CacheControl="private, max-age=3600",
                     )
                     aggregate_bytes += size
-                    entry.update(output_key=key, output_bytes=size, output_status="copied")
+                    entry.update(
+                        output_key=key,
+                        output_href=_relative_report_key(key, report_prefix),
+                        output_bytes=size,
+                        output_status="copied",
+                    )
                     if inline_bytes + size <= _MAX_INLINE_OUTPUT_BYTES:
                         entry["output_text"] = text
                         inline_bytes += size
@@ -1807,11 +1829,13 @@ def _copy_specialist_outputs(
 
 
 def _manifest(
-    report: dict[str, Any], html_key: str, manifest_key: str
+    report: dict[str, Any], html_key: str, manifest_key: str, archive_key: str = ""
 ) -> dict[str, Any]:
     manifest = {key: value for key, value in report.items() if key != "pages"}
     manifest["html_key"] = html_key
     manifest["manifest_key"] = manifest_key
+    if archive_key:
+        manifest["archive_key"] = archive_key
     manifest["pages"] = []
     for report_page in report["pages"]:
         page = {
@@ -1833,6 +1857,85 @@ def _manifest(
         ]
         manifest["pages"].append(page)
     return manifest
+
+
+def _relative_report_key(key: str, report_prefix: str) -> str:
+    """Return a safe archive-relative filename for a report-owned object."""
+    if not key:
+        return ""
+    prefix = f"{report_prefix}/"
+    if not key.startswith(prefix):
+        raise ValueError("Report artifact is outside the report prefix")
+    return key[len(prefix):]
+
+
+def _require_archive_budget(total_bytes: int) -> None:
+    if total_bytes > _MAX_ARCHIVE_BYTES:
+        raise ValueError(
+            "report package exceeds the configured archive size limit "
+            f"({_MAX_ARCHIVE_BYTES} bytes)"
+        )
+
+
+def _report_archive_keys(manifest: dict[str, Any]) -> list[str]:
+    """List the exact report objects placed in the portable archive.
+
+    The list derives from the signed report manifest rather than an S3 prefix
+    listing, so a previous failed attempt cannot add stale or unrelated files.
+    ``report.zip`` intentionally excludes itself.
+    """
+    keys = [manifest.get("html_key"), manifest.get("manifest_key")]
+    for page in manifest.get("pages") or []:
+        if not isinstance(page, dict):
+            continue
+        keys.extend((page.get("spine_key"), page.get("image_key"), page.get("enhanced_image_key")))
+        for picture in page.get("workbook_pictures") or []:
+            if isinstance(picture, dict):
+                keys.append(picture.get("image_key"))
+        for inspection in page.get("inspections") or []:
+            if isinstance(inspection, dict):
+                keys.append(inspection.get("crop_image_key"))
+        for specialist in page.get("specialists") or []:
+            if isinstance(specialist, dict):
+                keys.append(specialist.get("output_key"))
+    archive_key = manifest.get("archive_key")
+    return list(dict.fromkeys(key for key in keys if isinstance(key, str) and key and key != archive_key))
+
+
+def _write_report_archive(
+    s3: Any,
+    *,
+    output_bucket: str,
+    report_prefix: str,
+    archive_key: str,
+    archive_filename: str,
+    object_keys: list[str],
+) -> None:
+    """Create a portable ZIP without holding all report files in Lambda memory."""
+    total_bytes = 0
+    with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b") as payload:
+        with zipfile.ZipFile(payload, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+            for key in object_keys:
+                relative_key = _relative_report_key(key, report_prefix)
+                response = s3.get_object(Bucket=output_bucket, Key=key)
+                expected_size = int(response.get("ContentLength") or 0)
+                total_bytes += expected_size
+                _require_archive_budget(total_bytes)
+                with archive.open(relative_key, mode="w") as destination:
+                    body = response["Body"]
+                    while chunk := body.read(1024 * 1024):
+                        destination.write(chunk)
+        payload.seek(0)
+        s3.upload_fileobj(
+            payload,
+            output_bucket,
+            archive_key,
+            ExtraArgs={
+                "ContentType": "application/zip",
+                "ContentDisposition": f'attachment; filename="{archive_filename}"',
+                "CacheControl": "private, max-age=3600",
+            },
+        )
 
 
 def _report_tool_scope(raw: Any) -> dict[str, Any]:
@@ -1897,6 +2000,15 @@ def _download_filename(
     stem = candidate.rsplit(".", 1)[0] if "." in candidate else candidate
     stem = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("._-")[:96]
     return f"{stem or 'badgers-report'}_BADGERS_report.html"
+
+
+def _archive_download_filename(
+    source_document_path: str, document_title: str, report_id: str
+) -> str:
+    """Mirror the HTML download name for the portable report package."""
+    return _download_filename(source_document_path, document_title, report_id).removesuffix(
+        ".html"
+    ) + ".zip"
 
 
 def _response(status_code: int, **body: Any) -> dict[str, Any]:

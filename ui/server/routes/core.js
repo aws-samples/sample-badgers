@@ -390,6 +390,12 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         return cleaned.endsWith('.html') ? cleaned : `${cleaned || manifest.report_id}.html`;
     }
 
+    function reportArchiveFilename(manifest) {
+        const raw = typeof manifest?.archive_download_filename === 'string' ? manifest.archive_download_filename : '';
+        const cleaned = raw.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[._-]+|[._-]+$/g, '').slice(0, 128);
+        return cleaned.endsWith('.zip') ? cleaned : `${cleaned || manifest.report_id}.zip`;
+    }
+
     async function loadReportManifest(req, reportId) {
         if (!OUTPUT_BUCKET) throw Object.assign(new Error('S3_OUTPUT_BUCKET not configured'), { status: 503 });
         if (!validReportId(reportId)) throw Object.assign(new Error('Invalid report id'), { status: 400 });
@@ -406,6 +412,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             throw Object.assign(new Error('Report not found'), { status: 404 });
         }
         const declaredKeys = [manifest.manifest_key, manifest.html_key];
+        if (manifest.archive_key) declaredKeys.push(manifest.archive_key);
         for (const page of manifest.pages || []) {
             declaredKeys.push(page.spine_key);
             // A page built from a native document (PDF, DOCX, XLSX) has no page image,
@@ -1095,6 +1102,16 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             const costs = { prices, steps: manifest.run_profile?.steps || [], manifest };
             await sendReportObject(res, manifest.html_key, 'text/html; charset=utf-8', reportDownloadFilename(manifest),
                 html => injectAgentTrace(html, trace, costs));
+        } catch (e) {
+            if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });
+        }
+    });
+
+    app.get('/api/reports/:reportId/download.zip', async (req, res) => {
+        try {
+            const { manifest } = await loadReportManifest(req, req.params.reportId);
+            if (!manifest.archive_key) return res.status(404).json({ error: 'Portable report package not available' });
+            await sendReportObject(res, manifest.archive_key, 'application/zip', reportArchiveFilename(manifest));
         } catch (e) {
             if (!res.headersSent) res.status(e.status || 500).json({ error: e.message });
         }

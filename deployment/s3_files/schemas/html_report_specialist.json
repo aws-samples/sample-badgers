@@ -89,6 +89,10 @@
         "report_manifest_uri": {
           "type": "string"
         },
+        "report_zip_uri": {
+          "type": "string",
+          "description": "Portable ZIP containing report.html, manifest.json, and the report's page and specialist artifacts under their existing relative paths."
+        },
         "summary": {
           "type": "string"
         },

@@ -58,6 +58,12 @@ function downloadFilename(manifest, reportId) {
   return cleaned.endsWith('.html') ? cleaned : `${cleaned || reportId}.html`
 }
 
+function archiveFilename(manifest, reportId) {
+  const raw = typeof manifest?.archive_download_filename === 'string' ? manifest.archive_download_filename : ''
+  const cleaned = raw.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[._-]+|[._-]+$/g, '').slice(0, 128)
+  return cleaned.endsWith('.zip') ? cleaned : `${cleaned || reportId}.zip`
+}
+
 function ReportThumbnail({ report, compact = false }) {
   const [imageUrl, setImageUrl] = useState('')
 
@@ -350,13 +356,15 @@ export default function Reports() {
     // first time; the button says so instead of looking stuck.
     setDownloading(true)
     try {
-      const response = await fetch(`/api/reports/${encodeURIComponent(reportId)}/download`)
+      const archiveAvailable = Boolean(manifest?.archive_key)
+      const suffix = archiveAvailable ? '/download.zip' : '/download'
+      const response = await fetch(`/api/reports/${encodeURIComponent(reportId)}${suffix}`)
       if (!response.ok) throw new Error('Could not download report')
       const blob = await response.blob()
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = downloadFilename(manifest, reportId)
+      link.download = archiveAvailable ? archiveFilename(manifest, reportId) : downloadFilename(manifest, reportId)
       link.click()
       URL.revokeObjectURL(url)
     } catch (e) { setError(e.message) } finally { setDownloading(false) }
@@ -408,7 +416,7 @@ export default function Reports() {
           <small>{selectedReport?.document_type || 'Document'}{selectedReport?.created_at ? ` · Run ${formatDate(selectedReport.created_at)}` : ''}</small>
         </div>
         <button onClick={refresh}>🔄 Refresh</button>
-        <button className="primary" onClick={download} disabled={!manifest || loadedReportId !== reportId || downloading} aria-busy={downloading}>{downloading ? <><Spinner /> Preparing report…</> : '⇩ Download HTML'}</button>
+        <button className="primary" onClick={download} disabled={!manifest || loadedReportId !== reportId || downloading} aria-busy={downloading}>{downloading ? <><Spinner /> Preparing package…</> : manifest?.archive_key ? '⇩ Download report ZIP' : '⇩ Download HTML'}</button>
         <button className="danger" onClick={deleteJob} disabled={!manifest || loadedReportId !== reportId}>🗑 Delete job</button>
       </div>}
 

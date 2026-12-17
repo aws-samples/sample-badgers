@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import re
 import sys
 import types
 import xml.etree.ElementTree as ET
+import zipfile
 from defusedxml.ElementTree import fromstring as safe_fromstring
 from pathlib import Path
 
@@ -194,6 +196,65 @@ def test_a_report_download_name_keeps_the_source_document_stem(report) -> None:
     assert report._download_filename("", "", "job-123") == (
         "job-123_BADGERS_report.html"
     )
+    assert report._archive_download_filename("", "", "job-123") == (
+        "job-123_BADGERS_report.zip"
+    )
+
+
+class ArchiveS3:
+    def __init__(self, objects: dict[str, bytes]) -> None:
+        self.objects = objects
+
+    def get_object(self, *, Bucket: str, Key: str) -> dict:
+        body = self.objects[Key]
+        return {"ContentLength": len(body), "Body": io.BytesIO(body)}
+
+    def upload_fileobj(self, source, bucket: str, key: str, ExtraArgs: dict) -> None:  # noqa: N803
+        assert bucket == "out" and ExtraArgs["ContentType"] == "application/zip"
+        self.objects[key] = source.read()
+
+
+def test_portable_report_archive_preserves_the_report_relative_file_names(report) -> None:
+    prefix = "reports/owner/report-1"
+    archive_key = f"{prefix}/report.zip"
+    manifest = {
+        "html_key": f"{prefix}/report.html",
+        "manifest_key": f"{prefix}/manifest.json",
+        "archive_key": archive_key,
+        "pages": [{
+            "spine_key": f"{prefix}/pages/page-1.xml",
+            "image_key": f"{prefix}/pages/page-1.jpg",
+            "enhanced_image_key": "",
+            "workbook_pictures": [],
+            "inspections": [],
+            "specialists": [{"output_key": f"{prefix}/pages/page-1-specialist-01-text.xml"}],
+        }],
+    }
+    objects = {
+        f"{prefix}/report.html": b"<html/>",
+        f"{prefix}/manifest.json": b"{}",
+        f"{prefix}/pages/page-1.xml": b"<page/>",
+        f"{prefix}/pages/page-1.jpg": b"JPEG",
+        f"{prefix}/pages/page-1-specialist-01-text.xml": b"<text/>",
+    }
+    s3 = ArchiveS3(objects)
+    keys = report._report_archive_keys(manifest)
+
+    report._write_report_archive(
+        s3,
+        output_bucket="out",
+        report_prefix=prefix,
+        archive_key=archive_key,
+        archive_filename="report.zip",
+        object_keys=keys,
+    )
+
+    with zipfile.ZipFile(io.BytesIO(objects[archive_key])) as archive:
+        assert archive.namelist() == [
+            "report.html", "manifest.json", "pages/page-1.xml", "pages/page-1.jpg",
+            "pages/page-1-specialist-01-text.xml",
+        ]
+        assert archive.read("pages/page-1.jpg") == b"JPEG"
 
 
 def test_native_pdf_report_preview_is_derived_from_the_owned_spine(report) -> None:
