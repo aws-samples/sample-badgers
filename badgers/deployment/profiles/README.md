@@ -19,10 +19,9 @@ profile, start with [BADGERS Full](../../badgers-full/README.md),
 [BADGERS Headless](../../badgers-headless/README.md), or
 [BADGERS Specialists](../../badger-specialists/README.md).
 
-On `release/6.0.0-beta`, profiles are part of a private release candidate. The
-stable customer source release is `v5.0.2`; the beta branch has no public
-release tag. See the repository [Release Guide](../../RELEASE_GUIDE.md) for
-the source-release and publication policy.
+Profiles are part of the stable `v6.0.0` source release. See the repository
+[Release Guide](../../RELEASE_GUIDE.md) for the source-release and publication
+policy.
 
 ```bash
 ./.venv/bin/python deployment/profile_resolver.py full

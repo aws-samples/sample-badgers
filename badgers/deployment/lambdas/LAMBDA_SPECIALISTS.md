@@ -12,8 +12,8 @@ DOCX/PPTX processors are opt-in container specialists. The optional XLSX
 processor performs native inspection and conditional embedded-raster Vision
 enrichment as one specialist. Select the `workbook-analysis` pack; an agent
 product (Full or Headless) additionally enables its matching workflow template. It is not
-included in the Headless starter selection. This branch is a private beta candidate; see the
-[Release Guide](../../RELEASE_GUIDE.md) for release status.
+included in the Headless starter selection. The current stable source release is `v6.0.0`;
+see the [Release Guide](../../RELEASE_GUIDE.md) for release status.
 
 `local-ocr-evidence` is a separate, opt-in container pack available to Full,
 Headless, and direct Specialists. It returns supplementary local Tesseract

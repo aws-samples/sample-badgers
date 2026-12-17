@@ -1711,7 +1711,6 @@
   &lt;metadata&gt;
     &lt;source_image&gt;s3://private-source/invoices/inv-10482-page-1.png&lt;/source_image&gt;
     &lt;specialists_executed&gt;
-      &lt;specialist name="full_text" s3_uri="s3://private-output/full-text/page-001.xml"/&gt;
       &lt;specialist name="elements" s3_uri="s3://private-output/elements/page-001.xml"/&gt;
       &lt;specialist name="table" s3_uri="s3://private-output/tables/page-001.xml"/&gt;
     &lt;/specialists_executed&gt;
@@ -1898,7 +1897,6 @@
   &lt;metadata&gt;
     &lt;source_image&gt;s3://private-source/tenants/acme/mail-71a3/invoice-10482-page-1.png&lt;/source_image&gt;
     &lt;specialists_executed&gt;
-      &lt;specialist name="full_text" s3_uri="s3://private-output/full-text/page-001.xml"/&gt;
       &lt;specialist name="elements" s3_uri="s3://private-output/elements/page-001.xml"/&gt;
       &lt;specialist name="table" s3_uri="s3://private-output/tables/page-001.xml"/&gt;
     &lt;/specialists_executed&gt;
@@ -2102,8 +2100,8 @@
   <footer class="shell">
     <strong>Source basis</strong><br>
     This public documentation overview is synthesized from the BADGERS product, profile, workflow, contract, and UI
-    documentation. All examples are illustrative and sanitized. The described 6.0 source is a private, untagged beta
-    candidate; verify the approved source release and target-account behavior before implementation or external use.
+    documentation. All examples are illustrative and sanitized. The described source release is <code>v6.0.0</code>;
+    verify the approved source release and target-account behavior before implementation or external use.
     <p><a href="https://github.com/aws-samples/sample-badgers" target="_blank" rel="noopener noreferrer">View the
         BADGERS source repository on GitHub ↗</a></p>
     <p><strong>© 2026, Amazon Web Services, Inc. or its affiliates. All rights reserved.</strong></p>
@@ -2212,7 +2210,7 @@
       {
         title: "Create structured artifacts",
         short: "Specialists produce work that can be inspected.",
-        copy: "Core document capabilities include source conversion, classification, full text, elements, tables, and correlation. Optional specialists add focused analysis such as charts, handwriting, scientific content, diagrams, metadata, or page regions where enabled.",
+        copy: "Core document capabilities include source conversion, classification, elements, tables, and correlation. Optional specialists add focused analysis such as charts, handwriting, scientific content, diagrams, metadata, or page regions where enabled.",
         points: [["Product question", "Which capability packs match the document problem—not just a generic extraction task?"], ["Evidence retained", "Individual specialist outputs and correlated document artifacts."], ["Why it matters", "The output carries structured context and provenance alongside the answer."]]
       },
       {

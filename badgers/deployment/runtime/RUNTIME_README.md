@@ -6,8 +6,8 @@
 
 Docker container running the Strands agent. Full uses WebSocket streaming;
 Headless disables WebSockets and accepts authenticated versioned agent requests
-that submit to the private durable workflow runner. This branch is a private,
-untagged 6.0 candidate; see the [Release Guide](../../RELEASE_GUIDE.md).
+that submit to the private durable workflow runner. The current stable source
+release is `v6.0.0`; see the [Release Guide](../../RELEASE_GUIDE.md).
 
 ## Network boundary
 

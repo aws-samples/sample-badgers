@@ -7,9 +7,8 @@ experience, integration layer, or workflow. It retains the agent and tool
 orchestration but leaves browser application infrastructure out.
 
 > [!IMPORTANT]
-> This branch is a private, untagged 6.0 beta candidate. The Headless API is
-> implemented for maintainer validation, but no 6.0 customer beta has been
-> published. For source/tag, configuration-release, and support status, see the
+> The Headless API is part of the stable `v6.0.0` source release. For source
+> tags, configuration-release pinning, and support boundaries, see the
 > [Release Guide](../RELEASE_GUIDE.md).
 
 ```bash

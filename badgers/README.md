@@ -2,7 +2,7 @@
 
 > **Broad Agentic Document Generative Extraction & Recognition System**
 
-[![Release candidate](https://img.shields.io/badge/release-6.0.0--beta%20candidate-orange)](RELEASE_GUIDE.md)
+[![Release](https://img.shields.io/badge/release-v6.0.0-22C55E)](RELEASE_GUIDE.md)
 [![Python](https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![AWS CDK](https://img.shields.io/badge/AWS%20CDK-v2-FF9900?logo=amazonaws&logoColor=white)](deployment/DEPLOYMENT_README.md)
 [![Strands Agents](https://img.shields.io/badge/Strands-Agents-5C2D91)](https://github.com/strands-agents/strands-agents)
@@ -13,12 +13,11 @@
 [![GitHub stars](https://img.shields.io/github/stars/aws-samples/sample-badgers?style=flat&logo=github)](https://github.com/aws-samples/sample-badgers)
 [![Clones](https://img.shields.io/badge/clones%20(as%20of%202026--10--21)-4%2C353-blue)](https://github.com/aws-samples/sample-badgers/graphs/traffic)
 
-> [!CAUTION]
-> **Private beta candidate.** This untagged `release/6.0.0-beta` branch is not
-> a customer release and must not be used as a deployment pin. The current
-> release is [`v5.0.2`](RELEASE_GUIDE.md#current-release-status).
-> See the [Release Guide](RELEASE_GUIDE.md) and [Changelog](CHANGELOG.md)
-> before choosing a branch or release tag.
+> [!IMPORTANT]
+> **Stable release: [`v6.0.0`](RELEASE_GUIDE.md#current-release-status).** Use
+> this immutable tag when pinning an evaluated deployment. `main` carries the
+> stable source line; see the [Release Guide](RELEASE_GUIDE.md) and
+> [Changelog](CHANGELOG.md) before choosing a source tag or configuration release.
 
 BADGERS turns complex documents into structured, reviewable output through
 vision-enabled AI and layout-aware analysis. It preserves hierarchy, tables,
@@ -137,9 +136,8 @@ deployment administration.
 
 ## Release and project information
 
-- Use immutable Git tags for reproducible customer deployments. `v5.0.2` is
-  the current release; the 6.0 beta candidate is private and
-  untagged.
+- Use immutable Git tags for reproducible customer deployments. `v6.0.0` is
+  the current stable release.
 - Deployment Step 3 creates a separate, immutable S3 configuration release for
   one deployment. It is not a customer version or a source-release tag.
 - The [deployment profiles](deployment/profiles/README.md) document exactly

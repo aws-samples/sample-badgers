@@ -3,10 +3,10 @@
 The two entry points live at the repository root. Everything under `deployment/` is a
 helper invoked either by them or directly for targeted work.
 
-This branch is the private, untagged `release/6.0.0-beta` candidate. A
-deployment Step 3 configuration release is an S3 artifact for one deployment;
-it is not a public source release. For the stable-tag, beta-publication, and
-maintainer workflow, see the [Release Guide](../RELEASE_GUIDE.md).
+`v6.0.0` is the current stable source release. A deployment Step 3
+configuration release is an S3 artifact for one deployment; it is not a public
+source release. For source-tag and maintainer workflow, see the
+[Release Guide](../RELEASE_GUIDE.md).
 
 All scripts resolve stack names through `deployment/scripts/common.sh`, which composes
 `BADGERS-{Name}-{DEPLOYMENT_ID}-{suffix}` and reads `STACK_SUFFIX` from

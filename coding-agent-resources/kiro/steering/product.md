@@ -15,7 +15,7 @@ Three products share one codebase and deployment engine:
   details routing. No UI.
 - **Specialists**: selected Lambda specialist packs invoked directly. No agent, Gateway, or UI.
 
-The branch `release/6.0.0-beta` is a private candidate; customer releases are Git tags (see `RELEASE_GUIDE.md`).
+`v6.0.0` is the current immutable source release and `main` is the stable source line; see `RELEASE_GUIDE.md` before selecting a source tag or configuration release.
 Each deployment ID is bound to one product profile.
 
 Use the `badgers-orientation` skill for a fuller map.

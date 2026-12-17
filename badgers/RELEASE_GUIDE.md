@@ -8,21 +8,20 @@ interchangeable.
 
 | Channel | Purpose | Customer use |
 | --- | --- | --- |
-| Stable tags: `v5.0.0`, `v5.0.1`, `v5.0.2` | Immutable snapshots of the established platform | Pin production deployments to `v5.0.2` unless an earlier tag is explicitly required. |
-| `main` | Stable source line | Maintainers prepare stable fixes here; customers should still prefer a tag. |
+| Stable tags: `v5.0.0` through `v6.0.0` | Immutable snapshots of the established platform | Pin evaluated deployments to `v6.0.0` unless an earlier tag is explicitly required. |
+| `main` | Stable source line | Contains the current 6.0.0 release source; customers should still prefer the immutable `v6.0.0` tag. |
 | `dev` | Shared integration line | Contains validated integration work that is not necessarily a customer release. |
-| `release/6.0.0-beta` | Private 6.0 release candidate | Not published and not tagged. It is for maintainers only until an explicit beta tag is approved. |
+| `release/6.0.0-beta` | 6.0 release branch | Retained as the release branch that was promoted to `main` and tagged `v6.0.0`; it is not a moving customer channel. |
 
-The current 6.0 candidate includes product profiles, the Headless operation
-runner, and native PDF/DOCX/PPTX work integrated from `dev`. It is not a
-customer release. No `v6.0.0-beta.*` tag exists yet.
+The stable 6.0 release includes product profiles, the Headless operation
+runner, native PDF/DOCX/PPTX/XLSX intake, evidence-led reports, and the
+release-pinned configuration model.
 
 ## Release terminology
 
 ### Source release
 
-A source release is a Git tag such as `v5.0.2` or the future
-`v6.0.0-beta.1`. A tag is immutable and identifies the exact source,
+A source release is a Git tag such as `v6.0.0`. A tag is immutable and identifies the exact source,
 documentation, tests, and infrastructure definitions a customer used. Never
 move, recreate, or reuse a published tag.
 
@@ -47,7 +46,7 @@ identifier. A deployment ID is profile-bound: create a new deployment rather
 than converting Full into Headless, changing a Specialist pack set in place,
 or reusing an ID for a different product shape.
 
-## Product status in the 6.0 candidate
+## Product status in the 6.0 release
 
 | Product | Available in this branch | Deliberately not included |
 | --- | --- | --- |
@@ -57,7 +56,7 @@ or reusing an ID for a different product shape.
 
 The existing AgentCore Gateway remains the private tool plane used by BADGERS
 runtime components. The separate **BADGERS Gateway** product for
-customer-owned agents is not released in this candidate: its intended
+customer-owned agents is not released in 6.0: its intended
 workflow-level MCP tools are `badgers_submit_analysis`,
 `badgers_get_analysis`, `badgers_cancel_analysis`, and
 `badgers_get_workflow_catalog`. Raw individual-specialist MCP tools remain
@@ -92,28 +91,23 @@ deploys the private configuration release.
    synthesis pass.
 2. Merge the stable line into `dev` whenever a stable fix lands, so the
    integration line includes the current security baseline.
-3. Checkpoint the beta work in small commits. Do not merge into a dirty beta
-   worktree.
-4. Merge `dev` through a temporary integration branch into
-   `release/6.0.0-beta`. Resolve product-profile, workflow, deployment, and
-   documentation interactions there, then run the combined suite.
-5. Fast-forward the beta branch only after the integration branch passes its
-   tests and Full, Headless, and Specialists synthesis.
-6. Before any beta publication, update this guide, the root README,
-   product guides, deployment reference, contracts, stack documentation, and
-   changelog as one documentation set.
-7. Publish `v6.0.0-beta.1` only after an explicit approval. Push the branch
-   first only if external collaboration requires it; tag the exact approved
-   commit afterward.
-8. Keep `main` on the established release line until beta acceptance,
-   migration guidance, deployment preflights, and security review are
-   complete. Merge beta into `main` only for the approved 6.0 release.
+3. Prepare a release branch when integration needs a final stabilization pass;
+   do not promote a dirty worktree.
+4. Run the combined suite and Full, Headless, and Specialists synthesis for
+   the exact release commit.
+5. Update this guide, the core README, product guides, deployment reference,
+   contracts, static documentation, and changelog as one documentation set.
+6. Promote the approved release commit to `main`, then create and push an
+   annotated immutable `vX.Y.Z` tag at that exact commit.
+7. Never move, recreate, or reuse a published tag. Follow-up fixes receive a
+   new release commit and tag.
 
-## Beta release gate
+## Stable release gate
 
-Before creating a `v6.0.0-beta.*` tag, verify all of the following:
+Before promoting a release and creating its `vX.Y.Z` tag, verify all of the
+following:
 
-- The beta branch has a clean working tree and its intended commit is recorded.
+- The release branch has a clean working tree and its intended commit is recorded.
 - Full, Headless, and Specialists focused tests pass.
 - CDK synthesis passes for all three profiles using real build artifacts in
   the release environment.
@@ -123,8 +117,8 @@ Before creating a `v6.0.0-beta.*` tag, verify all of the following:
   artifact privacy, and result-pointer behavior are verified.
 - The changelog lists included capabilities, known limitations, migration
   impact, and deferred Gateway MCP work.
-- The source tag, release notes, and customer support statement have explicit
-  approval.
+- The source tag, release notes, customer support statement, and static
+  documentation have explicit approval.
 
 For deployment mechanics, see the
 [Deployment Reference](deployment/DEPLOYMENT_README.md). For the source and

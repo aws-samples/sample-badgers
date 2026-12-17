@@ -250,8 +250,7 @@ When a `citation` or `reference` element is detected, the specialist also identi
 ## Versioning
 
 This vocabulary is versioned with the BADGERS source release. The current
-published version tracks `v5.0.2`. The untagged 6.0 beta candidate is not a
-published interoperability contract. Breaking changes to element types or
+published version tracks `v6.0.0`. Breaking changes to element types or
 sub-types will increment the major version.
 
 ## Source of Truth

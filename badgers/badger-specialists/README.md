@@ -7,9 +7,9 @@ is the smallest BADGERS product: no agent, Gateway, UI, Cognito, session memory,
 or operation ledger.
 
 > [!IMPORTANT]
-> `release/6.0.0-beta` is a private, untagged candidate, not a customer
-> release. Use `v5.0.2` for a current production deployment and read the
-> [Release Guide](../RELEASE_GUIDE.md) before consuming a future beta tag.
+> Use the immutable [`v6.0.0`](../RELEASE_GUIDE.md#current-release-status)
+> source tag for an evaluated deployment. Read the [Release Guide](../RELEASE_GUIDE.md)
+> before selecting a source tag or configuration release.
 
 ```bash
 ./badger-specialists/deploy.sh
@@ -50,7 +50,7 @@ from the deployment's source bucket:
 
 ```bash
 aws lambda invoke \
-  --function-name <full-text-specialist-function-name> \
+  --function-name <elements-specialist-function-name> \
   --cli-binary-format raw-in-base64-out \
   --payload '{"session_id":"example-001","image_path":"s3://<source-bucket>/pages/page-1.png"}' \
   response.json

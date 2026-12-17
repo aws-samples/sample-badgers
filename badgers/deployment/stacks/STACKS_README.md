@@ -7,9 +7,9 @@
 
 Full synthesizes 13 CloudFormation stacks plus one optional custom-specialist
 stack. Headless synthesizes 10 stacks, including the private workflow runner;
-Specialists synthesizes only S3, IAM, inference profiles, and Lambda. This
-branch is an untagged private beta candidate; see the
-[Release Guide](../../RELEASE_GUIDE.md) for publication status.
+Specialists synthesizes only S3, IAM, inference profiles, and Lambda. The
+current stable source release is `v6.0.0`; see the
+[Release Guide](../../RELEASE_GUIDE.md) for release status.
 
 ## Stack Overview
 

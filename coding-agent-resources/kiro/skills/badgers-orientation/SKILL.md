@@ -175,8 +175,9 @@ Each deployment ID is bound to one profile in `badgers/.deploy-state/`; never co
   bucket empties after a day. The owner key and safe job id must match `document_finalizer`,
   `html_report_specialist` and `badgers/ui/server/routes/core.js`. The result's `artifact_location` says
   `durable`, `operation` or `temporary`.
-- **Branch status.** `release/6.0.0-beta` work is a private candidate; the
-  customer release is a Git tag (see `RELEASE_GUIDE.md`).
+- **Release status.** `v6.0.0` is the current immutable source release and
+  `main` is the stable source line; see `RELEASE_GUIDE.md` before selecting a
+  source tag or configuration release.
 
 ## First-day setup
 

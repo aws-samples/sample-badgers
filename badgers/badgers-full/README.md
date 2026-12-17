@@ -7,10 +7,9 @@ browser UI, session memory, operation ledger, and the specialist-creation
 workflow.
 
 > [!IMPORTANT]
-> On `release/6.0.0-beta`, this is an internal beta candidate, not a published
-> customer release. Use the `v5.0.2` tag for current production deployments.
-> See the [Release Guide](../RELEASE_GUIDE.md) before choosing a source branch
-> or release tag.
+> Use the immutable [`v6.0.0`](../RELEASE_GUIDE.md#current-release-status)
+> source tag for an evaluated deployment. See the [Release Guide](../RELEASE_GUIDE.md)
+> before choosing a source branch, source tag, or configuration release.
 
 ```bash
 ./badgers-full/deploy.sh
@@ -23,7 +22,7 @@ command later and choose **`r`** to resume unfinished work.
 
 - AgentCore Runtime and MCP Gateway
 - All default-enabled specialists
-- Native PDF, DOCX, and PPTX intake, with selective visual fallback
+- Native PDF, DOCX, PPTX, and XLSX intake, with selective visual fallback
 - PowerPoint decks read as slide objects (charts, tables, shapes and connectors, SmartArt), each picture described
   from its original bytes, and reports that show a deck's pictures and processing like a workbook's
 - Shared prompt/configuration release, model profiles, S3 storage, IAM, Cognito,

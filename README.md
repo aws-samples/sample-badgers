@@ -1,6 +1,6 @@
 # BADGERS workspace
 
-This repository is becoming a monorepo of independently deployable BADGERS
+This repository is a workspace for independently deployable BADGERS
 products. The standalone document-understanding product lives in
 [`badgers/`](badgers/README.md).
 
