@@ -34,6 +34,10 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
 
 - Prompt-only edit: 3, then 4 (and 5/6 if schemas or agent config changed).
 - Foundation code edit: 1, then 4.
+- Keyword canonical-spine projection (`keyword_topic_specialist` handler or its
+  XML compatibility tests): 4. The reader must continue to accept both
+  correlation's unnamespaced v2 tree and the namespaced native-tree form; this
+  is Lambda code, not release-pinned configuration.
 - Audit trail (call_log in the foundation, run profile in the report builder, agent timeline in the UI):
   1, 4, then 7 and 8. Step 8 deploys the ECS stack, which carries the UI role's write to
   `reports/*/agent-trace.json`. No step 3: the new fields are additive.
@@ -55,6 +59,9 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
   recomputes the clock for older reports.
 - UI-only edit: 7, then 8.
 - New specialist: 3, 4, 5 (and 2 if infra/IAM changed).
+- Retire a selected specialist: run normal step 4. It first deploys Gateway and Observability
+  exclusively from the saved selection, releasing the Lambda exports, then deletes the Lambda.
+  Do not recover it with a normal Gateway deploy: CDK would pull Lambda in first.
 - Evidence-led Headless supervision (runner, contracts, sentinel, supervisor,
   details runtime, or agentic-native DOCX/PPTX): usually 1 when the foundation
   changed, 2 for stacks/IAM, 3 for release-pinned contracts/manifests/prompts,

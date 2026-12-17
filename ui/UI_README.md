@@ -187,7 +187,15 @@ to send when every tool is unchecked). The agent runtime filters its cached Gate
 adds a `<tool_override>` block to its system prompt: the block outranks the workflow, lists what is and is not available,
 and tells the agent to skip any step that needs an unavailable tool without treating it as an error. It is a testing aid,
 not an access control: it can only remove tools the deployment already gave the agent. Takes effect after deploy step 6
-(runtime) and steps 7 and 8 (UI).
+(runtime) and steps 7 and 8 (UI). On the first specialist call, the job's orchestrator record stores a bounded snapshot
+of requested, effective, and unavailable targets with its configuration release. The report manifest, downloaded report,
+and Reports audit show this as **tool availability**, not proof that a tool was invoked.
+
+Each chat send includes a client-minted `turn_id`. The server conditionally claims that ID for the authenticated caller
+in a private, TTL-backed ledger before invoking the runtime. Retrying the identical request returns its existing job and
+status instead of running the work twice; reusing the ID for a different request is a conflict. The ledger, its ECS task
+role, and the job-scope persistence require deploy steps 1, 2, 4, 6, 7, and 8. They do not require a configuration
+release or Gateway deployment.
 
 `POST /api/upload` mints a `doc_id` per upload and returns it. `POST /api/chat` accepts
 that `doc_id` and forwards it to the agent, which stamps it onto each specialist call.
@@ -221,8 +229,14 @@ authenticated and scoped to the caller.
 | `GET /api/reports/:id/pages/:n/xml`                  | The correlated page spine for one page     |
 | `GET /api/reports/:id/pages/:n/specialists/:i/output` | One specialist's result as the report was built from it |
 | `GET /api/reports/:id/download`                      | The offline single-file HTML report        |
+| `GET /api/reports/:id/download.zip`                  | Portable ZIP: HTML, manifest, page evidence, and retained specialist outputs |
 
 The specialist output route takes `i` as a position in the page's `specialists` list, never a key or URI, and serves only the `output_key` that the caller's own manifest declares (confined to the report's prefix like every other key). It returns 404 when that specialist has no retained output, which is true of every specialist in a report built before outputs were copied. The Specialists tab shows a View XML button only when `output_key` is present.
+
+New reports also retain `report.zip`. Its entries are selected from the manifest rather than listed from the S3 prefix,
+so it contains only the report's `report.html`, `manifest.json`, retained page evidence, and retained specialist outputs.
+The Reports download button prefers that package; older reports without an `archive_key` continue to download their
+single-file HTML report. The route applies the same manifest-owner and prefix checks as every other report object.
 
 The thumbnail route follows the same ownership and prefix checks as the detail
 routes: it loads the caller's manifest, reads only its first declared page, and

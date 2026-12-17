@@ -33,6 +33,7 @@ with `deployment/lambdas/build_foundation_layer.sh` or, if only comments changed
 | Headless sentinel/supervisor/details contracts or runtimes | `tests/test_document_understanding_contracts.py`, `tests/test_visual_sentinel_contract.py`, `tests/test_page_evidence_plan_contract.py`, `tests/test_headless_runner_adapter.py`, `tests/test_workflow_runner.py` |
 | Optional local OCR evidence | `tests/local_ocr_evidence/`, `tests/test_profile_resolver.py`, `tests/test_specialist_selection.py`, `tests/test_workflow_runner.py` |
 | `badgers-foundation/` | `tests/test_bedrock_client.py`, `tests/test_model_*.py`, `tests/test_inference_params.py`, `tests/test_specialist_outputs.py` |
+| Keyword canonical-spine projection (`keyword_topic_specialist`) | `tests/test_keyword_canonical_spine_projection.py` |
 | Native intake (PDF/DOCX/PPTX/XLSX) | the matching `tests/<processor>/` folder, `tests/document_intake_router/` |
 | Report/viewer output | `tests/test_report_*.py`, `tests/test_specialist_output_viewer.py` (it runs `node --check` on the downloaded report's embedded script, so a bad string in `renderer.py` fails here) |
 | PPTX processor (`pptx_scene.py`, `pptx_vision.py`, `pptx_profile.py`, handler) | `tests/pptx_processor/`, `tests/test_pptx_render_environment.py`; the report side is `tests/test_report_native_pptx.py`. They need python-pptx, Pillow, lxml and defusedxml and skip without them, so say which interpreter ran them |

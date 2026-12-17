@@ -537,7 +537,10 @@ meaning. Original embedded-file bytes are never copied into the evidence artifac
 page supplies its correlation result; a schema-valid native PDF, DOCX, PPTX, or XLSX page
 supplies its native canonical output.
 The Lambda parses that canonical content tree with `defusedxml` and projects ordered
-`element/text` content (with its element tag) before calling the text model. It never sends
+`element/text` content (with its element tag) before calling the text model. Correlation's
+current v2 `<unified_document>` output has an unnamespaced `<content_tree>`; native spines use
+the namespaced content-tree schema. Both are valid canonical inputs, and the reader matches
+their local XML names rather than rejecting either serialization. It never sends
 the raw spine: per-character coordinates, bounding boxes, source-specific evidence
 extensions, and XML markup remain audit evidence only. Each request has exactly one canonical
 spine. If the resulting semantic text itself exceeds the model-safe

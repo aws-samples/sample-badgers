@@ -272,6 +272,26 @@ selected. You can also run one step directly — for example `./badgers-headless
 `./badgers-full/deploy.sh resume` — while deployment identity selection remains
 interactive.
 
+For an already-complete deployment, refresh one selected container Lambda without
+rebuilding the other container images:
+
+```bash
+./deploy.sh full --container native_pdf_processor 4
+```
+
+This filter is valid only with Step 4 and does not change the saved specialist
+selection. It builds and pushes only the named selected container, then deploys the
+Lambda stack; CloudFormation applies the resulting resource diff. Use normal Step 4
+when configuration, selection, or the overall specialist stage is pending.
+
+When a saved selection removes a deployed specialist, Step 4 automatically takes the
+reverse dependency order: it deploys Gateway and Observability exclusively from the
+new selection first, then deploys Lambda. Gateway imports the function ARN and
+Observability imports its name; this releases both CloudFormation exports before the
+function can be deleted. Do not try to recover this case by running a normal Gateway
+deploy before Lambda—CDK includes its Lambda dependency and repeats the export-removal
+failure.
+
 `local-ocr-evidence` is intentionally a larger optional container: its first
 image carries the complete pinned `tessdata_fast` corpus plus the Tesseract TSV
 runtime configuration required to return structured evidence. A local

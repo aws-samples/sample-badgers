@@ -158,6 +158,12 @@ Behaviour worth knowing:
   the digest each container tag points to (`export_container_image_digests`, exported as
   `BADGERS_CONTAINER_IMAGE_DIGESTS`) and `stacks/lambda_stack.py` references the digest, so the
   template changes exactly when an image is pushed. A tag not yet in ECR falls back to the tag.
+- **Removing a specialist reverses the normal deployment dependency.** Before Step 4 deletes a
+  retired Lambda, it exclusively deploys Gateway (when enabled) and Observability from the saved
+  selection. Those consumers then release the Lambda ARN/name exports; only afterwards can the
+  ordinary Lambda deploy remove the function. This is automatic when desired selection differs
+  from the last applied selection—do not retry Gateway as a normal CDK deploy to recover it,
+  because CDK would deploy Lambda first and recreate the export-removal failure.
 - **Step 4's preflight compares the Lambda timeout with AgentCore's synchronous limit**
   (`preflight_lambda_timeout`, check `lambda-timeout`). The AgentCore Gateway stops waiting at 15
   minutes by default; a Lambda that runs longer only spends money on an answer nobody receives.

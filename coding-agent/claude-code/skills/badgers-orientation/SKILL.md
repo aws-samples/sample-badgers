@@ -53,6 +53,11 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   the import graph and boundary: native facts have no wildcard escape hatch;
   model outputs stay attributable supporting evidence in the deliberate open
   slots. A processor must validate the combined XML before saying it is valid.
+- **Keyword input has two valid canonical serializations.** Native spines use the
+  namespaced content-tree schema; correlation's current v2 `<unified_document>`
+  emits an unnamespaced `<content_tree>`. `keyword_topic_specialist` accepts both,
+  projects ordered `element/text` content locally, and sends neither raw XML nor
+  coordinate-heavy evidence to the model.
 - **Headless document understanding is evidence-led.** Its durable runner
   performs conversion/classification, records a compact `visual_sentinel`
   rubric, sends bounded private evidence to a no-tool supervisor, then invokes
