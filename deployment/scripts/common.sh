@@ -1378,6 +1378,19 @@ cdk_deploy() {
     && run_cdk deploy --app "python app.py" --require-approval never "$@")
 }
 
+# Deploy only the named stack, without first deploying its CDK dependencies.
+#
+# Normally CDK's dependency deployment is desirable. A specialist *removal*
+# is the deliberate exception: consumer stacks must first stop importing the
+# Lambda export that the Lambda stack is about to delete. Running their normal
+# deployment would pull the Lambda stack in first and CloudFormation would
+# reject that deletion. The caller is responsible for using this only after
+# the consumer's replacement configuration has been staged.
+cdk_deploy_exclusively() {
+  (unset VIRTUAL_ENV; cd "${DEPLOYMENT_DIR}" \
+    && run_cdk deploy --app "python app.py" --require-approval never --exclusively "$@")
+}
+
 cdk_destroy() {
   # `cdk destroy` still synthesizes the app, and LambdaSpecialistStack refuses to synth
   # while lambdas/layer.zip is older than its sources. That guard protects a deploy from

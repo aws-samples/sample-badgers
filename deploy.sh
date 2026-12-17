@@ -23,6 +23,8 @@ set -euo pipefail
 #                           # (headless and specialists work the same; without a product
 #                           # first, deploy.sh opens the product chooser instead)
 #   ./deploy.sh full 4      # Pick a deployment, then run option 4 directly
+#   ./deploy.sh full --container native_pdf_processor 4
+#                           # Rebuild one selected container Lambda, then reconcile the Lambda stack
 #
 # DEPLOYMENT_ID is always chosen interactively and is ignored if exported, so a stale
 # value in your shell cannot target the wrong deployment.
@@ -222,18 +224,44 @@ fi
 SPECIALIST_PACK_ARGS=()
 SPECIALIST_DIRECT_ARGS=()
 SPECIALIST_SELECTION_FROM_CLI=0
-while [ "${1:-}" = "--pack" ] || [ "${1:-}" = "--specialist" ]; do
+CONTAINER_DEPLOY_FILTER=""
+while [ "${1:-}" = "--pack" ] || [ "${1:-}" = "--specialist" ] || [ "${1:-}" = "--container" ]; do
   if [ -z "${2:-}" ]; then
-    log_error "$1 requires a specialist or pack name."
+    log_error "$1 requires a name."
     exit 1
   fi
   case "$1" in
     --pack) SPECIALIST_PACK_ARGS+=(--pack "$2") ;;
     --specialist) SPECIALIST_DIRECT_ARGS+=(--specialist "$2") ;;
+    --container)
+      if [ -n "${CONTAINER_DEPLOY_FILTER}" ]; then
+        log_error "Only one --container target may be supplied."
+        exit 1
+      fi
+      CONTAINER_DEPLOY_FILTER="$2"
+      ;;
   esac
-  SPECIALIST_SELECTION_FROM_CLI=1
+  if [ "$1" != "--container" ]; then
+    SPECIALIST_SELECTION_FROM_CLI=1
+  fi
   shift 2
 done
+
+# --container is an update filter, not a specialist-selection change. It is
+# deliberately narrow: a config release or an incomplete first deployment must
+# use normal step 4 so every selected consumer advances together.
+if [ -n "${CONTAINER_DEPLOY_FILTER}" ]; then
+  if [ "${SPECIALIST_SELECTION_FROM_CLI}" = "1" ]; then
+    log_error "--container cannot be combined with --pack or --specialist."
+    log_error "Change the saved selection first, then run a normal step 4."
+    exit 1
+  fi
+  if [ "${1:-}" != "4" ]; then
+    log_error "--container is valid only with step 4."
+    log_error "Example: ./deploy.sh ${BADGERS_PROFILE} --container native_pdf_processor 4"
+    exit 1
+  fi
+fi
 case "${BADGERS_PROFILE}" in
   full)
     UI_ENABLED=1; MEMORY_ENABLED=1; X_RAY_ENABLED=1
@@ -414,6 +442,21 @@ PY
 
 load_specialist_selection "${SPECIALIST_SELECTION_FROM_CLI}" || exit 1
 
+if [ -n "${CONTAINER_DEPLOY_FILTER}" ]; then
+  container_is_selected=0
+  for selected_container in "${SPECIALIST_CONTAINER_NAMES[@]}"; do
+    if [ "${selected_container}" = "${CONTAINER_DEPLOY_FILTER}" ]; then
+      container_is_selected=1
+      break
+    fi
+  done
+  if [ "${container_is_selected}" != "1" ]; then
+    log_error "Container '${CONTAINER_DEPLOY_FILTER}' is not in this deployment's saved selection."
+    log_error "Use normal step 4 after selecting it; targeted refresh never changes selection."
+    exit 1
+  fi
+fi
+
 ROUTING_CONFIGURATION_CHANGED=0
 ROUTING_CONFIGURATION_READY=0
 load_routing_configuration() {
@@ -551,6 +594,23 @@ record_applied_specialist_selection() {
     --config-release-id "${config_release_id}" >/dev/null \
     || { log_error "Could not record the applied routing configuration."; return 1; }
   log_success "Specialist selection and routing reconciled with deployment state."
+}
+
+selection_has_removals() {
+  python3 - "$(state_file)" <<'PY'
+import json
+import sys
+
+try:
+    state = json.load(open(sys.argv[1], encoding="utf-8"))
+    desired = state.get("desired_specialist_selection", {})
+    applied = state.get("applied_specialist_selection", {})
+    desired_members = set(desired.get("resolved_specialists", []))
+    applied_members = set(applied.get("resolved_specialists", []))
+    raise SystemExit(0 if applied_members - desired_members else 1)
+except (OSError, ValueError, TypeError):
+    raise SystemExit(1)
+PY
 }
 
 record_applied_observability_configuration() {
@@ -840,10 +900,29 @@ _ensure_foundation_layer_fresh() {
 step_specialists() {
   log_step "Step 4: Specialist Lambdas"
 
+  if [ -n "${CONTAINER_DEPLOY_FILTER}" ] && ! check_completed "specialists_complete"; then
+    log_error "Targeted container refresh requires a previously completed step 4."
+    log_error "Run normal step 4 when the deployment has pending specialist changes."
+    return 1
+  fi
+
   if check_completed "specialists_complete"; then
     [ "${DEPLOY_RESUME_MODE:-}" = "1" ] && return 0
     log_warn "Already complete. Re-running will update if changes are detected."
     _confirm || return 0
+  fi
+
+  # Adding a specialist needs Lambda before its consumers. Removing one is
+  # the inverse: Gateway imports its ARN and Observability imports its name.
+  # CDK normally deploys dependencies first, so the two consumer stacks must
+  # be deployed *exclusively* before Lambda can delete those exports.
+  if selection_has_removals; then
+    log_warn "The saved specialist selection removes one or more deployed specialists."
+    log_info "Reconciling Gateway and Observability first so CloudFormation can release Lambda exports."
+    if [ "${GATEWAY_ENABLED}" = "1" ]; then
+      step_gateway 1 1 || return 1
+    fi
+    step_observability 1 1 || return 1
   fi
 
   # The container Lambda build stages foundation/config from layer.zip, and the
@@ -855,15 +934,21 @@ step_specialists() {
     ecr_login
   fi
 
-  if [ "${#SPECIALIST_CONTAINER_NAMES[@]}" -gt 0 ]; then
-    log_info "Building selected container Lambda images: ${SPECIALIST_CONTAINER_NAMES[*]}"
+  local containers_to_build=("${SPECIALIST_CONTAINER_NAMES[@]}")
+  if [ -n "${CONTAINER_DEPLOY_FILTER}" ]; then
+    containers_to_build=("${CONTAINER_DEPLOY_FILTER}")
+    log_info "Targeted container refresh: ${CONTAINER_DEPLOY_FILTER}"
+  fi
+
+  if [ "${#containers_to_build[@]}" -gt 0 ]; then
+    log_info "Building container Lambda images: ${containers_to_build[*]}"
     # Lambda container images target linux/amd64. Verify Docker can execute that
     # platform before the build and push consume time or registry credentials.
     preflight_docker_cross_platform amd64 || return 1
     # build_container_lambdas.sh derives its target as badgers-<arg>, which has to match
     # the repository the ECR stack creates (badgers-{DEPLOYMENT_ID}-{suffix}).
     (cd "${DEPLOYMENT_DIR}/lambdas" && ./build_container_lambdas.sh \
-      "$(resource_id)" "${SPECIALIST_CONTAINER_NAMES[@]}") \
+      "$(resource_id)" "${containers_to_build[@]}") \
       || { log_error "Container Lambda build failed."; return 1; }
   else
     log_info "Selected specialists use ZIP Lambdas only; skipping container image build."
@@ -887,6 +972,8 @@ step_specialists() {
 # STEP 5: Gateway
 # ══════════════════════════════════════════════════════════════════════════
 step_gateway() {
+  local exclusively="${1:-0}"
+  local force="${2:-0}"
   if [ "${GATEWAY_ENABLED}" != "1" ]; then
     log_error "Gateway deployment is not part of the ${BADGERS_PROFILE} profile."
     return 1
@@ -894,9 +981,13 @@ step_gateway() {
   log_step "Step 5: Gateway"
 
   if check_completed "gateway_complete"; then
-    [ "${DEPLOY_RESUME_MODE:-}" = "1" ] && return 0
-    log_warn "Already complete. Re-running will update if changes are detected."
-    _confirm || return 0
+    if [ "${force}" = "1" ]; then
+      log_info "Re-running Gateway to detach retired specialist targets."
+    else
+      [ "${DEPLOY_RESUME_MODE:-}" = "1" ] && return 0
+      log_warn "Already complete. Re-running will update if changes are detected."
+      _confirm || return 0
+    fi
   fi
 
   ensure_xray_decision || return 1
@@ -905,8 +996,13 @@ step_gateway() {
   preflight_log_delivery || return 1
   export_cdk_env
 
-  log_info "Deploying $(_sn Gateway)..."
-  cdk_deploy "$(_sn Gateway)" || { log_error "Gateway deploy failed."; return 1; }
+  if [ "${exclusively}" = "1" ]; then
+    log_info "Deploying $(_sn Gateway) without its Lambda dependency..."
+    cdk_deploy_exclusively "$(_sn Gateway)" || { log_error "Gateway deploy failed."; return 1; }
+  else
+    log_info "Deploying $(_sn Gateway)..."
+    cdk_deploy "$(_sn Gateway)" || { log_error "Gateway deploy failed."; return 1; }
+  fi
 
   local gateway_url
   gateway_url="$(stack_output "$(_sn Gateway)" GatewayUrl)"
@@ -1271,20 +1367,34 @@ step_ui_deploy() {
 # FINAL STEP: Observability
 # ══════════════════════════════════════════════════════════════════════════
 step_observability() {
+  local exclusively="${1:-0}"
+  local force="${2:-0}"
   log_step "Observability — Deploy Selected Posture"
 
   if check_completed "observability_deployed"; then
-    [ "${DEPLOY_RESUME_MODE:-}" = "1" ] && return 0
-    log_warn "Already complete. Re-running reconciles the selected monitoring posture."
-    _confirm || return 0
+    if [ "${force}" = "1" ]; then
+      log_info "Re-running Observability to detach retired specialist metrics."
+    else
+      [ "${DEPLOY_RESUME_MODE:-}" = "1" ] && return 0
+      log_warn "Already complete. Re-running reconciles the selected monitoring posture."
+      _confirm || return 0
+    fi
   fi
 
   export_cdk_env
-  log_info "Deploying ${OBSERVABILITY_MODE} observability for ${DEPLOYMENT_ID}..."
-  cdk_deploy "$(_sn Observability)" || {
-    log_error "Observability deploy failed."
-    return 1
-  }
+  if [ "${exclusively}" = "1" ]; then
+    log_info "Deploying ${OBSERVABILITY_MODE} observability without its Lambda dependency..."
+    cdk_deploy_exclusively "$(_sn Observability)" || {
+      log_error "Observability deploy failed."
+      return 1
+    }
+  else
+    log_info "Deploying ${OBSERVABILITY_MODE} observability for ${DEPLOYMENT_ID}..."
+    cdk_deploy "$(_sn Observability)" || {
+      log_error "Observability deploy failed."
+      return 1
+    }
+  fi
   mark_complete "observability_deployed"
   record_applied_observability_configuration
 }

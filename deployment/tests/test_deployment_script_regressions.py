@@ -82,6 +82,19 @@ def test_deployment_menu_offers_the_local_configuration_planner() -> None:
     assert 'if [ "${1:-}" = "--cli" ]; then' in deploy_script
 
 
+def test_step_four_can_target_one_saved_container_without_changing_selection() -> None:
+    deploy_script = (REPO_ROOT / "deploy.sh").read_text(encoding="utf-8")
+
+    assert 'CONTAINER_DEPLOY_FILTER=""' in deploy_script
+    assert '[ "${1:-}" = "--container" ]' in deploy_script
+    assert "--container is valid only with step 4." in deploy_script
+    assert "--container cannot be combined with --pack or --specialist." in deploy_script
+    assert "is not in this deployment's saved selection" in deploy_script
+    assert "Targeted container refresh requires a previously completed step 4." in deploy_script
+    assert 'containers_to_build=("${CONTAINER_DEPLOY_FILTER}")' in deploy_script
+    assert '"$(resource_id)" "${containers_to_build[@]}"' in deploy_script
+
+
 def test_local_ui_executor_has_a_constrained_noninteractive_entry_point() -> None:
     deploy_script = (REPO_ROOT / "deploy.sh").read_text(encoding="utf-8")
 
