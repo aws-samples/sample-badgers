@@ -7,7 +7,7 @@
   cdk-nag runs at synth; fix findings, and justify any suppression in a comment.
 - A synth is not authorization to deploy. Do not run `deploy.sh`, `cdk deploy`, `destroy.sh`,
   `cleanup-stack.sh`, or push container images unless asked.
-- Never edit `.deploy-state/`. Each deployment ID belongs to one profile.
+- Never edit `badgers/.deploy-state/`. Each deployment ID belongs to one profile.
 - Add tests for profile resolution, release staging and error paths
   (`test_profile_resolver.py`, `test_deployment_script_regressions.py`).
 - Headless now owns three runtime roles: the authenticated public runtime plus
@@ -17,5 +17,4 @@
   packs. A selected container causes ECR build/push work at deployment, but
   local synth is never authorization to publish it.
 - Shell scripts run under bash; keep them POSIX-friendly and quote paths.
-- Keep short-lived Chat turn idempotency records in their dedicated TTL table, never in the analysis jobs table or its indexes.
 - Never commit `cdk.out`, `layer.zip`, credentials or scan reports.

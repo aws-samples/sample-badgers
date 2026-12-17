@@ -10,7 +10,7 @@
 - Editing `badgers-foundation/` requires rebuilding the layer (deploy step 1) and, for containers,
   re-staging. The staged copies under `containers/*/foundation/` and `config/` are gitignored; never edit or commit them.
 - The report Lambda's modules beside its handler (`renderer.py`, `llm_cost.py`) ship in its ZIP. LLM Cost maths exists
-  twice, `html_report_specialist/llm_cost.py` and `ui/server/llmCost.js`; change both and their tests together. The
+  twice, `html_report_specialist/llm_cost.py` and `badgers/ui/server/llmCost.js`; change both and their tests together. The
   runtime agent's `agent/tool_selection.py` is imported by name from `main-websocket.py` and stays free of Strands and AWS
   imports so it can be tested alone. `agent/stream_relay.py` (it keeps a run going after its client disconnects) follows the same rule.
 - Headless supervisor flow is a control plane: `visual_sentinel`, local OCR, the no-tool supervisor, and details runtime
@@ -19,4 +19,4 @@
   `elements_specialist`, and allows image enhancement plus at most five analysis capabilities. Local OCR is nonblocking
   and must not decide whether Vision runs. Keep XLSX on `native-xlsx-analysis`: its processor adds bounded
   per-picture Vision evidence to the canonical native workbook result; it is not a page-oriented supervisor flow.
-- Add focused tests under `deployment/tests/` for new helpers and error paths.
+- Add focused tests under `badgers/deployment/tests/` for new helpers and error paths.

@@ -11,4 +11,4 @@
   re-staging. The staged copies under `containers/*/foundation/` and `config/` are gitignored; never edit or commit them.
 - Headless supervisor flow is a control plane: its evidence is noncanonical, tenant-scoped, release-pinned, and must
   never replace the native DOCX/PPTX spine or PDF/image correlation result. Preserve those boundaries in shared helpers.
-- Add focused tests under `deployment/tests/` for new helpers and error paths.
+- Add focused tests under `badgers/deployment/tests/` for new helpers and error paths.

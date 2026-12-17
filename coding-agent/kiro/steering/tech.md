@@ -5,14 +5,14 @@ inclusion: always
 # BADGERS technology
 
 - Python 3.12 with `uv`; AWS CDK v2 (`aws-cdk-lib`, `cdk-nag` below 3.x); boto3; Bedrock and AgentCore; Strands agents; MCP.
-- Specialists are Lambda functions (ZIP in `deployment/lambdas/code/`, containers in `deployment/lambdas/containers/`) on a shared Foundation layer (`deployment/badgers-foundation/`).
-- Runtime configuration (manifests, schemas, XML prompts, workflows, routing policies, contracts) lives in `deployment/s3_files/` and is released to S3 as a hashed, release-pinned configuration.
+- Specialists are Lambda functions (ZIP in `badgers/deployment/lambdas/code/`, containers in `badgers/deployment/lambdas/containers/`) on a shared Foundation layer (`badgers/deployment/badgers-foundation/`).
+- Runtime configuration (manifests, schemas, XML prompts, workflows, routing policies, contracts) lives in `badgers/deployment/s3_files/` and is released to S3 as a hashed, release-pinned configuration.
 - Headless uses a public authenticated runtime plus private supervisor and details runtimes. Sentinel, local OCR,
   supervisor, and details outputs are supporting evidence; canonical output remains the native spine or the
   PDF/image correlation result.
-- UI: Vite + React client and Express server in `ui/` (Node, ES modules).
+- UI: Vite + React client and Express server in `badgers/ui/` (Node, ES modules).
 
-Commands (Python from `deployment/`, UI from `ui/`):
+Commands (Python from `badgers/deployment/`, UI from `badgers/ui/`):
 
 ```bash
 uv sync

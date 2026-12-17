@@ -1,12 +1,12 @@
 ---
 paths:
-  - "deployment/stacks/**"
-  - "deployment/app.py"
-  - "deployment/profiles/**"
-  - "deployment/*.py"
-  - "deployment/scripts/**"
+  - "badgers/deployment/stacks/**"
+  - "badgers/deployment/app.py"
+  - "badgers/deployment/profiles/**"
+  - "badgers/deployment/*.py"
+  - "badgers/deployment/scripts/**"
   - "*.sh"
-  - "deployment/*.sh"
+  - "badgers/deployment/*.sh"
 ---
 
 # CDK, profiles and deploy scripts
@@ -18,7 +18,7 @@ paths:
   cdk-nag runs at synth; fix findings, and justify any suppression in a comment.
 - A synth is not authorization to deploy. Do not run `deploy.sh`, `cdk deploy`, `destroy.sh`,
   `cleanup-stack.sh`, or push container images unless asked.
-- Never edit `.deploy-state/`. Each deployment ID belongs to one profile.
+- Never edit `badgers/.deploy-state/`. Each deployment ID belongs to one profile.
 - Add tests for profile resolution, release staging and error paths
   (`test_profile_resolver.py`, `test_deployment_script_regressions.py`).
 - Headless now owns three runtime roles: the authenticated public runtime plus

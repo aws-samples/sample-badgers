@@ -1,15 +1,15 @@
 ---
 name: badgers-ui-change
-description: How to work on the BADGERS React client and Express server under ui/ (run, test, build, structure). Use for any change to ui/src, ui/server, or UI configuration.
+description: How to work on the BADGERS React client and Express server under badgers/ui/ (run, test, build, structure). Use for any change to badgers/ui/src, badgers/ui/server, or UI configuration.
 ---
 
 # UI changes
 
-The UI is a Vite/React client (`ui/src/`) with an Express server (`ui/server/`:
+The UI is a Vite/React client (`badgers/ui/src/`) with an Express server (`badgers/ui/server/`:
 `index.js`, `auth.js`, `routes/{core,admin,models,wizard}.js`). It ships only in
 the Full product (ECS).
 
-## Commands (from `ui/`)
+## Commands (from `badgers/ui/`)
 
 ```bash
 npm install
@@ -21,14 +21,14 @@ npm run build    # vite build; must pass before commit
 ## Conventions
 
 - ES modules, `camelCase` functions, `PascalCase` components.
-- Components in `ui/src/components/`, hooks in `ui/src/hooks/`; API calls go through
+- Components in `badgers/ui/src/components/`, hooks in `badgers/ui/src/hooks/`; API calls go through
   `authFetch.js` so auth headers are applied.
 - Server routes are tested in `server/routes/core.test.js`; add a case there when you
   change `core.js` behavior. Other routes have no test file yet, so test by hand
   and say so.
-- `ui/config/` holds UI-side configuration (for example `pricing_config.json`).
+- `badgers/ui/config/` holds UI-side configuration (for example `pricing_config.json`).
   Keep it in step with specialists/models when those change.
-- UI that displays specialist output depends on the output contract in `schemas/`;
+- UI that displays specialist output depends on the output contract in `badgers/schemas/`;
   coordinate changes with `badgers-edit-prompts`.
 - The report reader (`Reports.jsx`) and the downloaded report (the embedded script and tables in
   `html_report_specialist/renderer.py`) show the same data separately; a change to one needs the other, and
@@ -39,7 +39,7 @@ npm run build    # vite build; must pass before commit
   DynamoDB-indexed display metadata; `GET /api/reports/:id/thumbnail` must load and validate that caller's manifest
   before serving the first declared page image. Never send an S3 key to the browser, and treat a native-only page
   with no retained image as a normal `204`/placeholder case rather than a report error.
-- The server image ships `server/` and `dist/` only (see `ui/Dockerfile`), not `src/`. Server code must never import
+- The server image ships `server/` and `dist/` only (see `badgers/ui/Dockerfile`), not `src/`. Server code must never import
   from `src/`: put shared helpers in `server/` and let the client re-export them (`src/llmCost.js` does this for
   `server/llmCost.js`). A server import of `../src/...` passes `npm test` and crashes the container.
 - Chat sends `enabled_tools` (the Gateway targets left checked in the Tools list) and a client-minted UUID `turn_id`.
@@ -49,7 +49,7 @@ npm run build    # vite build; must pass before commit
   is shown in Chat, the Reports audit view, and the downloaded report; call it availability rather than tool use.
   Reports show LLM Cost from
   `GET /api/model-prices` (`models.js`) through `llmCost.js`.
-- Do not commit `ui/dist/` or `node_modules/`.
+- Do not commit `badgers/ui/dist/` or `node_modules/`.
 
 ## Reaching AWS
 

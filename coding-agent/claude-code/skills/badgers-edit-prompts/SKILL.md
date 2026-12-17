@@ -1,11 +1,11 @@
 ---
 name: badgers-edit-prompts
-description: Safe procedure for changing BADGERS specialist prompts, manifests, schemas, workflows or routing policies under deployment/s3_files/. Use when editing any prompt XML, few-shot example, manifest model selection, or tool schema.
+description: Safe procedure for changing BADGERS specialist prompts, manifests, schemas, workflows or routing policies under badgers/deployment/s3_files/. Use when editing any prompt XML, few-shot example, manifest model selection, or tool schema.
 ---
 
 # Edit prompts and release-pinned config
 
-Everything under `deployment/s3_files/` is **versioned runtime configuration**,
+Everything under `badgers/deployment/s3_files/` is **versioned runtime configuration**,
 not code. Manifest, schema, prompts and tests must change together.
 
 ## Procedure
@@ -17,7 +17,7 @@ not code. Manifest, schema, prompts and tests must change together.
 2. Edit the smallest component. Shared rules belong in `prompts/shared/`; do not
    copy them into one specialist. Specialist-specific file: `prompts/<specialist>/`.
 3. Keep the output contract aligned. The `*_format.xml` prompt, the specialist
-   schema in `s3_files/schemas/`, and `schemas/*.xsd` must agree.
+   schema in `s3_files/schemas/`, and `badgers/schemas/*.xsd` must agree.
    `tests/test_specialist_output_schema.py` checks each format prompt's example.
    A source type that several tools accept (the `processing_mode` enum) is declared
    in each tool's schema AND manifest: `html_report_specialist` and
@@ -66,7 +66,7 @@ their prompts or schemas.
 ## Model selection
 
 `model_selections.primary` and `fallback_list` use Bedrock inference-profile
-style IDs (see `s3_files/config/model_registry.json`, `deployment/model_guide.json`).
+style IDs (see `s3_files/config/model_registry.json`, `badgers/deployment/model_guide.json`).
 Change IDs only to models present in the registry; `test_model_registry_parity.py`
 and `test_model_mapping.py` guard parity. Do not invent model IDs.
 
@@ -81,7 +81,7 @@ placeholders like `[[PIXEL_WIDTH]]` incorrectly, they are substituted at runtime
 ## Focused tests
 
 ```bash
-cd deployment
+cd badgers/deployment
 PYTHONPATH="$PWD/.." uv run pytest -q tests/test_prompt_references.py tests/test_few_shot_examples.py \
   tests/test_specialist_output_schema.py tests/test_core_prompts.py tests/test_prompt_cleanup.py \
   tests/test_prompt_defaults.py

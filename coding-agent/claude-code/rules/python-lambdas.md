@@ -1,8 +1,8 @@
 ---
 paths:
-  - "deployment/lambdas/**/*.py"
-  - "deployment/badgers-foundation/**/*.py"
-  - "deployment/runtime/**/*.py"
+  - "badgers/deployment/lambdas/**/*.py"
+  - "badgers/deployment/badgers-foundation/**/*.py"
+  - "badgers/deployment/runtime/**/*.py"
 ---
 
 # Python Lambda and foundation code
@@ -22,7 +22,7 @@ paths:
 - A container specialist's `Dockerfile` copies its Python modules by name. A module added beside the handler
   (`pptx_scene.py`, `pptx_vision.py`, `artifact_location.py`) must be added to that `COPY` line or the image fails at import.
 - The report Lambda's modules beside its handler (`renderer.py`, `llm_cost.py`) ship in its ZIP. LLM Cost maths exists
-  twice, `html_report_specialist/llm_cost.py` and `ui/server/llmCost.js`; change both and their tests together. The
+  twice, `html_report_specialist/llm_cost.py` and `badgers/ui/server/llmCost.js`; change both and their tests together. The
   runtime agent's `agent/tool_selection.py` is imported by name from `main-websocket.py` and stays free of Strands and AWS
   imports so it can be tested alone. `agent/stream_relay.py` (it keeps a run going after its client disconnects) follows the same rule.
 - Headless supervisor flow is a control plane: `visual_sentinel`, local OCR, the no-tool supervisor, and details runtime
@@ -32,7 +32,7 @@ paths:
   and must not decide whether Vision runs. Keep XLSX on `native-xlsx-analysis`: its processor adds bounded
   per-picture Vision evidence to the canonical native workbook result; it is not a page-oriented supervisor flow.
 - Native PDF, DOCX, PPTX, and XLSX adapters must emit the namespaced canonical content tree with the applicable strict
-  native-evidence extension, validate it against `schemas/badgers-content-tree.xsd` before returning it, and fail rather
+  native-evidence extension, validate it against `badgers/schemas/badgers-content-tree.xsd` before returning it, and fail rather
   than claiming schema validity from a URI or well-formed XML alone. Keep deterministic native facts out of the model-only
   open-content slots; add the explicit schema type, staged container schema copy, representative fixture, and registry/docs update together.
-- Add focused tests under `deployment/tests/` for new helpers and error paths.
+- Add focused tests under `badgers/deployment/tests/` for new helpers and error paths.

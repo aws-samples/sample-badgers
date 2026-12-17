@@ -1,6 +1,6 @@
 ---
 inclusion: fileMatch
-fileMatchPattern: ["deployment/s3_files/**", "schemas/**"]
+fileMatchPattern: ["badgers/deployment/s3_files/**", "badgers/schemas/**"]
 ---
 
 # Release-pinned configuration
@@ -20,7 +20,7 @@ fileMatchPattern: ["deployment/s3_files/**", "schemas/**"]
   noncanonical, and change their schemas, manifests/capability mappings,
   runner validation, and contract tests together. A native DOCX/PPTX spine or
   PDF/image correlation result remains the canonical output.
-- Native evidence is schema-owned: update `schemas/schema-registry.json`, the strict source-specific XSD, the canonical
+- Native evidence is schema-owned: update `badgers/schemas/schema-registry.json`, the strict source-specific XSD, the canonical
   content-tree import, container staging, validation tests, and `SCHEMA_ALIGNMENT.md`/vocabulary guides as one change.
 - A tool schema that accepts canonical native content must name a native-spine URI separately from visual-text inputs.
   Keep the manifest, Gateway schema, agent routing instructions, handler validation, and focused tests aligned; release

@@ -5,13 +5,13 @@ description: Which BADGERS tests, synth and build commands to run for a given ki
 
 # Test and validate
 
-Run Python checks from `deployment/`, UI checks from `ui/`. Environment first:
-`uv sync` at the repo root (missing `boto3` means it was not run).
+Run Python checks from `badgers/deployment/`, UI checks from `badgers/ui/`. Environment first:
+`cd badgers && uv sync` (missing `boto3` means it was not run).
 
 ## Full local gate
 
 ```bash
-cd deployment
+cd badgers/deployment
 PYTHONPATH="$PWD/.." uv run pytest -q tests
 uv run cdk synth
 # profile-aware synth when deployment logic changed
@@ -20,7 +20,7 @@ cd ../ui && npm test && npm run build
 ```
 
 `cdk synth` fails on a stale `layer.zip` if `badgers-foundation/` changed; rebuild
-with `deployment/lambdas/build_foundation_layer.sh` or, if only comments changed,
+with `badgers/deployment/lambdas/build_foundation_layer.sh` or, if only comments changed,
 `BADGERS_ALLOW_STALE_LAYER=1`. A passing synth is **not** authorization to deploy.
 
 ## Pick tests by change
@@ -37,10 +37,10 @@ with `deployment/lambdas/build_foundation_layer.sh` or, if only comments changed
 | Native intake (PDF/DOCX/PPTX/XLSX) | the matching `tests/<processor>/` folder, `tests/document_intake_router/` |
 | Report/viewer output | `tests/test_report_*.py`, `tests/test_specialist_output_viewer.py` (it runs `node --check` on the downloaded report's embedded script, so a bad string in `renderer.py` fails here) |
 | PPTX processor (`pptx_scene.py`, `pptx_vision.py`, `pptx_profile.py`, handler) | `tests/pptx_processor/`, `tests/test_pptx_render_environment.py`; the report side is `tests/test_report_native_pptx.py`. They need python-pptx, Pillow, lxml and defusedxml and skip without them, so say which interpreter ran them |
-| Chat tool selection, idempotency, or scope display (`runtime/agent/tool_selection.py`, `job_state.py`, `turn_id`, report renderer) | `tests/test_tool_selection.py`, `tests/test_tool_override_audit.py`, `tests/test_specialist_output_viewer.py`; the route side is `parseEnabledTools`, `parseTurnId`, and `chatRequestFingerprint` in `ui/server/routes/core.test.js`; run a profile-aware `cdk synth` for the ledger table and ECS policy |
+| Chat tool selection, idempotency, or scope display (`runtime/agent/tool_selection.py`, `job_state.py`, `turn_id`, report renderer) | `tests/test_tool_selection.py`, `tests/test_tool_override_audit.py`, `tests/test_specialist_output_viewer.py`; the route side is `parseEnabledTools`, `parseTurnId`, and `chatRequestFingerprint` in `badgers/ui/server/routes/core.test.js`; run a profile-aware `cdk synth` for the ledger table and ECS policy |
 | Chat run after a disconnect (`runtime/agent/stream_relay.py`), runtime idle/turn timeouts | `tests/test_stream_relay.py`, `tests/test_runtime_timeouts.py` (skips without `aws_cdk`; say so); a real disconnect needs a deployed runtime |
-| Run timeline and agent trace | `ui/server/timeline.test.js`, `ui/server/agentTrace.test.js`, the run-clock cases in `tests/test_report_attempts.py` |
-| LLM Cost (report Lambda, Reports page, downloaded report) | `tests/test_report_attempts.py` (cost cases), `tests/test_call_log.py` (`by_model`), `ui/server/llmCost.test.js`, `ui/server/agentTrace.test.js`; the two cost implementations must give the same figures |
+| Run timeline and agent trace | `badgers/ui/server/timeline.test.js`, `badgers/ui/server/agentTrace.test.js`, the run-clock cases in `tests/test_report_attempts.py` |
+| LLM Cost (report Lambda, Reports page, downloaded report) | `tests/test_report_attempts.py` (cost cases), `tests/test_call_log.py` (`by_model`), `badgers/ui/server/llmCost.test.js`, `badgers/ui/server/agentTrace.test.js`; the two cost implementations must give the same figures |
 | Model mapping, a specialist that gains a model | `tests/test_model_mapping_ui.py`, `tests/test_model_mapping.py` (a new specialist with `model_selections` shows up as unresolved when its model is blocked) |
 | Deploy scripts, wizard, state | `tests/test_deployment_script_regressions.py`, `tests/test_configuration_ui.py`, `tests/test_terminal_input.py` |
 | CDK stacks | full pytest plus `cdk synth` (cdk-nag runs at synth) |
@@ -91,6 +91,6 @@ uvx --from 'automated-security-helper[cdk] @ git+https://github.com/awslabs/auto
 - Conventional Commit messages scoped narrowly, e.g. `feat(deploy): ...`, `fix(security): ...`.
 - Never commit `.archive`, `cdk.out`, `layer.zip`, scan reports, credentials, or staged container
   `foundation/` and `config/` folders. `gitleaks` runs through pre-commit.
-- A PR description should state: affected product profiles, deployment/migration implications,
+- A PR description should state: affected product profiles, badgers/deployment/migration implications,
   validation commands actually run, and screenshots for UI changes.
 - Report test results honestly. If something was not run, say so.

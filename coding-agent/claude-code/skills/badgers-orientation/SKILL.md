@@ -1,11 +1,11 @@
 ---
 name: badgers-orientation
-description: Fast-start map of the BADGERS repo (products, profiles, specialists, config release, UI) with first-day setup. Use when a developer is new to the codebase, asks "where does X live", or you need context before changing anything under deployment/ or ui/.
+description: Fast-start map of the BADGERS repo (products, profiles, specialists, config release, UI) with first-day setup. Use when a developer is new to the codebase, asks "where does X live", or you need context before changing anything under badgers/deployment/ or badgers/ui/.
 ---
 
 # BADGERS orientation
 
-BADGERS is a Python 3.12 / AWS CDK document-analysis system with a React UI.
+BADGERS is a Python 3.12 / AWS CDK document-analysis system with a React UI. Its standalone core product lives in `badgers/`; `badgers-eval-bench/` and `badgers-knowledge-store/` are optional add-on placeholders, not dependencies.
 Documents go through specialist Lambdas (vision or native-format) that are
 invoked by an AgentCore agent through an MCP Gateway, or directly by your code.
 
@@ -13,31 +13,31 @@ invoked by an AgentCore agent through an MCP Gateway, or directly by your code.
 
 | Profile | Definition | Adds |
 | --- | --- | --- |
-| Full | `deployment/profiles/full.json` | agent runtime, Gateway, all default-enabled specialists, UI (ECS), session memory |
-| Headless | `deployment/profiles/headless.json` | authenticated agent API, curated packs, durable workflow runner, operation ledger; no UI/ECS |
-| Specialists | `deployment/profiles/specialists.json` | selected Lambda packs only; no agent, Gateway, UI |
+| Full | `badgers/deployment/profiles/full.json` | agent runtime, Gateway, all default-enabled specialists, UI (ECS), session memory |
+| Headless | `badgers/deployment/profiles/headless.json` | authenticated agent API, curated packs, durable workflow runner, operation ledger; no UI/ECS |
+| Specialists | `badgers/deployment/profiles/specialists.json` | selected Lambda packs only; no agent, Gateway, UI |
 
-Entry points: `./deploy.sh`, `badgers-full/deploy.sh`, `badgers-headless/deploy.sh`,
-`badger-specialists/deploy.sh`. Profile resolution: `deployment/profile_resolver.py`.
-Each deployment ID is bound to one profile in `.deploy-state/`; never convert in place.
+Entry points: `./badgers/deploy.sh`, `badgers/badgers-full/deploy.sh`, `badgers/badgers-headless/deploy.sh`,
+`badgers/badger-specialists/deploy.sh`. Profile resolution: `badgers/deployment/profile_resolver.py`.
+Each deployment ID is bound to one profile in `badgers/.deploy-state/`; never convert in place.
 
 ## Where things live
 
 | Thing | Path |
 | --- | --- |
-| CDK app and stacks | `deployment/app.py`, `deployment/stacks/` |
-| Which specialists exist / are enabled | `deployment/deployment_config.json` |
-| Packs (named specialist groups) | `deployment/profiles/specialist_packs/*.json` |
-| ZIP Lambda specialists (vision, correlators) | `deployment/lambdas/code/<name>/lambda_handler.py` |
-| Container specialists (native PDF/DOCX/PPTX/XLSX, enhancer) | `deployment/lambdas/containers/<name>/` |
-| Shared framework (Foundation layer) | `deployment/badgers-foundation/foundation/` |
-| Runtime config released to S3 | `deployment/s3_files/` (manifests, schemas, prompts, workflows, routing_policies, contracts, workflow_metadata) |
-| Agent runtime | `deployment/runtime/agent/main-websocket.py` |
-| Structural-output vocabulary and XSDs | `schemas/` |
-| Python tests | `deployment/tests/` |
-| UI client / Express server / route test | `ui/src/`, `ui/server/routes/`, `ui/server/routes/core.test.js` |
-| Static business/developer visual guides | `docs/html/visuals/` (`index.html`, `lifecycle.html`, shared `visuals.css` and `visuals.js`) |
-| Deeper docs | `deployment/DEPLOYMENT_README.md`, `deployment/lambdas/LAMBDA_SPECIALISTS.md`, `deployment/s3_files/prompts/PROMPTING_SYSTEM_README.md`, `ui/UI_README.md` |
+| CDK app and stacks | `badgers/deployment/app.py`, `badgers/deployment/stacks/` |
+| Which specialists exist / are enabled | `badgers/deployment/deployment_config.json` |
+| Packs (named specialist groups) | `badgers/deployment/profiles/specialist_packs/*.json` |
+| ZIP Lambda specialists (vision, correlators) | `badgers/deployment/lambdas/code/<name>/lambda_handler.py` |
+| Container specialists (native PDF/DOCX/PPTX/XLSX, enhancer) | `badgers/deployment/lambdas/containers/<name>/` |
+| Shared framework (Foundation layer) | `badgers/deployment/badgers-foundation/foundation/` |
+| Runtime config released to S3 | `badgers/deployment/s3_files/` (manifests, schemas, prompts, workflows, routing_policies, contracts, workflow_metadata) |
+| Agent runtime | `badgers/deployment/runtime/agent/main-websocket.py` |
+| Structural-output vocabulary and XSDs | `badgers/schemas/` |
+| Python tests | `badgers/deployment/tests/` |
+| UI client / Express server / route test | `badgers/ui/src/`, `badgers/ui/server/routes/`, `badgers/ui/server/routes/core.test.js` |
+| Static business/developer visual guides | `badgers/docs/html/visuals/` (`index.html`, `lifecycle.html`, shared `visuals.css` and `visuals.js`) |
+| Deeper docs | `badgers/deployment/DEPLOYMENT_README.md`, `badgers/deployment/lambdas/LAMBDA_SPECIALISTS.md`, `badgers/deployment/s3_files/prompts/PROMPTING_SYSTEM_README.md`, `badgers/ui/UI_README.md` |
 
 ## Concepts that surprise newcomers
 
@@ -49,7 +49,7 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   are redeployed. This is not a Git release.
 - **Native evidence is typed and validated.** PDF, DOCX, PPTX, and XLSX emit the
   namespaced canonical content tree plus a strict source-specific evidence
-  extension. `schemas/schema-registry.json` and `SCHEMA_ALIGNMENT.md` define
+  extension. `badgers/schemas/schema-registry.json` and `SCHEMA_ALIGNMENT.md` define
   the import graph and boundary: native facts have no wildcard escape hatch;
   model outputs stay attributable supporting evidence in the deliberate open
   slots. A processor must validate the combined XML before saying it is valid.
@@ -76,7 +76,7 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   every language, while its English Markov check is Latin-only. Repeated garbled lines
   are routing evidence, never a replacement for the source text.
 - **Visual-guide documentation has two role-specific paths.** The static guides
-  under `docs/html/visuals/` share a Business / Developer role switch. Keep
+  under `badgers/docs/html/visuals/` share a Business / Developer role switch. Keep
   both paths coherent when changing a guide; use the shared CSS and JavaScript
   rather than embedding a new page-specific visual system. The lifecycle guide
   is the richer example: it includes PDF, DOCX, PPTX, and XLSX scenarios,
@@ -118,7 +118,7 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   leave hidden slides unread, without a spine, and skip notes; the plan's `deck` block and each spine record the
   counts. Artifacts (spines, plan, `pptx-analysis.json`, every visible picture's original bytes, the profile) are written
   under `documents/{owner}/{job}/pptx/{digest}/`, or the operation prefix. `pptx_processor` has a model, so it is part of
-  the model mapping (`./deploy.sh models map resolve` then `confirm` when step 3 says the mapping does not cover it).
+  the model mapping (`./badgers/deploy.sh models map resolve` then `confirm` when step 3 says the mapping does not cover it).
 - **Reports for PPTX.** `native_pptx` is a `processing_mode` the report and finalizer accept (the enums in both schemas
   and manifests must list it). The report shows a deck's pictures, notice and profile through the workbook fields
   (`workbook_pictures`, `workbook_picture_summary`, `processing_profile`), adds `deck_summary` to the overview and
@@ -137,13 +137,13 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   `mark_failed`, so no handler needs code. `run_profile.steps[].usage` and `model_totals` carry it into
   the report. A specialist that calls Bedrock another way must call `call_log.record` itself (the xlsx
   step does). The orchestrating agent is not a specialist: its model turns and tool calls are rebuilt
-  by `ui/server/agentTrace.js` from the `aws/spans` trace (Logs Insights, allowlisted fields only,
+  by `badgers/ui/server/agentTrace.js` from the `aws/spans` trace (Logs Insights, allowlisted fields only,
   never prompts) at `GET /api/reports/:id/agent-trace`, stored as `agent-trace.json` in the report folder
   once complete, and injected into the downloaded report at the `AGENT_TRACE_MARKER`.
 - **LLM Cost is an estimate computed at read time, never stored.** Recorded tokens times the registry's
   `price_in`/`price_out` (per million tokens), per model. `call_log.summary()` adds `by_model` (exact tokens per model
   across every call) and `_page_audit` carries each step's `usage`, so a page's cost is the sum of its audit rows. The
-  maths lives twice and must agree: `ui/server/llmCost.js` (Reports page, and the agent timeline added to the download)
+  maths lives twice and must agree: `badgers/ui/server/llmCost.js` (Reports page, and the agent timeline added to the download)
   and `html_report_specialist/llm_cost.py` (the report built in the Lambda, which reads
   `config/model_registry.json` itself). A step that calls no model is `$0.00`; a model with no price is listed as unpriced
   and the figure gets a "+", never counted as free; a report from before usage was stored shows "—". `GET
@@ -168,12 +168,12 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
   continues after a client disconnect. `Chat.jsx` shows a "Connection lost" notice; `core.js` breaks paragraphs between
   agent turns.
 - **The run timeline is honest about idle time.** The report builder's run clock starts at the earliest step and removes
-  gaps over five minutes; `ui/server/timeline.js` builds the lanes/phases model (re-exported by `src/timeline.js`) and
-  `ui/server/agentTrace.js` merges every chat message's trace of the job (`trace_version` 2).
+  gaps over five minutes; `badgers/ui/server/timeline.js` builds the lanes/phases model (re-exported by `src/timeline.js`) and
+  `badgers/ui/server/agentTrace.js` merges every chat message's trace of the job (`trace_version` 2).
 - **Workbook artifacts are durable.** `workbook-analysis.json`, the content tree and `pictures/` go to
   `documents/{owner}/{job}/xlsx/{digest}/` (the folder Delete job clears), not `temp/`, which the
   bucket empties after a day. The owner key and safe job id must match `document_finalizer`,
-  `html_report_specialist` and `ui/server/routes/core.js`. The result's `artifact_location` says
+  `html_report_specialist` and `badgers/ui/server/routes/core.js`. The result's `artifact_location` says
   `durable`, `operation` or `temporary`.
 - **Branch status.** `release/6.0.0-beta` work is a private candidate; the
   customer release is a Git tag (see `RELEASE_GUIDE.md`).
@@ -181,7 +181,8 @@ Each deployment ID is bound to one profile in `.deploy-state/`; never convert in
 ## First-day setup
 
 ```bash
-uv sync                      # from repo root; installs the pinned CDK + test deps
+cd badgers
+uv sync                      # installs the pinned CDK + test deps
 cd deployment
 PYTHONPATH="$PWD/.." uv run pytest -q tests
 cd ../ui && npm install && npm test

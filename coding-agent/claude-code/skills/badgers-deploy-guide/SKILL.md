@@ -5,7 +5,7 @@ description: Maps a BADGERS change to the deploy.sh steps it needs, and sets saf
 
 # Deploy guide
 
-**Never run `./deploy.sh`, `cdk deploy`, or push images unless the developer
+**Never run `./badgers/deploy.sh`, `cdk deploy`, or push images unless the developer
 explicitly asks.** A local `cdk synth` is not authorization.
 
 **Ask first what is already deployed** (which commit or change was last
@@ -13,7 +13,7 @@ deployed), then list only the steps for what is pending. Redeploying
 the foundation layer and every specialist for a small UI change is the classic mistake.
 If you cannot ask, state your assumption.
 
-## Steps (`./deploy.sh`, menu numbers)
+## Steps (`./badgers/deploy.sh`, menu numbers)
 
 | # | Step | Needed when |
 | --- | --- | --- |
@@ -22,8 +22,8 @@ If you cannot ask, state your assumption.
 | 3 | Upload prompts, manifests, schemas (creates configuration release) | anything under `s3_files/` changed |
 | 4 | Specialist Lambdas | handler code, containers, or the pinned release/layer changed |
 | 5 | Gateway | tool schemas / gateway targets changed |
-| 6 | Runtime (build, push, deploy) | `deployment/runtime/` agent code or agent config changed; usually not needed otherwise |
-| 7 | UI: build and push image | `ui/` changed |
+| 6 | Runtime (build, push, deploy) | `badgers/deployment/runtime/` agent code or agent config changed; usually not needed otherwise |
+| 7 | UI: build and push image | `badgers/ui/` changed |
 | 8 | UI: deploy ECS | after step 7 |
 | 9 | Full deploy (all applicable) | first deployment of an ID |
 
@@ -86,24 +86,24 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
 - Xlsx Vision limits (`max_visual_objects`, `vision_concurrency`, `vision_call_timeout_seconds`,
   `vision_max_attempts`, `vision_time_reserve_seconds` in `manifests/xlsx_processor.json`): 3, then 4, 5, 6.
   The same five settings, and `exclude_hidden_slides` / `exclude_slide_notes`, live in `manifests/pptx_processor.json`.
-- PPTX processor or report Lambda code only: 4. Report reader (`ui/`): 7, then 8. Anything under `s3_files/` (manifest,
+- PPTX processor or report Lambda code only: 4. Report reader (`badgers/ui/`): 7, then 8. Anything under `s3_files/` (manifest,
   prompts, schemas, the agent prompt): 3, then 4, 5, 6.
 - Step 3 stops with `The saved model mapping does not cover: NAME`: a specialist gained a model after the mapping
-  was saved. Run `./deploy.sh models map resolve --state .deploy-state/<ID>.json --profile <product>` and then
+  was saved. Run `./badgers/deploy.sh models map resolve --state badgers/.deploy-state/<ID>.json --profile <product>` and then
   `confirm` (both only change the saved state), then step 3 again.
 
 ## State and profiles
 
-- Progress is persisted per deployment in `.deploy-state/<DEPLOYMENT_ID>.json`;
+- Progress is persisted per deployment in `badgers/.deploy-state/<DEPLOYMENT_ID>.json`;
   resume re-runs only incomplete steps. Do not hand-edit it.
 - Each deployment ID is bound to one product (Full, Headless, Specialists).
   To change product, use a new ID.
-- Profile entry points: `./deploy.sh [full|headless|specialists]`, or
-  `badgers-full/deploy.sh`, `badgers-headless/deploy.sh`, `badger-specialists/deploy.sh`.
-- Non-interactive: `./deploy.sh headless 9`. `destroy.sh` and `cleanup-stack.sh`
+- Profile entry points: `./badgers/deploy.sh [full|headless|specialists]`, or
+  `badgers/badgers-full/deploy.sh`, `badgers/badgers-headless/deploy.sh`, `badgers/badger-specialists/deploy.sh`.
+- Non-interactive: `./badgers/deploy.sh headless 9`. `destroy.sh` and `cleanup-stack.sh`
   are destructive; always confirm the deployment ID and account with the developer first.
 
 ## Safe things to run without asking
 
 `uv run cdk synth`, `uv run cdk diff` (read-only, needs credentials),
-`python deployment/profile_resolver.py <profile>`, and the test suite.
+`python badgers/deployment/profile_resolver.py <profile>`, and the test suite.
