@@ -2,24 +2,28 @@
 
 ## Project Structure & Module Organization
 
-BADGERS is a Python/CDK document-analysis application with a React UI.
+This repository is becoming a BADGERS monorepo. The current standalone Python/CDK
+document-analysis application with its React UI is the `badgers/` child project.
 
-- `deployment/` contains CDK stacks, profile resolution, deployment scripts,
+- `badgers/deployment/` contains CDK stacks, profile resolution, deployment scripts,
   Lambda code, runtime code, and deployment tests.
-- `deployment/lambdas/code/` holds ZIP-based Lambda specialists;
-  `deployment/lambdas/containers/` holds container specialists.
-- `deployment/s3_files/` contains versioned runtime configuration: schemas,
+- `badgers/deployment/lambdas/code/` holds ZIP-based Lambda specialists;
+  `badgers/deployment/lambdas/containers/` holds container specialists.
+- `badgers/deployment/s3_files/` contains versioned runtime configuration: schemas,
   manifests, prompts, workflows, routing policies, and contracts.
-- `deployment/profiles/` defines Full, Headless, and Specialists products plus
+- `badgers/deployment/profiles/` defines Full, Headless, and Specialists products plus
   reusable specialist packs.
-- `ui/` contains the Vite/React client and Express server.
-- `deployment/tests/` contains Python tests; UI route tests live at
-  `ui/server/routes/core.test.js`.
+- `badgers/ui/` contains the Vite/React client and Express server.
+- `badgers/deployment/tests/` contains Python tests; UI route tests live at
+  `badgers/ui/server/routes/core.test.js`.
+- `badgers-eval-bench/` and `badgers-knowledge-store/` are optional add-on
+  placeholders; they are not current dependencies of `badgers/`.
+- `contracts/` is reserved for versioned cross-project boundaries.
 - `.archive/` is local/reference material and is intentionally ignored.
 
 ## Build, Test, and Development Commands
 
-Run Python checks from `deployment/`:
+Run Python checks from `badgers/deployment/`:
 
 ```bash
 PYTHONPATH="$PWD/.." uv run pytest -q tests
@@ -32,7 +36,7 @@ Use profile-aware synthesis when validating a deployment change:
 DEPLOYMENT_ID=dev STACK_SUFFIX=a1b BADGERS_PROFILE=headless uv run cdk synth
 ```
 
-Run UI checks from `ui/`:
+Run UI checks from `badgers/ui/`:
 
 ```bash
 npm test
@@ -40,7 +44,7 @@ npm run build
 npm run dev
 ```
 
-Use `./deploy.sh` for guided deployments. Do not treat a local CDK synth as
+Use `badgers/deploy.sh` for guided deployments. Do not treat a local CDK synth as
 authorization to deploy or push container images.
 
 ## Coding Style & Naming Conventions
@@ -55,7 +59,7 @@ construct classes. JavaScript/React follows the existing ES module style:
 
 Name Python tests `test_*.py`; add focused coverage for profile resolution,
 release staging, routing, and error paths when changing deployments. Configuration
-under `deployment/s3_files/` is release-pinned: update its matching schema,
+under `badgers/deployment/s3_files/` is release-pinned: update its matching schema,
 manifest, prompts, and tests together. Never commit generated `.archive`,
 `cdk.out`, layers, scan reports, credentials, or staged container dependencies.
 

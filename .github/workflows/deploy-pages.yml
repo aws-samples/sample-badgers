@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - docs/html/**
+      - badgers/docs/html/**
       - .github/workflows/deploy-pages.yml
   workflow_dispatch:
 
@@ -31,7 +31,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
-          path: docs/html
+          path: badgers/docs/html
 
   deploy:
     needs: build
