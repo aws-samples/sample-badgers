@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Install, verify, or compare the BADGERS coding-agent files.
+"""Install, verify, or compare the BADGERS coding-agent-resources files.
 
-coding-agent/ is the committed source of truth. Each coding agent reads its files
+coding-agent-resources/ is the committed source of truth. Each coding agent reads its files
 from a dot-directory or repo location that git ignores, so this script copies them
 into place.
 
-    python coding-agent/install.py                  # install every agent
-    python coding-agent/install.py kiro codex       # install selected agents
-    python coding-agent/install.py --check          # installed copies match source? (exit 1 if not)
-    python coding-agent/install.py --parity         # skills identical across agents? (exit 1 if not)
-    python coding-agent/install.py --dry-run
+    python coding-agent-resources/install.py                  # install every agent
+    python coding-agent-resources/install.py kiro codex       # install selected agents
+    python coding-agent-resources/install.py --check          # installed copies match source? (exit 1 if not)
+    python coding-agent-resources/install.py --parity         # skills identical across agents? (exit 1 if not)
+    python coding-agent-resources/install.py --dry-run
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
-# agent -> list of (source under coding-agent/, destination under repo root)
+# agent -> list of (source under coding-agent-resources/, destination under repo root)
 MAPPINGS: dict[str, list[tuple[str, str]]] = {
     "claude-code": [
         ("claude-code/CLAUDE.md", "CLAUDE.md"),

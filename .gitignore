@@ -112,8 +112,8 @@ badgers/deployment/custom_specialists/*
 # Locally generated presentation artifacts are retained only in .archive/.
 badgers/docs/presentations/
 
-# Coding-agent files installed from coding-agent/ by coding-agent/install.py.
-# The committed source of truth is coding-agent/; the root AGENTS.md is committed directly.
+# Agent files installed from coding-agent-resources/ by coding-agent-resources/install.py.
+# The committed source of truth is coding-agent-resources/; the root AGENTS.md is committed directly.
 /CLAUDE.md
 /badgers/deployment/badgers-foundation/AGENTS.md
 /badgers/deployment/lambdas/AGENTS.md

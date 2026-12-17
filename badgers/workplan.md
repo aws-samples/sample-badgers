@@ -1146,7 +1146,7 @@ personas.
    - runtime and workflow docs;
    - specialist catalog docs;
    - business/developer HTML diagrams;
-   - coding-agent skills for all three agents, if a later commit includes
+   - coding-agent-resources skills for all three agents, if a later commit includes
      behavior/profile/prompt/deploy documentation changes.
 
 ## Security, reliability, and cost guardrails
