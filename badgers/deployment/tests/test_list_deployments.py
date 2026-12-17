@@ -15,9 +15,8 @@ SCRIPT = r"""
 set -u
 DEPLOYMENT_DIR="$1"; REPO_ROOT="$2"
 STEP_KEYS=(layers_built infra_complete)
-for fn in deployment_progress list_deployments; do
-  eval "$(sed -n "/^${fn}() {/,/^}/p" "${DEPLOYMENT_DIR}/scripts/common.sh")"
-done
+source "${DEPLOYMENT_DIR}/scripts/common.sh"
+REPO_ROOT="$2"
 list_deployments
 """
 

@@ -239,6 +239,9 @@ def test_local_deployment_runner_uses_fixed_commands_and_fresh_preflight(
     class FinishedProcess:
         stdout = io.StringIO("preflight output\n")
 
+        def poll(self) -> None:
+            return None
+
         def wait(self) -> int:
             return 0
 

@@ -125,6 +125,9 @@ def test_tracking_stays_off_without_a_table(monkeypatch) -> None:
 
 @pytest.fixture()
 def report(monkeypatch):
+    import foundation
+
+    monkeypatch.setattr(foundation, "job_state", job_state)
     monkeypatch.setitem(sys.modules, "boto3", types.ModuleType("boto3"))
     try:
         import defusedxml.ElementTree  # noqa: F401

@@ -18,6 +18,7 @@ DEPLOYMENT_DIR = Path(__file__).resolve().parents[1]
 FOUNDATION_DIR = DEPLOYMENT_DIR / "badgers-foundation"
 RUNTIME_PATH = DEPLOYMENT_DIR / "runtime" / "agent" / "main-websocket.py"
 sys.path.insert(0, str(FOUNDATION_DIR))
+sys.path.insert(0, str(RUNTIME_PATH.parent))
 
 SPEC = importlib.util.spec_from_file_location("badgers_headless_runtime", RUNTIME_PATH)
 assert SPEC and SPEC.loader

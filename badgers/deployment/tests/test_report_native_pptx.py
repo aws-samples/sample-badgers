@@ -13,10 +13,15 @@ import pytest
 
 DEPLOYMENT = Path(__file__).resolve().parents[1]
 REPORT = DEPLOYMENT / "lambdas" / "code" / "html_report_specialist"
+sys.path.insert(0, str(DEPLOYMENT / "badgers-foundation"))
+from foundation import job_state as foundation_job_state  # noqa: E402
 
 
 @pytest.fixture()
 def report(monkeypatch):
+    import foundation
+
+    monkeypatch.setattr(foundation, "job_state", foundation_job_state)
     monkeypatch.setitem(sys.modules, "boto3", types.ModuleType("boto3"))
     try:
         import defusedxml.ElementTree  # noqa: F401

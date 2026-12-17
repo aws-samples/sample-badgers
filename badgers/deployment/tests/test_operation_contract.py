@@ -15,7 +15,7 @@ DEPLOYMENT_DIR = Path(__file__).resolve().parents[1]
 FOUNDATION_DIR = DEPLOYMENT_DIR / "badgers-foundation"
 sys.path.insert(0, str(FOUNDATION_DIR))
 
-from foundation import operation_contract, operation_state  # noqa: E402
+from foundation import job_state, lambda_error_handler, operation_contract, operation_state  # noqa: E402
 from foundation import s3_result_saver  # noqa: E402
 
 
@@ -528,6 +528,12 @@ def test_runner_managed_converter_pages_use_server_derived_operation_prefix(
 ) -> None:
     from importlib.util import module_from_spec, spec_from_file_location
 
+    import foundation
+
+    monkeypatch.setattr(foundation, "job_state", job_state, raising=False)
+    monkeypatch.setattr(foundation, "operation_state", operation_state, raising=False)
+    monkeypatch.setattr(foundation, "lambda_error_handler", lambda_error_handler, raising=False)
+    monkeypatch.setitem(sys.modules, "foundation.lambda_error_handler", lambda_error_handler)
     converter_path = (
         DEPLOYMENT_DIR
         / "lambdas"
@@ -581,6 +587,12 @@ def test_runner_managed_converter_reuses_existing_page_on_retry(
 ) -> None:
     from importlib.util import module_from_spec, spec_from_file_location
 
+    import foundation
+
+    monkeypatch.setattr(foundation, "job_state", job_state, raising=False)
+    monkeypatch.setattr(foundation, "operation_state", operation_state, raising=False)
+    monkeypatch.setattr(foundation, "lambda_error_handler", lambda_error_handler, raising=False)
+    monkeypatch.setitem(sys.modules, "foundation.lambda_error_handler", lambda_error_handler)
     converter_path = (
         DEPLOYMENT_DIR
         / "lambdas"
