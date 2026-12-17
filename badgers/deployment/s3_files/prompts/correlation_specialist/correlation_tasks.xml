@@ -8,8 +8,7 @@ Updated for schema_version 2.0 — hierarchical content_tree.
     <task>
         <n>Inventory specialist outputs</n>
         <description>Review each specialist output provided to you:</description>
-        <sub_task>Full_text specialist: note all element IDs, types, reading order, and verbatim text. This is your TEXT source — every word must be preserved.</sub_task>
-        <sub_task>Elements specialist: note hierarchical_level, section grouping, sub_type, and context for each element. This is your STRUCTURE source — it tells you how to nest.</sub_task>
+        <sub_task>Elements specialist: note every element ID, type, reading order, verbatim text, hierarchical_level, section grouping, sub_type, and context. This is your canonical TEXT and STRUCTURE source — every word and structural relationship must be preserved.</sub_task>
         <sub_task>Specialized specialists (chart, diagram, table): note their element IDs, extracted data structures, and any figure references. These are your ENRICHMENT sources.</sub_task>
     </task>
 

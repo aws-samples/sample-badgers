@@ -137,7 +137,7 @@ Establishes the AI's persona and professional context.
 **Example structure**:
 ```xml
 <job_role>
-    <role>You are a 'Full Text Extraction Specialist.'...</role>
+    <role>You are a 'Document Elements Specialist.'...</role>
     <job_description>
         <job_description_title>...</job_description_title>
         <job_description_summary>...</job_description_summary>
@@ -182,12 +182,12 @@ Hard constraints the model must follow.
 
 **Example content**:
 ```xml
-<full_text_rules>
+<elements_rules>
     <rule>Extract ALL text from the page, regardless of perceived importance</rule>
     <rule>Assign a unique sequential ID to every element (elem_001, elem_002, etc.)</rule>
     <rule>Do not attempt to interpret or summarize the content; extract it verbatim</rule>
     <rule>Decorative elements should be typed as "artifact" or omitted entirely</rule>
-</full_text_rules>
+</elements_rules>
 ```
 
 **Why it matters**: 🚫 Explicit rules prevent common failure modes. Rules are easier to audit and update than implicit expectations buried in prose.
@@ -249,7 +249,7 @@ All format files follow a unified structure:
 ```
 
 **Key components**:
-- `extraction_type`: Identifies the specialist type (e.g., "full_text", "table", "diagram")
+- `extraction_type`: Identifies the specialist type (e.g., "elements", "table", "diagram")
 - `<metadata>`: Contains page number, example count, and element count
 - `<elements>`: Container for all extracted elements (omitted when element_count is 0)
 - `<element>`: Individual extracted items with type-specific attributes
@@ -302,7 +302,7 @@ Defines element types and domain-specific terms.
 
 **Example**:
 ```xml
-<full_text_dictionary>
+<elements_dictionary>
     <element type="header">
         <description>Text at the top of the page, often containing titles or page numbers.
         Not to be confused with heading elements (h1-h6).</description>
@@ -313,7 +313,7 @@ Defines element types and domain-specific terms.
     <element type="artifact">
         <description>Decorative or non-meaningful content that should be ignored by screen readers</description>
     </element>
-</full_text_dictionary>
+</elements_dictionary>
 ```
 
 **Why it matters**: 📚 Explicit definitions prevent ambiguity. "Header" vs "heading" confusion is eliminated by defining both.
@@ -367,7 +367,7 @@ verbatim text, reading order, and document structure. Here's how each file contr
 
 - **� Order matters**: Identity → Context → Rules → Tasks → Format → Help → Dictionary follows a logical progression from "who you are" to "what terms mean."
 
-- **🔗 Cross-references**: Files reference each other (`refer to the <full_text_dictionary/>`) creating an interconnected instruction set.
+- **🔗 Cross-references**: Files reference each other (`refer to the <elements_dictionary/>`) creating an interconnected instruction set.
 
 - **😮‍💨 Breathing room**: "Take a deep breath" prompts encourage careful processing rather than rushing.
 
@@ -511,7 +511,7 @@ Each specialist has a manifest file in `manifests/` with this structure:
             "elements_dictionary.xml"
         ],
         "examples": { "max": 2, "images": [] },
-        "analysis_text": "full text content",
+        "analysis_text": "document elements",
         "expected_output_tokens": 6000,
         "output_extension": "xml"
     },

@@ -5,7 +5,7 @@ Updated to support hierarchical correlation pipeline.
 
 CHANGES FROM PREVIOUS:
   - Added: verbatim text extraction rule (critical)
-  - Added: elem_XXX ID scheme matching full_text specialist
+  - Added: elem_XXX ID scheme for correlation references
   - Added: inline element identification rule
   - Added: table/list structural detail rules
   - Preserved: original "don't invent elements" rule
