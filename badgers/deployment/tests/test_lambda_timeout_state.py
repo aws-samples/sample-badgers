@@ -19,9 +19,8 @@ SCRIPT = r"""
 set -u
 DEPLOYMENT_DIR="$1"; REPO_ROOT="$2"; DEPLOYMENT_ID=dep
 log_info() { echo "INFO $*"; }
-for fn in _py_path state_file get_state set_state resolve_lambda_timeout record_lambda_timeout; do
-  eval "$(sed -n "/^${fn}() {/,/^}/p" "${DEPLOYMENT_DIR}/scripts/common.sh")"
-done
+source "${DEPLOYMENT_DIR}/scripts/common.sh"
+REPO_ROOT="$2"
 """
 
 

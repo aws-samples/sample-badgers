@@ -182,7 +182,10 @@ else
   echo "ERROR: Neither python3 nor python found in PATH." >&2
   exit 1
 fi
-python3() { command ${_PYTHON_CMD} "$@" | tr -d '\r'; }
+python3() {
+  command ${_PYTHON_CMD} "$@" | tr -d '\r'
+  return "${PIPESTATUS[0]}"
+}
 
 # ── Paths ──────────────────────────────────────────────────────────────────
 # This file lives at <repo>/deployment/scripts/common.sh
