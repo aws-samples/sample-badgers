@@ -21,7 +21,7 @@ from statistics import median
 from typing import Any
 
 import boto3
-import fitz
+import pymupdf as fitz
 from lxml import etree
 from pygarble import EnsembleDetector, Strategy
 
@@ -371,8 +371,30 @@ def _json_scalar(value: Any) -> str:
     if isinstance(value, float):
         return f"{value:.6g}"
     if isinstance(value, (str, int)):
-        return str(value)
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+        return _xml_compatible_text(str(value))
+    return _xml_compatible_text(
+        json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+    )
+
+
+def _xml_compatible_text(value: str) -> str:
+    """Return XML 1.0-compatible text without losing surrounding source text.
+
+    PDF OCR layers may include C0 controls or lone surrogate code points. lxml
+    correctly rejects those values, so replace each invalid code point with the
+    Unicode replacement character rather than failing the entire document.
+    """
+    return "".join(
+        character
+        if (
+            ord(character) in (0x09, 0x0A, 0x0D)
+            or 0x20 <= ord(character) <= 0xD7FF
+            or 0xE000 <= ord(character) <= 0xFFFD
+            or 0x10000 <= ord(character) <= 0x10FFFF
+        )
+        else "\uFFFD"
+        for character in value
+    )
 
 
 def _feature(analysis: PageAnalysis, name: str, extractor: Any, default: Any) -> Any:
@@ -642,12 +664,14 @@ def _analyze_page(page: fitz.Page, page_number: int, tagged: bool) -> PageAnalys
                         "origin": _point_values(characters[0].get("origin"))
                         if characters and isinstance(characters[0], dict)
                         else None,
-                        "text": "".join(
-                            str(character.get("c") or "")
-                            for character in characters
-                            if isinstance(character, dict)
-                        )
-                        or str(span.get("text") or ""),
+                        "text": _xml_compatible_text(
+                            "".join(
+                                str(character.get("c") or "")
+                                for character in characters
+                                if isinstance(character, dict)
+                            )
+                            or str(span.get("text") or "")
+                        ),
                         "font": str(span.get("font") or ""),
                         "size": float(span.get("size") or 0),
                         "flags": int(span.get("flags") or 0),
@@ -661,7 +685,9 @@ def _analyze_page(page: fitz.Page, page_number: int, tagged: bool) -> PageAnalys
                         "characters": [
                             {
                                 "index": character_index,
-                                "value": str(character.get("c") or ""),
+                                "value": _xml_compatible_text(
+                                    str(character.get("c") or "")
+                                ),
                                 "bbox": _rect_values(character.get("bbox")),
                                 "origin": _point_values(character.get("origin")),
                                 "synthetic": bool(character.get("synthetic", False)),
@@ -681,6 +707,10 @@ def _analyze_page(page: fitz.Page, page_number: int, tagged: bool) -> PageAnalys
                 }
             )
         text = "\n".join(lines).strip()
+        xml_compatible_block_text = _xml_compatible_text(text)
+        if xml_compatible_block_text != text:
+            analysis.warnings.append("xml_invalid_characters_replaced")
+        text = xml_compatible_block_text
         if not text:
             continue
         bbox_values = block.get("bbox", (0, 0, 0, 0))
@@ -990,7 +1020,9 @@ def _build_native_spine(
     )
     metadata = etree.SubElement(root, _bct("metadata"))
     # This remains the source PDF, never a rasterized page image.
-    etree.SubElement(metadata, _bct("source_image")).text = document_path
+    etree.SubElement(metadata, _bct("source_image")).text = _xml_compatible_text(
+        document_path
+    )
     etree.SubElement(metadata, _bct("correlation_timestamp")).text = (
         datetime.now(timezone.utc).isoformat()
     )
@@ -1021,7 +1053,9 @@ def _build_native_spine(
                 "provenance": "native_pdf_text",
             },
         )
-        etree.SubElement(element, _bct("text")).text = block.text
+        etree.SubElement(element, _bct("text")).text = _xml_compatible_text(
+            block.text
+        )
 
     if analysis.image_count:
         image_element = etree.SubElement(
@@ -1123,7 +1157,7 @@ def _set_optional(element: etree._Element, **attributes: Any) -> None:
         elif isinstance(value, float):
             element.set(name, _decimal(value))
         else:
-            element.set(name, str(value))
+            element.set(name, _xml_compatible_text(str(value)))
 
 
 def _add_rect(parent: etree._Element, name: str, rect: Any) -> etree._Element:
@@ -1182,7 +1216,11 @@ def _append_page_evidence(
         page_number=str(analysis.page_number),
         tagged_structure="true" if analysis.tagged_pdf_structure else "false",
     )
-    etree.SubElement(evidence, _pdf("document_evidence_ref"), uri=document_evidence_uri)
+    etree.SubElement(
+        evidence,
+        _pdf("document_evidence_ref"),
+        uri=_xml_compatible_text(document_evidence_uri),
+    )
     geometry = etree.SubElement(
         evidence,
         _pdf("page_geometry"),
@@ -1240,13 +1278,15 @@ def _append_page_evidence(
                     _add_rect(span_node, "bbox", span["bbox"])
                     if span["origin"] is not None:
                         _add_point(span_node, "origin", span["origin"])
-                    etree.SubElement(span_node, _pdf("text")).text = span["text"]
+                    etree.SubElement(span_node, _pdf("text")).text = _xml_compatible_text(
+                        span["text"]
+                    )
                     for character in span["characters"]:
                         character_node = etree.SubElement(
                             span_node,
                             _pdf("character"),
                             index=str(character["index"]),
-                            value=character["value"],
+                            value=_xml_compatible_text(character["value"]),
                             synthetic=(
                                 "true" if character["synthetic"] else "false"
                             ),
@@ -1394,9 +1434,13 @@ def _append_page_evidence(
             )
             _add_rect(widget_node, "bbox", widget["bbox"])
             for value in widget["choice_values"]:
-                etree.SubElement(widget_node, _pdf("choice_value")).text = value
+                etree.SubElement(widget_node, _pdf("choice_value")).text = _xml_compatible_text(
+                    value
+                )
             for event, source in widget["scripts"].items():
-                etree.SubElement(widget_node, _pdf("script"), event=event).text = source
+                etree.SubElement(
+                    widget_node, _pdf("script"), event=_xml_compatible_text(event)
+                ).text = _xml_compatible_text(source)
 
     if analysis.fonts:
         fonts = etree.SubElement(evidence, _pdf("fonts"))
@@ -1432,7 +1476,7 @@ def _append_page_evidence(
     if analysis.warnings:
         warnings = etree.SubElement(evidence, _pdf("extraction_warnings"))
         for warning in sorted(set(analysis.warnings)):
-            etree.SubElement(warnings, _pdf("warning")).text = warning
+            etree.SubElement(warnings, _pdf("warning")).text = _xml_compatible_text(warning)
 
 
 def _build_document_evidence_xml(document: dict[str, Any]) -> str:
@@ -1440,7 +1484,7 @@ def _build_document_evidence_xml(document: dict[str, Any]) -> str:
         _pdf("document_evidence"),
         nsmap={"pdf": _PDF_EVIDENCE_NS},
         schema_version="badgers-pdf-native-evidence/v1",
-        source_document=str(document["source_document"]),
+        source_document=_xml_compatible_text(str(document["source_document"])),
     )
     properties = etree.SubElement(
         root,
@@ -1468,7 +1512,9 @@ def _build_document_evidence_xml(document: dict[str, Any]) -> str:
         ):
             value = document["metadata"].get(source_name)
             if value not in (None, ""):
-                etree.SubElement(metadata, _pdf(xml_name)).text = str(value)
+                etree.SubElement(metadata, _pdf(xml_name)).text = _xml_compatible_text(
+                    str(value)
+                )
     if document["mark_info"]:
         mark_info = etree.SubElement(properties, _pdf("mark_info"))
         _set_optional(
@@ -1502,7 +1548,7 @@ def _build_document_evidence_xml(document: dict[str, Any]) -> str:
                 outlines,
                 _pdf("outline"),
                 level=str(max(int(level), 1)),
-                title=str(title or ""),
+                title=_xml_compatible_text(str(title or "")),
             )
             _set_optional(
                 outline,
@@ -1532,7 +1578,9 @@ def _build_document_evidence_xml(document: dict[str, Any]) -> str:
     if document["embedded_files"]:
         files = etree.SubElement(root, _pdf("embedded_files"))
         for item in document["embedded_files"]:
-            file_node = etree.SubElement(files, _pdf("embedded_file"), name=item["name"])
+            file_node = etree.SubElement(
+                files, _pdf("embedded_file"), name=_xml_compatible_text(item["name"])
+            )
             info = item["info"]
             _set_optional(
                 file_node,
@@ -1562,7 +1610,7 @@ def _build_document_evidence_xml(document: dict[str, Any]) -> str:
     if document["warnings"]:
         warnings = etree.SubElement(root, _pdf("extraction_warnings"))
         for warning in sorted(set(document["warnings"])):
-            etree.SubElement(warnings, _pdf("warning")).text = warning
+            etree.SubElement(warnings, _pdf("warning")).text = _xml_compatible_text(warning)
     return etree.tostring(
         root, encoding="utf-8", xml_declaration=True, pretty_print=True
     ).decode("utf-8")

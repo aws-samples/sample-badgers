@@ -1,4 +1,4 @@
-import fitz
+import pymupdf as fitz
 from lxml import etree
 from pathlib import Path
 
@@ -50,6 +50,65 @@ def test_native_spine_validation_rejects_entity_declaration(native_pdf):
     </unified_document>"""
 
     assert native_pdf._validate_native_spine(malicious_xml, 1) is False
+
+
+def test_native_spine_replaces_xml_invalid_ocr_control_characters(native_pdf):
+    analysis = native_pdf.PageAnalysis(page_number=1)
+    analysis.text_blocks.append(
+        native_pdf.TextBlock(
+            text="Valid\x00 OCR text",
+            bbox=(0.0, 0.0, 100.0, 20.0),
+            font_size=11.0,
+            order=0,
+            lines=[
+                {
+                    "index": 0,
+                    "bbox": (0.0, 0.0, 100.0, 20.0),
+                    "writing_mode": 0,
+                    "direction": (1.0, 0.0),
+                    "spans": [
+                        {
+                            "index": 0,
+                            "character_count": 1,
+                            "font": "OCR",
+                            "size": 11.0,
+                            "flags": 0,
+                            "bidi": 0,
+                            "char_flags": 0,
+                            "color": "#000000",
+                            "alpha": 255,
+                            "ascender": 1.0,
+                            "descender": -0.2,
+                            "bbox": (0.0, 0.0, 100.0, 20.0),
+                            "origin": (0.0, 10.0),
+                            "text": "\x00",
+                            "characters": [
+                                {
+                                    "index": 0,
+                                    "value": "\x00",
+                                    "bbox": (0.0, 0.0, 1.0, 1.0),
+                                    "origin": (0.0, 10.0),
+                                    "synthetic": False,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+        )
+    )
+
+    xml = native_pdf._build_native_spine(
+        analysis=analysis,
+        document_path="s3://source/ocr.pdf",
+        session_id="test",
+        route="hybrid",
+        decision={},
+    )
+
+    assert "\x00" not in xml
+    assert "\uFFFD" in xml
+    assert native_pdf._validate_native_spine(xml, 1)
 
 
 def test_semantic_visual_reference_routes_to_hybrid(native_pdf):
