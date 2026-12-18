@@ -1,5 +1,6 @@
 (() => {
-  const sourcePath = "../../../schemas/badgers-content-tree.xsd";
+  const schemaDirectory = "../../../schemas/";
+  const sourcePath = schemaDirectory + "badgers-content-tree.xsd";
   const filter = document.getElementById("xsd-filter");
   const status = document.getElementById("xsd-status");
   const indexHost = document.getElementById("xsd-index-list");
@@ -163,24 +164,21 @@
   }
 
   async function load() {
-    let text;
-    let sourceKind;
-    try {
-      const response = await fetch(sourcePath, { cache: "no-store" });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      text = await response.text();
-      sourceKind = "the repository XSD";
-    } catch {
-      text = badgersXsdSnapshot;
-      sourceKind = "the bundled schema snapshot";
-      if (location.protocol !== "file:") {
-        // GitHub Pages publishes the guides without the repository's schemas directory.
-        const releaseSchemas = "https://github.com/aws-samples/sample-badgers/blob/v6.0.0/badgers/schemas/";
-        document.querySelectorAll('a[href^="../../../schemas/"]').forEach(link => {
-          const filename = link.getAttribute("href").split("/").pop();
-          link.href = releaseSchemas + encodeURIComponent(filename);
-        });
-        document.querySelector(".xsd-fallback").hidden = true;
+    let text = badgersXsdSnapshot;
+    let sourceKind = "the bundled schema snapshot";
+    const fromDisk = location.protocol === "file:";
+    let useCheckoutFiles = fromDisk && location.pathname.endsWith("/docs/html/visuals/xsd-explorer.html");
+    const published = new URL(document.querySelector('link[rel="canonical"]').href);
+    if (!fromDisk && (location.origin !== published.origin || location.pathname !== published.pathname)) {
+      try {
+        const response = await fetch(sourcePath, { cache: "no-store" });
+        if (response.ok) {
+          text = await response.text();
+          sourceKind = "the repository XSD";
+          useCheckoutFiles = true;
+        }
+      } catch {
+        // A docs-only mirror can still display the bundled snapshot.
       }
     }
     if (!text) {
@@ -193,6 +191,14 @@
       status.textContent = "The XSD source could not be parsed.";
       declaration.textContent = `Could not read a schema declaration from ${sourceKind}.`;
       return;
+    }
+    if (useCheckoutFiles) {
+      document.querySelectorAll("a[data-schema-file]").forEach(link => {
+        link.href = schemaDirectory + encodeURIComponent(link.dataset.schemaFile);
+      });
+      const rawViewer = document.querySelector(".xsd-fallback");
+      rawViewer.querySelector("iframe").src = sourcePath;
+      rawViewer.hidden = false;
     }
     state.text = text;
     state.declarations = buildDeclarationMap(parsed.documentElement);

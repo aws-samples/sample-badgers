@@ -4,6 +4,9 @@ This repository is a workspace for independently deployable BADGERS
 products. The standalone document-understanding product lives in
 [`badgers/`](badgers/README.md).
 
+Explore document analysis use cases, deployment options, and interactive
+architecture guides in the [BADGERS documentation](https://aws-samples.github.io/sample-badgers/).
+
 Top-level projects:
 
 - `badgers/` — the core BADGERS product.

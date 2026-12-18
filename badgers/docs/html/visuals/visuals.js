@@ -13,12 +13,13 @@
     "spine-explorer": "Canonical spine explorer",
     "xsd-explorer": "Content-tree XSD explorer",
     "headless-timeline": "Headless request timeline",
+    "headless-supervisor-details-agent": "Headless document supervision",
     "artifact-lineage": "Artifact lineage explorer",
     "config-release": "Configuration release flow"
   };
   const PATHS = {
     business: ["product-choice", "product-workflows", "lifecycle", "capability-matrix", "tenant-isolation", "failure-recovery"],
-    developer: ["product-choice", "capability-matrix", "product-workflows", "specialist-composition", "lifecycle", "spine-explorer", "xsd-explorer", "headless-timeline", "artifact-lineage", "config-release", "tenant-isolation", "failure-recovery"]
+    developer: ["product-choice", "capability-matrix", "product-workflows", "specialist-composition", "lifecycle", "spine-explorer", "xsd-explorer", "headless-timeline", "headless-supervisor-details-agent", "artifact-lineage", "config-release", "tenant-isolation", "failure-recovery"]
   };
 
   // ---------- role ----------
