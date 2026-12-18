@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://aws-samples.github.io/sample-badgers/</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/60-second.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/business/</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/developer/</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/product-choice.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/product-workflows.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/lifecycle.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/capability-matrix.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/specialist-composition.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/spine-explorer.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/xsd-explorer.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/headless-timeline.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/headless-supervisor-details-agent.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/artifact-lineage.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/config-release.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/tenant-isolation.html</loc></url>
+  <url><loc>https://aws-samples.github.io/sample-badgers/visuals/failure-recovery.html</loc></url>
+</urlset>
