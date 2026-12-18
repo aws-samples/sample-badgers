@@ -1,6 +1,5 @@
 (() => {
   const sourcePath = "../../../schemas/badgers-content-tree.xsd";
-  const snapshot = document.getElementById("xsd-source-snapshot")?.textContent.trim() || "";
   const filter = document.getElementById("xsd-filter");
   const status = document.getElementById("xsd-status");
   const indexHost = document.getElementById("xsd-index-list");
@@ -164,24 +163,35 @@
   }
 
   async function load() {
-    let text = snapshot;
-    let sourceKind = "the checked-in local snapshot";
+    let text;
+    let sourceKind;
     try {
       const response = await fetch(sourcePath, { cache: "no-store" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       text = await response.text();
       sourceKind = "the repository XSD";
-    } catch (error) {
-      sourceKind = "the checked-in local snapshot (direct-file mode)";
+    } catch {
+      text = badgersXsdSnapshot;
+      sourceKind = "the bundled schema snapshot";
+      if (location.protocol !== "file:") {
+        // GitHub Pages publishes the guides without the repository's schemas directory.
+        const releaseSchemas = "https://github.com/aws-samples/sample-badgers/blob/v6.0.0/badgers/schemas/";
+        document.querySelectorAll('a[href^="../../../schemas/"]').forEach(link => {
+          const filename = link.getAttribute("href").split("/").pop();
+          link.href = releaseSchemas + encodeURIComponent(filename);
+        });
+        document.querySelector(".xsd-fallback").hidden = true;
+      }
     }
     if (!text) {
       status.textContent = "No XSD source is available.";
       return;
     }
     const parsed = new DOMParser().parseFromString(text, "application/xml");
-    if (parsed.querySelector("parsererror")) {
+    if (parsed.doctype || parsed.documentElement.localName !== "schema" ||
+        parsed.documentElement.namespaceURI !== "http://www.w3.org/2001/XMLSchema") {
       status.textContent = "The XSD source could not be parsed.";
-      declaration.textContent = "The local XSD snapshot is malformed.";
+      declaration.textContent = `Could not read a schema declaration from ${sourceKind}.`;
       return;
     }
     state.text = text;

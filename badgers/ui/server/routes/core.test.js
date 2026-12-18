@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { after } from 'node:test';
@@ -8,6 +8,7 @@ import { S3Client } from '@aws-sdk/client-s3';
 import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { chatRequestFingerprint, mountCoreRoutes, parseEnabledTools, parseTurnId } from './core.js';
+import { mountAdminRoutes } from './admin.js';
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'badgers-core-routes-'));
 process.env.CHAT_LOGS_DIR = join(tempRoot, 'chat_sessions');
@@ -63,6 +64,11 @@ test('chat transcript routes are scoped to the authenticated caller', async () =
     assert.equal(list.statusCode, 200);
     assert.deepEqual(list.body, ['alice-session']);
 
+    const ownRead = await invoke('GET /api/chat-sessions/:sid', {
+        user: { sub: 'alice-sub' }, params: { sid: 'alice-session' },
+    });
+    assert.deepEqual(ownRead.body, { content: 'alice private transcript\n' });
+
     const foreignRead = await invoke('GET /api/chat-sessions/:sid', {
         user: { sub: 'alice-sub' },
         params: { sid: 'bob-session' },
@@ -76,6 +82,44 @@ test('chat transcript routes are scoped to the authenticated caller', async () =
     });
     assert.equal(foreignTrace.statusCode, 404);
     assert.deepEqual(foreignTrace.body, { error: 'Session not found' });
+});
+
+test('chat lists and reads regular transcript files only', async t => {
+    const user = { sub: 'transcript-test' };
+    const dir = join(process.env.CHAT_LOGS_DIR, ownerDir(user.sub));
+    mkdirSync(dir, { recursive: true });
+    const regular = join(dir, 'original.log');
+    writeFileSync(regular, 'fixture');
+    try { symlinkSync(regular, join(dir, 'alias.log')); }
+    catch (error) { if (error.code === 'EPERM') return t.skip('symlinks unavailable'); throw error; }
+    const list = await invoke('GET /api/chat-sessions', { user });
+    assert.deepEqual(list.body, ['original']);
+    const alias = await invoke('GET /api/chat-sessions/:sid', { user, params: { sid: 'alias' } });
+    assert.equal(alias.statusCode, 403);
+});
+
+test('admin config GET and PUT select existing JSON entries from the same listing', async () => {
+    const dir = join(tempRoot, 'deployment', 's3_files', 'admin-test');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'settings.json'), '{"version":1}');
+    writeFileSync(join(dir, 'notes.txt'), 'fixture');
+    const handlers = new Map();
+    const register = (path, ...middleware) => handlers.set(path, middleware.at(-1));
+    mountAdminRoutes({ get: register, use: register, put() {}, post() {} }, tempRoot);
+    const listing = response();
+    await handlers.get('/api/s3-configs')({}, listing);
+    assert.ok(listing.body.includes('admin-test/settings.json'));
+    assert.ok(!listing.body.includes('admin-test/notes.txt'));
+    const request = async (method, path, body = {}) => {
+        const res = response();
+        await handlers.get('/api/s3-configs/')({ method, path, body }, res);
+        return res;
+    };
+    assert.equal((await request('PUT', '/admin-test/settings.json', { content: { version: 2 } })).statusCode, 200);
+    assert.deepEqual((await request('GET', '/admin-test/settings.json')).body.content, { version: 2 });
+    assert.equal((await request('PUT', '/admin-test/notes.txt')).statusCode, 404);
+    assert.equal((await request('GET', '/%')).statusCode, 400);
+    assert.equal(readFileSync(join(dir, 'notes.txt'), 'utf8'), 'fixture');
 });
 
 test('specialist editor lists and edits wizard-created Inline Lambda specialists', async () => {

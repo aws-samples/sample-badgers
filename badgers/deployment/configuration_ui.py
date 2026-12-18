@@ -711,9 +711,9 @@ def check_model_availability(repo_root: Path, payload: dict[str, Any]) -> dict[s
                 clients=model_discovery._make_clients(region),
                 probe=not bool(payload.get("catalog_only")),
             )
+            model_discovery.save_availability(repo_root, result)
         except (model_discovery.DiscoveryError, model_discovery.RegistryError) as error:
             raise UIError(str(error)) from error
-        model_discovery.save_availability(repo_root, result)
     finally:
         _MODEL_CHECK_LOCK.release()
     return models_overview(repo_root, region)
@@ -1063,7 +1063,7 @@ def save_pack(repo_root: Path, payload: dict[str, Any]) -> list[dict[str, Any]]:
     name = str(payload.get("name") or "")
     description = str(payload.get("description") or "")
     members = _list_of_strings(payload.get("specialists", []), "specialists")
-    path = specialist_selection.PACKS_DIR / f"{name}.json"
+    path = specialist_selection.pack_path(name)
     version = 1
     if path.is_file():
         version = int(json.loads(path.read_text(encoding="utf-8")).get("version", 0)) + 1

@@ -1196,12 +1196,14 @@ appropriate to the changed product.
 ```bash
 cd deployment
 PYTHONPATH="$PWD/.." uv run pytest -q tests
-DEPLOYMENT_ID=dev STACK_SUFFIX=a1b BADGERS_PROFILE=headless uv run cdk synth
 
 cd ../ui
 npm test
 npm run build
 ```
+
+For the Headless synth, stage the local profile and supply its configuration
+release hash as shown in [Validate a Headless profile change](deployment/profiles/README.md#validate-a-headless-profile-change).
 
 Additional required tests:
 

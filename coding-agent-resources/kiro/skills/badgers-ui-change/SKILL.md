@@ -23,9 +23,10 @@ npm run build    # vite build; must pass before commit
 - ES modules, `camelCase` functions, `PascalCase` components.
 - Components in `badgers/ui/src/components/`, hooks in `badgers/ui/src/hooks/`; API calls go through
   `authFetch.js` so auth headers are applied.
-- Server routes are tested in `server/routes/core.test.js`; add a case there when you
-  change `core.js` behavior. Other routes have no test file yet, so test by hand
-  and say so.
+- `server/routes/core.test.js` covers core routes and the admin S3 Configs API.
+  Use `chatLogDir` and `transcriptPath` for caller-owned transcripts and trace lookups.
+  For S3 Configs, keep GET and PUT limited to existing JSON files found under
+  `deployment/s3_files/`. Cover regular files, symbolic links, and missing entries.
 - `badgers/ui/config/` holds UI-side configuration (for example `pricing_config.json`).
   Keep it in step with specialists/models when those change.
 - UI that displays specialist output depends on the output contract in `badgers/schemas/`;

@@ -76,14 +76,16 @@ steps pass that release prefix to specialist functions, Gateway schemas, and
 the agent runtime. Re-run dependent deployment steps after a configuration
 release changes so their pinned prefix advances together.
 
-This is a **configuration release**, not a Git release: it is private to one
-deployment and pins runtime configuration. A customer source release is an
-immutable Git tag such as `v5.0.2`; the future 6.0 beta tag must be explicitly
-approved before publication. See [Release terminology](../../RELEASE_GUIDE.md#release-terminology).
+A configuration release pins runtime configuration for one deployment. A source
+release identifies the project code with a Git tag such as `v6.0.0`.
+See [Release terminology](../../RELEASE_GUIDE.md#release-terminology).
 
 Specialist packs live under `specialist_packs/`. A pack is a named, ordered
-selection of existing specialists. The resolver validates that each selected
-specialist exists and is enabled in the current deployment configuration.
+selection of existing specialists. When creating or editing a pack in the CLI
+or local planner, use lowercase ASCII letters, digits, and hyphens for its name.
+For example, `tables-and-forms` selects `specialist_packs/tables-and-forms.json`.
+Store the JSON file directly in that directory. The pack picker omits symbolic
+links, and the resolver checks each selected specialist against the enabled catalog.
 
 Every deployment has a persisted desired selection. Use `s` in the deployment
 menu to toggle packs and individual specialists with Space, press `a` to select
@@ -115,3 +117,25 @@ optional, so a POC can start by reviewing alarms in CloudWatch and later
 attach the organization's notification and runbook process.
 
 ![BADGERS local pack library](../../.github/assets/local-configuration-pack-library.png)
+
+Model discovery caches a probe under
+`.deploy-state/model-availability/<account>-<region>.json` in the BADGERS project.
+The filename uses the 12-digit AWS account ID, or `unknown` when discovery lacks
+an account ID. A refresh replaces the previous entry after the new JSON has
+been written.
+
+## Validate a Headless profile change
+
+From `badgers/deployment/`, stage the selected profile locally and pass the
+resulting hash to CDK. The Headless workflow runner requires this value.
+Use a configured CDK account and Region, or cached availability-zone context
+for that environment.
+
+```bash
+validation_dir=$(mktemp -d)
+release_id=$(uv run python release_artifact.py headless --destination "$validation_dir/config") &&
+  DEPLOYMENT_ID=dev STACK_SUFFIX=a1b BADGERS_PROFILE=headless \
+  BADGERS_CONFIG_RELEASE_ID="$release_id" uv run cdk synth --output "$validation_dir/cdk.out"
+```
+
+The staged configuration and synthesized templates are both in `$validation_dir`.

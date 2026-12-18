@@ -237,6 +237,22 @@ def test_latest_availability_prefers_the_newest(tmp_path: Path) -> None:
     assert md.latest_availability(tmp_path, "us-west-2")["account"] == "b-us-west-2.json"
 
 
+@pytest.mark.parametrize("account,region", [("demo", "us-west-2"), ("111122223333", "west/2")])
+def test_invalid_availability_identity_never_creates_a_cache(tmp_path: Path, account: str, region: str) -> None:
+    with pytest.raises(md.DiscoveryError):
+        md.save_availability(tmp_path, {"account": account, "region": region})
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_failed_availability_write_preserves_previous_result(tmp_path: Path) -> None:
+    saved = {"account": "", "region": "us-gov-west-1", "models": {}}
+    path = md.save_availability(tmp_path, saved)
+    with pytest.raises(TypeError):
+        md.save_availability(tmp_path, {**saved, "models": object()})
+    assert md.load_availability(tmp_path, "", "us-gov-west-1") == saved
+    assert list(path.parent.iterdir()) == [path]
+
+
 # ── guide ───────────────────────────────────────────────────────────────────
 
 

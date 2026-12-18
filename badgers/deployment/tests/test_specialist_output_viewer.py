@@ -15,6 +15,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
+from lxml import html as html_parser
 
 DEPLOYMENT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(DEPLOYMENT / "badgers-foundation"))
@@ -191,8 +192,8 @@ def _offline_script(report) -> tuple[str, str]:
             },
         }
     )
-    scripts = re.findall(r"<script>(.*?)</script>", html, re.DOTALL)
-    return html, scripts[-1]
+    script, = html_parser.fromstring(html).xpath("//script[not(@type) and not(@src)]")
+    return html, script.text
 
 
 def test_the_offline_report_has_a_modal_and_a_view_button_wiring(report) -> None:

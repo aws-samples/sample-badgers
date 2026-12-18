@@ -58,6 +58,9 @@ dependent steps (4, 5, 6) must be re-run so they advance together.
 - Run timeline (idle gaps, every message's trace): 4 for the report Lambda's clock, then 7 and 8; the Reports page
   recomputes the clock for older reports.
 - UI-only edit: 7, then 8.
+- Changes confined to the local pack planner, model-discovery cache, or Docker credential
+  helper take effect on the next use of that checkout. Docker reads ECR credentials
+  through a pipe. The helper rejects terminal and regular-file output before requesting a password.
 - New specialist: 3, 4, 5 (and 2 if infra/IAM changed).
 - Retire a selected specialist: run normal step 4. It first deploys Gateway and Observability
   exclusively from the saved selection, releasing the Lambda exports, then deletes the Lambda.

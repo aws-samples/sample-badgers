@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'crypto';
-import { readFileSync, existsSync, mkdirSync, realpathSync } from 'fs';
+import { constants, readFileSync, existsSync, lstatSync, mkdirSync, realpathSync } from 'fs';
 import { readFile, readdir, appendFile, writeFile } from 'fs/promises';
-import { resolve } from 'path';
+import { basename, resolve } from 'path';
 import WebSocket from 'ws';
 import { SignatureV4 } from '@smithy/signature-v4';
 import { HttpRequest } from '@smithy/protocol-http';
@@ -203,20 +203,33 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
             throw Object.assign(new Error('Forbidden'), { status: 403 });
         }
 
-        if (create) mkdirSync(ownerDir, { recursive: true });
+        if (create) mkdirSync(ownerDir, { recursive: true, mode: 0o700 });
         if (!existsSync(ownerDir)) return null;
 
         // Resolve after creation too, so a symlink in the logs root cannot make
         // a request read or append outside its caller-scoped directory.
         const ownerDirReal = realpathSync(ownerDir);
-        if (!isInside(logsDirReal, ownerDirReal)) {
+        if (ownerDirReal !== ownerDir) {
             throw Object.assign(new Error('Forbidden'), { status: 403 });
         }
         return ownerDirReal;
     }
 
+    function transcriptPath(ownerDir, sessionId) {
+        const path = resolve(ownerDir, basename(sessionId) + '.log');
+        const entry = lstatSync(path, { throwIfNoEntry: false });
+        if (!isInside(ownerDir, path) || (entry && !entry.isFile())) {
+            throw Object.assign(new Error('Forbidden'), { status: 403 });
+        }
+        return path;
+    }
+
+    function validChatSessionId(value) {
+        return typeof value === 'string' && value.length > 0 && !/[^A-Za-z0-9_-]/.test(value);
+    }
+
     function validSessionId(value) {
-        return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+        return validChatSessionId(value) && value.length <= 128;
     }
 
     async function callerOwnedEvaluationJobs(user) {
@@ -573,7 +586,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
 
     app.post('/api/chat/warmup', async (req, res) => {
         const { session_id } = req.body || {};
-        if (!session_id || !/^[a-zA-Z0-9_-]+$/.test(session_id)) return res.status(400).json({ error: 'Invalid session_id' });
+        if (!validChatSessionId(session_id)) return res.status(400).json({ error: 'Invalid session_id' });
         if (!RUNTIME_ARN) return res.status(503).json({ error: 'AGENTCORE_RUNTIME_WEBSOCKET_ARN not configured' });
 
         const started = Date.now();
@@ -625,7 +638,7 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         const { message, session_id, audit_mode, dynamic_tokens, doc_id: requestDocId } = req.body;
         const turnId = parseTurnId(req.body.turn_id);
         if (!turnId) return res.status(400).json({ error: 'Invalid turn_id' });
-        if (!session_id || !/^[a-zA-Z0-9_-]+$/.test(session_id)) return res.status(400).json({ error: 'Invalid session_id' });
+        if (!validChatSessionId(session_id)) return res.status(400).json({ error: 'Invalid session_id' });
         // Optional per-turn tool selection: Gateway target names the user left checked.
         // null/absent means "every deployed tool". The runtime ignores names that are
         // not deployed, so only the shape is checked here.
@@ -649,19 +662,17 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         const doc_id = requestDocId || inferredDocId;
         if (!RUNTIME_ARN) return res.status(503).json({ error: 'AGENTCORE_RUNTIME_WEBSOCKET_ARN not configured' });
 
-        const safeSessionId = session_id.replace(/[^a-zA-Z0-9_-]/g, '');
         // The session ID is a correlation identifier, never an access token.
         // Store it below an opaque caller-specific directory so another
         // authenticated user cannot enumerate or open this transcript.
-        let ownerLogDir;
+        let logFile;
         try {
-            ownerLogDir = chatLogDir(req.user, { create: true });
+            const ownerLogDir = chatLogDir(req.user, { create: true });
+            if (!ownerLogDir) return res.status(403).json({ error: 'Forbidden' });
+            logFile = transcriptPath(ownerLogDir, session_id);
         } catch {
             return res.status(403).json({ error: 'Forbidden' });
         }
-        if (!ownerLogDir) return res.status(403).json({ error: 'Forbidden' });
-        const logFile = resolve(ownerLogDir, `${safeSessionId}.log`);
-        if (!isInside(ownerLogDir, logFile)) return res.status(403).json({ error: 'Forbidden' });
         const requestHash = chatRequestFingerprint({ message, sessionId: session_id, docId: doc_id, auditMode: audit_mode, dynamicTokens: dynamic_tokens, enabledTools });
         let turn;
         try {
@@ -683,7 +694,8 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
 
         const chatStarted = Date.now();
         console.log(`${new Date().toISOString()} User chat send session=${session_id}`);
-        const log = (line) => { appendFile(logFile, line + '\n').catch(() => { }); };
+        const logOptions = { flag: constants.O_APPEND | constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW, mode: 0o600 };
+        const log = (line) => { appendFile(logFile, line + '\n', logOptions).catch(() => { }); };
         log(`\n${'='.repeat(60)}`);
         log(`[${new Date().toISOString()}] USER: ${message}`);
         log(`audit_mode=${audit_mode} dynamic_tokens=${dynamic_tokens}`);
@@ -1370,11 +1382,11 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         try {
             const ownerLogDir = chatLogDir(req.user);
             if (!ownerLogDir) return res.json([]);
-            const files = (await readdir(ownerLogDir))
-                .filter(f => f.endsWith('.log'))
+            const files = (await readdir(ownerLogDir, { withFileTypes: true }))
+                .filter(entry => entry.isFile() && entry.name.endsWith('.log'))
+                .map(entry => entry.name.slice(0, -4))
                 .sort()
-                .reverse()
-                .map(f => f.replace('.log', ''));
+                .reverse();
             res.json(files);
         } catch (e) {
             res.status(e.status || 500).json({ error: e.message });
@@ -1383,13 +1395,12 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
 
     app.get('/api/chat-sessions/:sid', async (req, res) => {
         const sid = req.params.sid;
-        if (!/^[a-zA-Z0-9_-]+$/.test(sid)) return res.status(400).json({ error: 'Invalid session id' });
+        if (!validChatSessionId(sid)) return res.status(400).json({ error: 'Invalid session id' });
         try {
             const ownerLogDir = chatLogDir(req.user);
             if (!ownerLogDir) return res.status(404).json({ error: 'Session not found' });
-            const filePath = resolve(ownerLogDir, `${sid}.log`);
-            if (!isInside(ownerLogDir, filePath)) return res.status(403).json({ error: 'Forbidden' });
-            res.json({ content: await readFile(filePath, 'utf-8') });
+            const filePath = transcriptPath(ownerLogDir, sid);
+            res.json({ content: await readFile(filePath, { encoding: 'utf8', flag: constants.O_RDONLY | constants.O_NOFOLLOW }) });
         } catch (e) {
             if (e.code === 'ENOENT') return res.status(404).json({ error: 'Session not found' });
             res.status(e.status || 500).json({ error: e.message });
@@ -1519,16 +1530,12 @@ export function mountCoreRoutes(app, PROJECT_ROOT) {
         // A session ID therefore remains a correlation identifier, not an
         // authorization credential. Only permit traces for a transcript in the
         // caller-specific log namespace.
-        let ownerLogDir;
         try {
-            ownerLogDir = chatLogDir(req.user);
+            const ownerLogDir = chatLogDir(req.user);
+            if (!ownerLogDir || !existsSync(transcriptPath(ownerLogDir, sid))) return res.status(404).json({ error: 'Session not found' });
         } catch {
             return res.status(403).json({ error: 'Forbidden' });
         }
-        if (!ownerLogDir) return res.status(404).json({ error: 'Session not found' });
-        const sessionLog = resolve(ownerLogDir, `${sid}.log`);
-        if (!isInside(ownerLogDir, sessionLog)) return res.status(403).json({ error: 'Forbidden' });
-        if (!existsSync(sessionLog)) return res.status(404).json({ error: 'Session not found' });
         const hoursBack = Math.min(Math.max(parseInt(req.body.hours_back) || 24, 1), 720);
         const endTime = Date.now();
         const startTime = endTime - hoursBack * 60 * 60 * 1000;

@@ -16,6 +16,7 @@ pytest.importorskip("pptx")
 PIL_Image = pytest.importorskip("PIL.Image")
 pytest.importorskip("defusedxml")
 
+from defusedxml.ElementTree import fromstring  # noqa: E402
 from pptx import Presentation  # noqa: E402
 from pptx.util import Inches  # noqa: E402
 
@@ -360,9 +361,13 @@ def test_the_plan_leaves_hidden_slides_and_notes_out_everywhere_and_counts_them(
                             "hidden_excluded": True, "notes_excluded": True}
     assert plan["hidden_slides"]["excluded"] is True and plan["hidden_slides"]["excluded_slide_numbers"] == [2]
     assert plan["hidden_slides"]["previews"] == {} and plan["hidden_slides"]["worth_a_look"] == []
-    spine = planner.find("/slide_001.xml").decode()
-    assert "<speaker_notes_excluded>true</speaker_notes_excluded>" in spine and "<speaker_notes>" not in spine
-    assert 'hidden_slide_numbers="2"' in spine and 'hidden_slides_excluded="true"' in spine and 'slides="3"' in spine
+    root = fromstring(planner.find("/slide_001.xml"))
+    namespace = planner.handler.PPTX_EVIDENCE_NS
+    evidence = root.find(f".//{{{namespace}}}slide_evidence")
+    assert evidence is not None
+    assert evidence.get("notes_excluded") == "true" and evidence.find(f"{{{namespace}}}speaker_notes") is None
+    assert evidence.get("hidden_slide_numbers") == "2" and evidence.get("hidden_slides_excluded") == "true"
+    assert evidence.get("slides") == "3"
     everything = b"".join(planner.stored.values()) + json.dumps(plan).encode()
     assert b"SECRET" not in everything  # not in a spine, the plan or the analysis
     with pytest.raises(ValueError, match="hidden"):

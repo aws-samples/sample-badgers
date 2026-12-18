@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- The deployment planner and CLI confine specialist pack operations to the pack
+  directory. Model discovery writes its account- and Region-specific cache
+  atomically so an interrupted refresh preserves the previous result.
+- The ECR credential helper returns passwords through Docker’s credential pipe.
+  A terminal or regular output file is rejected before an AWS password is requested.
+- The admin S3 Configs editor updates existing JSON files in the checkout.
+  Chat transcript reads, appends, and trace lookups reject symbolic links in
+  the caller’s log directory.
+- The documentation XSD explorer reads the repository schema when available and
+  uses a bundled snapshot for offline browsing. JSON examples retain syntax
+  highlighting for escaped content and numbers written in scientific notation.
+
 ## [6.0.0] - 2026-12-17
 
 - **Elements is now the only visual canonical spine.** `elements_specialist` provides verbatim text, reading order,

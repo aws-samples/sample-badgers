@@ -22,7 +22,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Callable
 from datetime import datetime, timezone
@@ -30,6 +32,11 @@ from pathlib import Path
 from typing import Any
 
 import importlib.util
+
+try:
+    from .local_paths import local_json_path
+except ImportError:  # Direct CLI invocation.
+    from local_paths import local_json_path
 
 
 def _load_registry_module() -> Any:
@@ -394,17 +401,26 @@ def discover(
 
 def availability_path(repo_root: Path, account: str, region: str) -> Path:
     # A subfolder, so the wizard's ``.deploy-state/*.json`` scan never sees it.
-    return repo_root / ".deploy-state" / "model-availability" / f"{account or 'unknown'}-{region}.json"
+    account = account or "unknown"
+    if account != "unknown" and (not isinstance(account, str) or not re.fullmatch(r"[0-9]{12}", account)):
+        raise DiscoveryError("Expected a 12-digit AWS account ID.")
+    if not isinstance(region, str) or not re.fullmatch(r"[a-z]{2}(?:-[a-z0-9]+)+-[0-9]+", region):
+        raise DiscoveryError("Expected an AWS Region such as us-west-2.")
+    folder = repo_root / ".deploy-state" / "model-availability"
+    return local_json_path(folder, f"{account}-{region}", DiscoveryError)
 
 
 def save_availability(repo_root: Path, result: dict[str, Any]) -> Path:
     path = availability_path(repo_root, result["account"], result["region"])
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent)
     try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass  # Windows ignores POSIX modes
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            json.dump(result, file, indent=2, sort_keys=True)
+            file.write("\n")
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
     return path
 
 
@@ -422,6 +438,8 @@ def latest_availability(repo_root: Path, region: str | None = None) -> dict[str,
     folder = repo_root / ".deploy-state" / "model-availability"
     best: dict[str, Any] | None = None
     for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        if path.is_symlink():
+            continue
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):

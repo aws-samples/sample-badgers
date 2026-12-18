@@ -80,9 +80,10 @@ Each deployment ID is bound to one profile in `badgers/.deploy-state/`; never co
   both paths coherent when changing a guide; use the shared CSS and JavaScript
   rather than embedding a new page-specific visual system. The lifecycle guide
   is the richer example: it includes PDF, DOCX, PPTX, and XLSX scenarios,
-  example modals, canonical-spine/XML examples, and an XSD explorer. The XSD
-  explorer needs a local web server because it fetches the schema; it will not
-  work from a `file://` URL.
+  example modals, canonical-spine/XML examples, and an XSD explorer. The explorer
+  reads `badgers/schemas/badgers-content-tree.xsd` when served from a checkout and
+  uses `visuals/xsd-snapshot.js` when the browser cannot fetch the schema. The
+  declaration index names the active source. Check both paths when editing the guide.
 - **Optional local OCR is not a gate.** `local_ocr_evidence` is a selected
   container pack, uses pinned Tesseract `tessdata_fast`, and returns
   `canonical: false` text/coordinate hints for one rendered page or region.

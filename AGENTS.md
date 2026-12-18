@@ -30,11 +30,9 @@ PYTHONPATH="$PWD/.." uv run pytest -q tests
 uv run cdk synth
 ```
 
-Use profile-aware synthesis when validating a deployment change:
-
-```bash
-DEPLOYMENT_ID=dev STACK_SUFFIX=a1b BADGERS_PROFILE=headless uv run cdk synth
-```
+For deployment changes, synthesize the affected profile. Headless requires the
+configuration release hash produced by `release_artifact.py`. Follow the
+[local Headless synth example](badgers/deployment/profiles/README.md#validate-a-headless-profile-change).
 
 Run UI checks from `badgers/ui/`:
 
