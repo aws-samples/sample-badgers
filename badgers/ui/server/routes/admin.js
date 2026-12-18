@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'child_process';
-import { readFile, writeFile, readdir, stat } from 'fs/promises';
-import { realpathSync } from 'fs';
+import { readFile, writeFile, readdir, realpath } from 'fs/promises';
+import { constants } from 'fs';
 import { resolve } from 'path';
 import { requireAdmin } from '../auth.js';
 import { isInside } from '../pathSafety.js';
@@ -85,14 +85,28 @@ export function mountAdminRoutes(app, PROJECT_ROOT) {
 
     async function findJsonFiles(dir, rel) {
         const results = [];
-        for (const entry of await readdir(dir)) {
-            if (entry.startsWith('.')) continue;
-            const full = resolve(dir, entry);
-            const relPath = rel ? `${rel}/${entry}` : entry;
-            if ((await stat(full)).isDirectory()) results.push(...await findJsonFiles(full, relPath));
-            else if (entry.endsWith('.json')) results.push(relPath);
+        for (const entry of await readdir(dir, { withFileTypes: true })) {
+            if (entry.name.startsWith('.')) continue;
+            const relPath = rel ? `${rel}/${entry.name}` : entry.name;
+            if (entry.isDirectory()) results.push(...await findJsonFiles(resolve(dir, entry.name), relPath));
+            else if (entry.isFile() && entry.name.endsWith('.json')) results.push(relPath);
         }
         return results;
+    }
+
+    async function findJsonFile(root, requested) {
+        if (!requested.endsWith('.json')) return null;
+        const parts = requested.split('/');
+        let path = root;
+        for (const [index, part] of parts.entries()) {
+            if (!part || part.startsWith('.')) return null;
+            const entries = await readdir(path, { withFileTypes: true });
+            const entry = entries.find(item => item.name === part);
+            const last = index === parts.length - 1;
+            if (!entry || (last ? !entry.isFile() : !entry.isDirectory())) return null;
+            path = resolve(path, entry.name);
+        }
+        return path;
     }
 
     // ── All admin routes use requireAdmin middleware ──
@@ -162,18 +176,27 @@ export function mountAdminRoutes(app, PROJECT_ROOT) {
 
     const S3_CONFIG_PREFIX = '/api/s3-configs/';
     app.use(S3_CONFIG_PREFIX, requireAdmin, async (req, res) => {
-        const relPath = decodeURIComponent(req.path.replace(/^\//, ''));
+        if (!['GET', 'PUT'].includes(req.method)) return res.status(405).json({ error: 'Method not allowed' });
+        let relPath;
+        try { relPath = decodeURIComponent(req.path.replace(/^\//, '')); }
+        catch { return res.status(400).json({ error: 'Invalid path' }); }
         if (!relPath || relPath.includes('..')) return res.status(400).json({ error: 'Invalid path' });
-        const fullPath = resolve(S3_FILES_DIR, relPath);
-        // Normalize the path and verify it's within the allowed directory
-        const normalizedPath = realpathSync(fullPath);
-        if (!isInside(S3_FILES_DIR, normalizedPath)) return res.status(403).json({ error: 'Forbidden' });
-        if (req.method === 'GET') {
-            try { res.json({ path: relPath, content: JSON.parse(await readFile(fullPath, 'utf-8')) }); }
-            catch { res.status(404).json({ error: `Not found: ${relPath}` }); }
-        } else if (req.method === 'PUT') {
-            try { await writeFile(fullPath, JSON.stringify(req.body.content, null, 4) + '\n'); res.json({ ok: true }); }
-            catch (e) { res.status(500).json({ error: e.message }); }
-        } else { res.status(405).json({ error: 'Method not allowed' }); }
+        try {
+            const root = await realpath(S3_FILES_DIR);
+            const path = await findJsonFile(root, relPath);
+            if (!path) return res.status(404).json({ error: 'Configuration file not found' });
+            if ((await realpath(path)) !== path || !isInside(root, path)) return res.status(403).json({ error: 'Forbidden' });
+            if (req.method === 'GET') {
+                const content = await readFile(path, { encoding: 'utf8', flag: constants.O_RDONLY | constants.O_NOFOLLOW });
+                return res.json({ path: relPath, content: JSON.parse(content) });
+            }
+            await writeFile(path, JSON.stringify(req.body.content, null, 4) + '\n', {
+                flag: constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW,
+            });
+            return res.json({ ok: true });
+        } catch (error) {
+            if (error.code === 'ENOENT') return res.status(404).json({ error: 'Configuration file not found' });
+            return res.status(500).json({ error: 'Could not access the configuration file' });
+        }
     });
 }

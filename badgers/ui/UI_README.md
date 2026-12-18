@@ -45,6 +45,11 @@ The admin **Stacks** tab is a read-only inventory of the deployment hosting
 the application. Run deployment, resume, and teardown actions through the
 local CLI so the selected deployment ID and reviewed desired state are used.
 
+In a developer checkout, the admin **S3 Configs** editor lists and updates
+existing JSON files under `badgers/deployment/s3_files/`. It skips hidden
+entries and symbolic links. Add new files in the checkout and publish the
+configuration through deployment step 3.
+
 ## Product Tour
 
 The Full product uses one application for document testing, result review, and
@@ -206,10 +211,10 @@ Job status is computed at read time rather than stored — see the endpoint comm
 `server/routes/core.js` for why.
 
 The server authorizes these routes against `owner_sub` on the job-level
-`orchestrator` record; a `job_id` or `doc_id` is only a correlation identifier,
-not proof that its data belongs to the caller. Chat transcripts follow the same
-rule: they are stored under an opaque directory derived from the authenticated
-user and can only be listed or read by that user.
+`orchestrator` record. Chat stores each transcript as `<session_id>.log` in a
+directory derived from the authenticated user. The server reads and appends
+only regular transcript files in that directory. Looking up a session’s agent
+trace also requires a transcript owned by the caller.
 
 ## Report Endpoints
 
