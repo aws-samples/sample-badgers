@@ -110,12 +110,12 @@
   if (!example) return;
 
   const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const highlight = value => escapeHtml(JSON.stringify(value, null, 2)).replace(
-    /(&quot;(?:\\.|[^&])*?&quot;)(\s*:)?|\b(true|false|null)\b|\b(-?\d+(?:\.\d+)?)\b/g,
-    (match, string, keySuffix, boolean, number) => {
-      if (string) return `<span class="${keySuffix ? "key" : "string"}">${string}${keySuffix || ""}</span>`;
-      if (boolean) return `<span class="bool">${boolean}</span>`;
-      return `<span class="number">${number}</span>`;
+  // Tokenize JSON before escaping it so an escaped quote stays inside its string.
+  const highlight = value => JSON.stringify(value, null, 2).replace(
+    /("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g,
+    (token, string, keySuffix, literal) => {
+      const kind = string ? (keySuffix ? "key" : "string") : literal ? "bool" : "number";
+      return `<span class="${kind}">${escapeHtml(token)}</span>`;
     }
   );
   const highlightXml = value => escapeHtml(value).replace(
