@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -58,6 +59,19 @@ def test_another_registry_is_reported_as_not_found_and_calls_nothing() -> None:
 def test_a_failed_aws_call_is_an_error_without_a_secret() -> None:
     code, out, err, _calls = _run("get", REGISTRY, password="", returncode=255)
     assert code == 1 and out == "" and "get-login-password failed" in err
+    assert "denied" not in err  # Subprocess diagnostics can include private data.
+
+
+def test_get_refuses_a_regular_output_file(tmp_path: Path) -> None:
+    output = tmp_path / "output.txt"
+    with output.open("w") as file:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "docker_credential_ecr.py"), "get"],
+            input=REGISTRY, stdout=file, stderr=subprocess.PIPE, text=True,
+            env={**os.environ, "PATH": str(tmp_path)}, timeout=10,
+        )
+    assert result.returncode != 0 and "require a pipe" in result.stderr
+    assert output.read_bytes() == b""
 
 
 def test_store_and_erase_keep_nothing_and_print_nothing() -> None:

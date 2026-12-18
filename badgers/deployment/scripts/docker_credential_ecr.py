@@ -17,8 +17,10 @@ both. See ``docker_private_config.py`` for how Docker is pointed at it.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import stat
 # The only subprocess is the AWS CLI, run with a fixed argument list and never through a shell.
 import subprocess  # nosec B404
 import sys
@@ -49,8 +51,7 @@ def ecr_password(region: str, run: Callable[..., subprocess.CompletedProcess] = 
     )
     password = (result.stdout or "").strip()
     if result.returncode != 0 or not password:
-        detail = (result.stderr or "").strip().splitlines()[-1:] or ["no output"]
-        raise RuntimeError(f"aws ecr get-login-password failed: {detail[0][:200]}")
+        raise RuntimeError(f"aws ecr get-login-password failed (exit {result.returncode})")
     return password
 
 
@@ -74,7 +75,8 @@ def main(
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             stderr.write(f"{error}\n")
             return 1
-        stdout.write(json.dumps({"ServerURL": host, "Username": "AWS", "Secret": secret}))
+        # Docker reads this JSON response from its private credential-helper pipe.
+        json.dump({"ServerURL": host, "Username": "AWS", "Secret": secret}, stdout)
         return 0
     if command in ("store", "erase"):
         stdin.read(MAX_INPUT)  # Docker sends the login; nothing is kept.
@@ -90,4 +92,8 @@ def main(
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["get"]:
+        mode = os.fstat(sys.stdout.fileno()).st_mode
+        if not (stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode)):
+            sys.exit("Docker credential responses require a pipe.")
     raise SystemExit(main(sys.argv, sys.stdin, sys.stdout, sys.stderr))
