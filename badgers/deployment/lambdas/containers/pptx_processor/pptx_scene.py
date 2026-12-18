@@ -44,7 +44,8 @@ EMU_PER_SLIDE_FALLBACK = 1
 
 _LINE_GEOMETRY = re.compile(r"^(line|straightConnector1|bentConnector\d|curvedConnector\d)$")
 _FILE_NAME = re.compile(r"^[\w\- .()]+\.(png|jpe?g|gif|bmp|tiff?|svg|webp|emf|wmf)$", re.IGNORECASE)
-_XML_ILLEGAL = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+_XML_TEXT_TRANSLATION = dict.fromkeys((*range(0x09), 0x0C, *range(0x0E, 0x20), 0xFFFE, 0xFFFF))
+_XML_TEXT_TRANSLATION[0x0B] = "\n"  # PowerPoint soft line break
 _FURNITURE_PLACEHOLDERS = {"ftr", "sldNum", "dt"}
 _TITLE_PLACEHOLDERS = {"title", "ctrTitle"}
 _OPAQUE_FILLS = {"solid", "gradient", "pattern", "picture", "theme"}
@@ -52,7 +53,7 @@ _OPAQUE_FILLS = {"solid", "gradient", "pattern", "picture", "theme"}
 
 def clean(text: str) -> str:
     """Text that can be written into XML: a soft line break (vertical tab) becomes a newline, other controls go."""
-    return _XML_ILLEGAL.sub("", (text or "").replace("\x0b", "\n"))
+    return (text or "").translate(_XML_TEXT_TRANSLATION)
 
 
 def _xp(element: Any, expression: str) -> list[Any]:

@@ -26,6 +26,11 @@ sys.path.insert(0, str(PROCESSOR))
 import pptx_scene as scene_model  # noqa: E402
 
 
+def test_clean_preserves_xml_text_and_converts_only_soft_line_breaks() -> None:
+    assert scene_model.clean("A\tB\nC\rD\vE Ω فارسی 🎵") == "A\tB\nC\rD\nE Ω فارسی 🎵"
+    assert scene_model.clean("\x00\x08\x0c\x0e\x1f\ufffe\uffff") == ""
+
+
 def new_deck() -> Presentation:
     deck = Presentation()
     deck.slide_width, deck.slide_height = Inches(10), Inches(5.625)
@@ -409,10 +414,13 @@ def test_the_spine_carries_chart_data_diagram_edges_and_flags(handler):
             )
         )
     )
-    schema.assertValid(etree.fromstring(spine.encode("utf-8")))
+    root = etree.fromstring(spine.encode("utf-8"))
+    schema.assertValid(root)
     assert "Series Spend: 2025=412; 2026=600" in spine
     assert 'type="connector"' in spine and 'attached="true"' in spine
-    assert "<hidden>false</hidden>" in spine and "<topology>chain</topology>" in spine
+    evidence = root.find(f".//{{{handler.PPTX_EVIDENCE_NS}}}slide_evidence")
+    assert evidence is not None
+    assert evidence.get("hidden") == "false" and evidence.get("topology") == "chain"
     assert 'provenance="native_pptx_image"' in spine
 
 
