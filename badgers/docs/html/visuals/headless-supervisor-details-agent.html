@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Interactive visual guide to BADGERS Headless document supervision and the existing runtime details sub-agent.">
-  <title>Headless Supervisor → Details Agent · BADGERS</title>
+  <meta name="description" content="Trace how BADGERS Headless gathers visual evidence, decides which pages need a details agent, limits its tools, and preserves canonical document output.">
+  <title>Headless Document Supervision and Page Review | BADGERS</title>
+  <link rel="canonical" href="https://aws-samples.github.io/sample-badgers/visuals/headless-supervisor-details-agent.html">
   <style>
     :root {
       --ink: #172b3f;
@@ -38,6 +39,9 @@
     }
 
     main { max-width: 1100px; margin: 0 auto; padding: 30px 20px 64px; }
+    .guide-nav { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 12px 0; }
+    .guide-nav a, footer a { color: var(--blue); }
+    .guide-nav a { font-weight: 700; }
 
     header {
       padding: 34px;
@@ -73,7 +77,6 @@
 
     .intro { margin-top: 24px; }
     .intro p { margin-bottom: 0; }
-    .intro strong { color: var(--ink); }
 
     .controls {
       display: flex;
@@ -82,6 +85,7 @@
       align-items: center;
       margin: 24px 0 14px;
     }
+    .controls[hidden], .handoff[hidden] { display: none; }
 
     button, select {
       min-height: 40px;
@@ -170,12 +174,11 @@
       position: relative;
       margin: 0 0 19px;
       padding: 17px 18px;
-      opacity: .48;
       background: #fff;
       border: 1px solid var(--line);
       border-radius: 13px;
       transform: translateY(6px);
-      transition: opacity .35s ease, transform .35s ease, box-shadow .35s ease, border-color .35s ease;
+      transition: transform .35s ease, box-shadow .35s ease, border-color .35s ease;
     }
 
     .step::before {
@@ -197,7 +200,6 @@
     }
 
     .step.active {
-      opacity: 1;
       border-color: #83c7eb;
       box-shadow: 0 10px 22px rgba(8,116,189,.13);
       transform: translateY(0);
@@ -234,6 +236,7 @@
     }
 
     .chip {
+      overflow-wrap: anywhere;
       display: inline-block;
       padding: 4px 8px;
       color: #355167;
@@ -245,7 +248,6 @@
     }
     .chip.native-chip { color: var(--green); background: var(--green-soft); border-color: #b8e6ce; }
     .chip.details-chip { color: var(--violet); background: var(--violet-soft); border-color: #d5c9ff; }
-    .chip.skip { color: #7d5a14; background: var(--gold-soft); border-color: #efd487; }
 
     .handoff {
       display: grid;
@@ -272,13 +274,14 @@
     }
 
     .agent-tools {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      display: flex;
+      flex-wrap: wrap;
       gap: 7px;
       margin-top: 12px;
     }
 
     .tool {
+      overflow-wrap: anywhere;
       min-height: 35px;
       padding: 8px;
       color: #67519b;
@@ -290,7 +293,7 @@
       transition: transform .25s ease, background .25s ease;
     }
 
-    .step.active .tool.selected {
+    .step.active .tool {
       color: #fff;
       background: var(--violet);
       border-color: var(--violet);
@@ -310,22 +313,8 @@
 
     .reading .card { min-height: 100%; }
     .plain { color: var(--ink); font-size: 1.04rem; }
-    .plain strong { color: var(--blue); }
-    .technical ul { margin: 0; padding-left: 20px; color: var(--muted); }
-    .technical li + li { margin-top: 8px; }
-
-    .guardrail {
-      margin-top: 20px;
-      padding: 18px 20px;
-      color: #704600;
-      background: var(--gold-soft);
-      border: 1px solid #edcf80;
-      border-radius: 13px;
-    }
-    .guardrail p { margin: 0; color: #76551a; }
 
     .scenario-label { color: var(--blue); font-weight: 800; }
-    .scenario-note { margin-top: 14px; font-size: .9rem; }
 
     footer { margin-top: 32px; color: var(--muted); font-size: .86rem; }
 
@@ -345,7 +334,6 @@
       .step::before { left: -36px; width: 25px; height: 25px; border-width: 3px; }
       .handoff { grid-template-columns: 1fr; }
       .handoff-arrow { min-height: 22px; transform: rotate(90deg); }
-      .agent-tools { grid-template-columns: 1fr; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -355,95 +343,95 @@
 </head>
 <body>
   <main>
+    <nav class="guide-nav" aria-label="Breadcrumb"><a href="index.html?role=developer">← Developer visual guides</a></nav>
     <header>
-      <div class="eyebrow">BADGERS architecture visual · v6.0.0</div>
-      <h1>Headless supervisor → details agent</h1>
-      <p>For the implemented PDF/image Headless route, BADGERS converts and classifies pages, runs a quick visual sentinel glance, then delegates only selected hard page-level reasoning to the existing BADGERS runtime.</p>
+      <div class="eyebrow">BADGERS Headless · v6.0.0</div>
+      <h1>How Headless decides which pages need a details agent</h1>
+      <p>A visual sentinel collects evidence from the page image. The private document supervisor can accept the evidence, preserve a gap, or delegate a specific question to the private details runtime.</p>
     </header>
 
     <section class="card intro">
-      <h2>The corrected split</h2>
-      <p><strong>The document supervisor is the control plane.</strong> It receives bounded page evidence after conversion, classification, and a fast visual sentinel. The sentinel checks whether visible text, layout, and objects support the candidate evidence; it does not answer the document itself. OCR is optional supplementary evidence. <strong>The existing BADGERS runtime is the details agent.</strong> It receives only proven visual/semantic gaps, may use optional image enhancement plus up to five relevant analysis tools, and returns attributable supporting findings. The existing elements/correlation path still produces the canonical BADGERS spine.</p>
+      <h2>Which documents follow this path?</h2>
+      <p>The <code>document-understanding</code> workflow prepares images for PDFs, PNGs, and JPEGs. The agentic Word and PowerPoint workflows start with native extraction and send only pages or slides selected for visual review. Native-only templates and the Excel workbook workflow complete through their format-specific processors.</p>
     </section>
 
-    <div class="controls" aria-label="Animation controls">
+    <div class="controls" hidden>
       <button class="primary" id="play" type="button">▶ Play flow</button>
       <button id="next" type="button">Next step</button>
       <button id="reset" type="button">Reset</button>
       <label>
-        <span class="scenario-label">Example:</span>
-        <select id="scenario" aria-label="Choose an example document">
-          <option value="map">WWII battle map inside a DOCX</option>
-          <option value="mixed">Mixed page: chart, formula, code, photo</option>
-          <option value="scan">Simple multilingual scanned page</option>
+        <span class="scenario-label">Illustrative example</span>
+        <select id="scenario">
+          <option value="map">Map and legend in a Word report</option>
+          <option value="mixed">Chart and table on a PDF page</option>
+          <option value="scan">Scanned multilingual page with optional OCR</option>
         </select>
       </label>
       <span class="status" id="status" aria-live="polite">Step 0 of 5 — ready</span>
     </div>
 
-    <div class="legend" aria-label="Color key">
-      <span class="supervisor">Document supervisor</span>
-      <span class="native">Native/deterministic work</span>
-      <span class="details">Existing runtime details agent</span>
-      <span class="durability">Step Functions durability shell</span>
+    <div class="legend">
+      <span class="native">Page evidence</span>
+      <span class="supervisor">Supervisor decision</span>
+      <span class="details">Details agent</span>
+      <span class="durability">Step Functions workflow</span>
     </div>
 
-    <section class="experience" aria-label="Animated vertical architecture flow">
+    <section class="experience" aria-label="Five stages of Headless document supervision">
       <aside class="durable-rail">
-        <b>Step Functions: durable shell</b>
-        <p>It preserves the operation. It does not decide whether a map needs Vision or which specialist explains it.</p>
+        <b>What Step Functions runs</b>
+        <p>The state machine coordinates the private runner, which invokes the specialists and both internal runtimes.</p>
         <div class="rail-items">
-          <div class="rail-item">Create / resume operation</div>
-          <div class="rail-item">Wait for async calls</div>
-          <div class="rail-item">Timeout / cancellation</div>
-          <div class="rail-item">Idempotency / final manifest</div>
+          <div class="rail-item">Validate the source</div>
+          <div class="rail-item">Coordinate page work</div>
+          <div class="rail-item">Check cancellation and handle failures</div>
+          <div class="rail-item">Finalize the operation</div>
         </div>
       </aside>
 
       <div class="timeline">
         <article class="step" data-step="1" data-key="intake">
-          <div class="step-label">Durable intake</div>
-          <h2>Source arrives</h2>
-          <p class="step-copy"></p>
+          <div class="step-label">Intake</div>
+          <h2>Accept the document</h2>
+          <p class="step-copy">An authenticated client submits an S3 source URI. The accepted response identifies the operation that the client can poll.</p>
           <div class="route" id="intake-chips"></div>
         </article>
 
-        <article class="step" data-step="2" data-key="supervisor">
+        <article class="step" data-step="2" data-key="evidence">
+          <div class="step-label">Page evidence</div>
+          <h2>Prepare the page and run the visual sentinel</h2>
+          <p class="step-copy">The PDF/image workflow converts and classifies pages. Agentic Word and PowerPoint workflows supply rendered visual candidates with their original page or slide numbers. The sentinel records a visual assessment for each candidate.</p>
+          <div class="route" id="evidence-chips"></div>
+        </article>
+
+        <article class="step" data-step="3" data-key="supervisor">
           <div class="step-label">Document supervisor</div>
-          <h2>Review bounded evidence, not an open prompt</h2>
-          <p class="step-copy"></p>
+          <h2>Decide what each page needs</h2>
+          <p class="step-copy">The supervisor receives page identifiers, available capabilities, and references to the evidence collected so far. Its decision for each page is to accept bounded evidence, preserve a gap, or delegate details.</p>
           <div class="route" id="supervisor-chips"></div>
         </article>
 
-        <article class="step" data-step="3" data-key="native">
-          <div class="step-label">Evidence check</div>
-          <h2>Compare page evidence with a fast visual glance</h2>
-          <p class="step-copy"></p>
-          <div class="route" id="native-chips"></div>
-        </article>
-
         <article class="step details-step" data-step="4" data-key="details">
-          <div class="step-label">Constrained details sub-agent</div>
-          <h2>Delegate only the advanced page work</h2>
-          <p class="step-copy"></p>
-          <div class="handoff">
+          <div class="step-label">Optional details review</div>
+          <h2>Investigate a delegated claim</h2>
+          <p class="step-copy">For a delegated page, the runner sends the image, claim objectives, and approved tool scope to the details runtime. It stores the response as supporting evidence under the operation and page number.</p>
+          <div class="handoff" hidden>
             <div class="handoff-box">
-              <b>Supervisor sends</b>
+              <b>Question for this page</b>
               <small id="handoff-input"></small>
             </div>
             <div class="handoff-arrow" aria-hidden="true">→</div>
             <div class="handoff-box">
-              <b>Details agent receives</b>
-              <small>page/region + sentinel rubric + evidence goal + deadline + optional image enhancement + maximum five analysis tools</small>
+              <b>Permitted tools in this example</b>
+              <div class="agent-tools" id="agent-tools"></div>
             </div>
           </div>
-          <div class="agent-tools" id="agent-tools" aria-label="Tools available to the details agent"></div>
         </article>
 
         <article class="step final-step" data-step="5" data-key="result">
-          <div class="step-label">Canonical result</div>
-          <h2>Merge into the BADGERS canonical spine</h2>
-          <p class="step-copy"></p>
+          <div class="step-label">Canonical output</div>
+          <h2>Complete the document record</h2>
+          <p class="step-copy">For PDFs and images, elements analysis and correlation produce the canonical page XML. Word and PowerPoint retain their native processor output. The runner then finalizes the operation.</p>
           <div class="route" id="result-chips"></div>
         </article>
       </div>
@@ -451,30 +439,21 @@
 
     <section class="reading">
       <article class="card plain">
-        <h2>In plain language</h2>
-        <p>The supervisor is like a triage lead. It does not ask a map-analysis specialist to inspect every document. For the implemented PDF/image workflow, it reviews classifier and sentinel evidence before deciding whether a page needs detailed visual reasoning. Only when that comparison exposes a visual semantic gap does it call the existing BADGERS runtime—the specialist that can reason through images and choose useful follow-up tools.</p>
+        <h2>What happens when a page needs no further review?</h2>
+        <p>The runner creates a details request only for a page marked <code>delegate_details</code>. An accepted page or a recorded gap skips that call. A Word document or slide deck with no visual candidates can proceed straight from native processing to completion.</p>
       </article>
       <article class="card technical">
-        <h2>What the boundary prevents</h2>
-        <ul>
-          <li>Native/OCR output is candidate evidence, not automatic semantic authority.</li>
-          <li>Each claim records whether visual validation was not required, confirmed, contradicted, not performed, or required but unavailable.</li>
-          <li>Accepted Vision/elements findings adjudicate the BADGERS canonical spine only when detailed visual validation is required.</li>
-          <li>Image enhancement is optional, not mandatory.</li>
-          <li>The details agent cannot access UI, deployment, or unrestricted tools.</li>
-          <li>Step Functions records execution mechanics without hard-coding semantic routing.</li>
-          <li>A timeout or missing tool becomes an explicit evidence gap, not a hidden failure.</li>
-        </ul>
+        <h2>Which tools can the details agent use?</h2>
+        <p>The supervisor makes its decision without calling tools. The runner checks its proposed scope against the selected workflow and gives the details agent up to five analysis capabilities, including <code>elements_specialist</code>. It can also grant image enhancement. Optional local OCR runs before supervision in the OCR-enabled workflow.</p>
       </article>
-    </section>
-
-    <section class="guardrail">
-      <h2>Image enhancement plus up to five analysis tools is a ceiling, not a recipe</h2>
-      <p>The supervisor grants only the tools that make sense for the selected page. The details agent may use fewer, choose image enhancement first, or return that the supplied tools cannot answer the question. A chart/formula/photo/code page should not be forced through unrelated map, OCR, or diagram steps.</p>
     </section>
 
     <footer>
-      The Headless PDF/image workflow is implemented as sentinel → supervisor → selective details delegation → existing canonical correlation spine. Native-first DOCX and PPTX are also implemented: canonical native XML → selected visual-candidate sentinel → supervisor → selective details delegation → native completion. PPTX renders full slides only when native routing identifies a hybrid or invalid-spine slide. Local OCR is an opt-in, noncanonical evidence sidecar for the OCR-enabled Headless workflow. XLSX uses its separately implemented native workbook route and does not enter this page-oriented supervisor workflow.
+      <p>Implementation in v6.0.0 · <a href="https://github.com/aws-samples/sample-badgers/blob/v6.0.0/badgers/deployment/stacks/workflow_runner_stack.py">Step Functions workflow</a> · <a href="https://github.com/aws-samples/sample-badgers/blob/v6.0.0/badgers/deployment/s3_files/contracts/badgers-details-delegation-request-v1.json">Details request contract</a></p>
+      <nav class="guide-nav" aria-label="Developer learning path">
+        <a href="headless-timeline.html?role=developer">← Headless request timeline</a>
+        <a href="artifact-lineage.html?role=developer">Artifact lineage explorer →</a>
+      </nav>
     </footer>
   </main>
 
@@ -483,90 +462,71 @@
       const scenarios = {
         map: {
           intake: {
-            text: "A Headless queue event names a tenant-scoped DOCX that contains an embedded WWII battle map.",
-            chips: ["S3 URI + version", "tenant boundary", "document-understanding profile"]
+            text: "A client submits a Word report with an embedded map using the agentic native DOCX workflow.",
+            chips: ["DOCX", "agentic-native-docx-understanding"]
+          },
+          evidence: {
+            text: "The Word processor extracts the native page structure and supplies a rendered image for the map page selected for visual review. The sentinel assesses that page.",
+            chips: ["native Word page", "rendered candidate", "visual sentinel"]
           },
           supervisor: {
-            text: "The document supervisor loads the release-pinned policy, validates the source, and identifies a native Word stream plus an embedded map that needs a visual cross-check.",
-            chips: ["allowed: docx_processor", "allowed: visual sentinel", "budget: one page delegation"]
-          },
-          native: {
-            text: "DOCX native processing preserves text, tables, layout facts, and original embedded image bytes while the sentinel sees fronts, arrows, symbols, and dense labels that native facts cannot explain.",
-            chips: ["native + sentinel: parallel", "native visual mismatch", "map page → delegate"]
+            text: "The report names a map legend. In this example, connecting the visible legend labels to their symbols needs a closer look, so the supervisor delegates one claim for that page.",
+            chips: ["delegate_details", "map legend"]
           },
           details: {
-            text: "The existing BADGERS runtime receives only the map page plus its evidence goal. It may enhance the image, then choose the small set of relevant specialists.",
-            handoff: "original embedded map image + native context + request: explain units, fronts, arrows, and labels",
-            tools: [
-              ["image_enhancer", true],
-              ["war_map_specialist", true],
-              ["diagram_specialist", false],
-              ["elements_specialist", true],
-              ["correlation_specialist", true]
-            ]
+            text: "The runner passes the page image and the legend question to the private details runtime. The scope permits elements and layout analysis for this example.",
+            handoff: "Which visible label belongs to each symbol in the map legend?",
+            tools: ["elements_specialist", "layout_specialist"]
           },
           result: {
-            text: "The finalizer uses accepted map findings to adjudicate visual claims. Native DOCX facts remain attributable; every claim says whether validation was confirmed, contradicted, or not required.",
-            chips: ["canonical spine", "native + visual provenance", "validation state", "private evidence manifest"]
+            text: "The operation retains the details response for the map page. The Word processor’s native XML remains the canonical document record.",
+            chips: ["native DOCX output", "page-level supporting evidence"]
           }
         },
         mixed: {
           intake: {
-            text: "A queue item contains a PDF page with a chart, a formula, code-like text, and a photograph.",
-            chips: ["PDF source", "page inventory", "policy budget"]
+            text: "A client submits a PDF report in which a chart sits beside a small table. The PDF/image workflow accepts the document for processing.",
+            chips: ["PDF", "document-understanding"]
+          },
+          evidence: {
+            text: "The converter renders the pages, the classifier inventories their contents, and the visual sentinel records an assessment for each page image.",
+            chips: ["rendered pages", "classification", "visual sentinel"]
           },
           supervisor: {
-            text: "The supervisor starts native PDF extraction and a sentinel glance. It does not apply a universal five-tool checklist; the comparison identifies which claims need visual reasoning.",
-            chips: ["native + sentinel: parallel", "mixed visual signals", "bounded page budget"]
-          },
-          native: {
-            text: "Native PDF processing retains selectable text and coordinates, while a local text-integrity gate marks a garbled layer as unreliable without replacing it. The sentinel identifies chart, formula, code, and photo regions whose visual meaning is not covered by that text layer.",
-            chips: ["native text quality", "semantic gaps found", "regions → delegate"]
+            text: "In this example, the table headers leave the units of one column unclear. The supervisor delegates that question for the affected page.",
+            chips: ["delegate_details", "column units"]
           },
           details: {
-            text: "The existing runtime reasons over the selected regions and chooses only tools that close observable gaps. It can stop before using every permitted tool.",
-            handoff: "selected chart/formula/photo regions + native text + request: explain the page's technical claims",
-            tools: [
-              ["image_enhancer", false],
-              ["charts_specialist", true],
-              ["handwriting_math_specialist", true],
-              ["code_block_specialist", true],
-              ["elements_specialist", true],
-              ["general_visual_analysis", true]
-            ]
+            text: "The details runtime can inspect the table and surrounding page elements. The runner retains its page-specific answer as supporting evidence.",
+            handoff: "Which header and unit apply to the column beside the chart?",
+            tools: ["elements_specialist", "table_specialist"]
           },
           result: {
-            text: "The finalizer uses accepted visual findings only for claims that needed them, while the evidence package keeps native source evidence, tool results, validation states, and unresolved gaps.",
-            chips: ["canonical spine", "native + specialist provenance", "selected/skipped tools", "coverage report"]
+            text: "Every page proceeds through elements analysis and correlation, including those that skipped detailed review. The correlated page XML supplies the canonical result.",
+            chips: ["elements", "correlation", "completion manifest"]
           }
         },
         scan: {
           intake: {
-            text: "A Headless request receives a simple scanned multilingual page and a declared language hint.",
-            chips: ["image/PDF page", "language hint", "strict deadline"]
+            text: "A client submits a scanned page to a Headless deployment configured with the local OCR workflow.",
+            chips: ["scanned image", "document-understanding-with-local-ocr"]
+          },
+          evidence: {
+            text: "The runner collects the sentinel assessment and then runs the optional local OCR step selected for this workflow. The OCR artifact records supplementary text evidence.",
+            chips: ["visual sentinel", "optional OCR", "page number"]
           },
           supervisor: {
-            text: "The supervisor starts a fast sentinel glance alongside the simple complexity facts. The visible page is text-dominant and has no usable native text, so local OCR is a plausible supplementary recovery step.",
-            chips: ["sentinel: text-dominant", "OCR eligible", "details still permitted"]
-          },
-          native: {
-            text: "There is no trustworthy native text. The sentinel finds a clean reading layout, so the supervisor can run OCR without making it a gate or a canonical spine.",
-            chips: ["rendered page", "no canonical OCR spine", "optional OCR hint"]
+            text: "In this example the supervisor accepts the available evidence for the page. Another possible decision is to preserve an unresolved gap.",
+            chips: ["accept_bounded_evidence"]
           },
           details: {
-            text: "The existing runtime gets the page and an evidence goal. It may use Vision directly; optional local OCR is a hint, never a gate or mandatory first step.",
-            handoff: "page image + declared language + request: recover meaning with visual context",
-            tools: [
-              ["local_ocr_evidence", true],
-              ["image_enhancer", false],
-              ["elements_specialist", true],
-              ["general_visual_analysis", false],
-              ["correlation_specialist", true]
-            ]
+            text: "The runner skips the details call for this page. It has no delegated claim and receives no details-agent response.",
+            handoff: "",
+            tools: []
           },
           result: {
-            text: "OCR remains a low-cost supplementary clue (`canonical: false`). If the sentinel and evidence show no visual semantic claim is needed, source recovery may be `not_required`; otherwise the details agent confirms or reports the gap.",
-            chips: ["OCR: canonical false", "explicit validation state", "language/tool trace", "explicit uncertainty"]
+            text: "The page still receives elements analysis and correlation. The operation retains local OCR separately from the canonical page XML.",
+            chips: ["elements", "correlation", "supporting OCR"]
           }
         }
       };
@@ -580,26 +540,28 @@
       let current = 0;
       let timer = null;
 
-      function renderChips(id, values, className = "") {
-        document.querySelector(id).innerHTML = values
-          .map(value => `<span class="chip ${className}">${value}</span>`)
-          .join("");
+      function renderLabels(id, values, className) {
+        const labels = values.map(value => {
+          const label = document.createElement("span");
+          label.className = className;
+          label.textContent = value;
+          return label;
+        });
+        document.getElementById(id).replaceChildren(...labels);
       }
 
       function renderScenario() {
         const scenario = scenarios[picker.value];
-        document.querySelectorAll(".step-copy").forEach((node) => {
-          const key = node.closest(".step").dataset.key;
-          node.textContent = scenario[key].text;
-        });
-        renderChips("#intake-chips", scenario.intake.chips);
-        renderChips("#supervisor-chips", scenario.supervisor.chips);
-        renderChips("#native-chips", scenario.native.chips, "native-chip");
+        for (const step of steps) {
+          step.querySelector(".step-copy").textContent = scenario[step.dataset.key].text;
+        }
+        renderLabels("intake-chips", scenario.intake.chips, "chip");
+        renderLabels("evidence-chips", scenario.evidence.chips, "chip native-chip");
+        renderLabels("supervisor-chips", scenario.supervisor.chips, "chip");
+        document.querySelector(".handoff").hidden = !scenario.details.handoff;
         document.querySelector("#handoff-input").textContent = scenario.details.handoff;
-        document.querySelector("#agent-tools").innerHTML = scenario.details.tools
-          .map(([name, selected]) => `<div class="tool ${selected ? "selected" : ""}">${name}</div>`)
-          .join("");
-        renderChips("#result-chips", scenario.result.chips, "details-chip");
+        renderLabels("agent-tools", scenario.details.tools, "tool");
+        renderLabels("result-chips", scenario.result.chips, "chip details-chip");
       }
 
       function show(step) {
@@ -648,6 +610,7 @@
 
       renderScenario();
       show(0);
+      document.querySelector(".controls").hidden = false;
     })();
   </script>
 </body>
