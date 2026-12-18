@@ -2,9 +2,11 @@
 
 - Construct classes are `PascalCase`; keep stacks profile-aware (consult `profile_resolver.py` capabilities
   rather than branching on product names).
-- Validate with `uv run cdk synth`, plus a profile-aware synth
-  (`DEPLOYMENT_ID=dev STACK_SUFFIX=a1b BADGERS_PROFILE=headless uv run cdk synth`) for profile changes.
-  cdk-nag runs at synth; fix findings, and justify any suppression in a comment.
+- Synthesize the affected profile. For Headless, use the local release hash from the
+  synth example in `badgers/deployment/profiles/README.md`. CDK runs cdk-nag during synth.
+  Fix its findings and document the reason for any suppression.
+- Resolve profile and pack JSON through `local_paths.py`. In the CLI and planner,
+  use `specialist_selection.pack_path` for named pack operations.
 - A synth is not authorization to deploy. Do not run `deploy.sh`, `cdk deploy`, `destroy.sh`,
   `cleanup-stack.sh`, or push container images unless asked.
 - Never edit `badgers/.deploy-state/`. Each deployment ID belongs to one profile.

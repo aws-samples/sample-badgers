@@ -5,19 +5,19 @@ description: Which BADGERS tests, synth and build commands to run for a given ki
 
 # Test and validate
 
-Run Python checks from `badgers/deployment/`, UI checks from `badgers/ui/`. Environment first:
-`cd badgers && uv sync` (missing `boto3` means it was not run).
+Run `uv sync` from `badgers/` to install the Python environment.
 
 ## Full local gate
 
+From `badgers/deployment/`, run the Python suite and synthesize the affected profile.
+The Headless example in `badgers/deployment/profiles/README.md` stages a local
+configuration release and passes its hash to CDK as `BADGERS_CONFIG_RELEASE_ID`.
+
 ```bash
-cd badgers/deployment
 PYTHONPATH="$PWD/.." uv run pytest -q tests
-uv run cdk synth
-# profile-aware synth when deployment logic changed
-DEPLOYMENT_ID=dev STACK_SUFFIX=a1b BADGERS_PROFILE=headless uv run cdk synth
-cd ../ui && npm test && npm run build
 ```
+
+From `badgers/ui/`, run `npm test` and `npm run build`.
 
 `cdk synth` fails on a stale `layer.zip` if `badgers-foundation/` changed; rebuild
 with `badgers/deployment/lambdas/build_foundation_layer.sh` or, if only comments changed,
@@ -27,7 +27,9 @@ with `badgers/deployment/lambdas/build_foundation_layer.sh` or, if only comments
 
 | You changed | Run |
 | --- | --- |
-| Profiles, packs, `deployment_config.json` | `tests/test_profile_resolver.py`, `tests/test_specialist_selection.py` |
+| Profiles, packs, `deployment_config.json` | `tests/test_profile_resolver.py`, `tests/test_specialist_selection.py`, `tests/test_configuration_ui.py` |
+| Account/Region model-discovery cache | `tests/test_model_discovery.py` |
+| Docker credential helper and private config | `tests/test_docker_credential_ecr.py`, `tests/test_docker_private_config.py` |
 | Prompts, manifests, examples | see `badgers-edit-prompts` |
 | Routing policy, workflows, capabilities | `tests/test_routing_configuration.py`, `tests/test_workflow_planner.py`, `tests/test_workflow_runner.py`, `tests/test_operation_contract.py` |
 | Headless sentinel/supervisor/details contracts or runtimes | `tests/test_document_understanding_contracts.py`, `tests/test_visual_sentinel_contract.py`, `tests/test_page_evidence_plan_contract.py`, `tests/test_headless_runner_adapter.py`, `tests/test_workflow_runner.py` |
@@ -44,7 +46,8 @@ with `badgers/deployment/lambdas/build_foundation_layer.sh` or, if only comments
 | Model mapping, a specialist that gains a model | `tests/test_model_mapping_ui.py`, `tests/test_model_mapping.py` (a new specialist with `model_selections` shows up as unresolved when its model is blocked) |
 | Deploy scripts, wizard, state | `tests/test_deployment_script_regressions.py`, `tests/test_configuration_ui.py`, `tests/test_terminal_input.py` |
 | CDK stacks | full pytest plus `cdk synth` (cdk-nag runs at synth) |
-| UI | `npm test`, `npm run build` |
+| UI, including transcript ownership and the S3 Configs editor | `npm test` (route coverage in `server/routes/core.test.js`), `npm run build` |
+| Documentation XSD explorer | Open `badgers/docs/html/visuals/xsd-explorer.html` from disk, over HTTP serving the checkout, and over HTTP serving only `docs/html`. Check the active source, declaration selection, and full-schema links. |
 
 Single test: `PYTHONPATH="$PWD/.." uv run pytest -q tests/test_x.py -k name`.
 
