@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="BADGERS content-tree XSD explorer and source viewer.">
-<title>Content-tree XSD explorer · BADGERS</title>
+<meta name="description" content="Browse the BADGERS content-tree XSD and inspect its native evidence contracts for PDF, Word, PowerPoint, and Excel. Search declarations or open the full schema.">
+<title>Document Schema and Native Evidence XSD Explorer | BADGERS</title>
+<link rel="canonical" href="https://aws-samples.github.io/sample-badgers/visuals/xsd-explorer.html">
 <script>(function(){try{var q=new URLSearchParams(location.search).get('role');var r=(q==='business'||q==='developer')?q:localStorage.getItem('badgers-site-role');document.documentElement.dataset.role=(r==='developer')?'developer':'business'}catch(e){document.documentElement.dataset.role='business'}})()</script>
 <link rel="stylesheet" href="visuals.css">
 <script defer src="visuals.js"></script>
@@ -38,17 +39,17 @@
 
   <section class="xsd-toolbar" aria-label="Schema source controls">
     <div><b>Schema</b><code>badgers-content-tree.xsd</code></div>
-    <a class="spine-explorer-link" href="../../../schemas/badgers-content-tree.xsd" target="_blank" rel="noopener noreferrer">Open the full XSD <span aria-hidden="true">↗</span></a>
+    <a class="spine-explorer-link" href="https://github.com/aws-samples/sample-badgers/blob/v6.0.0/badgers/schemas/badgers-content-tree.xsd" data-schema-file="badgers-content-tree.xsd" target="_blank" rel="noopener noreferrer">Open the full XSD <span aria-hidden="true">↗</span></a>
   </section>
 
   <section class="xsd-panel" aria-labelledby="native-evidence-contracts">
     <h2 id="native-evidence-contracts">Native-evidence contract extensions</h2>
     <p>The spine imports these strict schemas for deterministic, source-native facts. They contain no wildcard elements or attributes; model-produced content remains limited to the spine’s named enrichment and specialist-output boundaries.</p>
     <div class="schema-extension-list">
-      <a href="../../../schemas/badgers-docx-native-evidence.xsd" target="_blank" rel="noopener noreferrer"><code>badgers-docx-native-evidence.xsd</code><span>Page coverage, block categories, relationships, charts, and embedded images.</span></a>
-      <a href="../../../schemas/badgers-pdf-native-evidence.xsd" target="_blank" rel="noopener noreferrer"><code>badgers-pdf-native-evidence.xsd</code><span>Deterministic document and page facts from the PDF object model.</span></a>
-      <a href="../../../schemas/badgers-pptx-native-evidence.xsd" target="_blank" rel="noopener noreferrer"><code>badgers-pptx-native-evidence.xsd</code><span>Slide visibility, background, topology, notes, and completeness facts.</span></a>
-      <a href="../../../schemas/badgers-xlsx-native-evidence.xsd" target="_blank" rel="noopener noreferrer"><code>badgers-xlsx-native-evidence.xsd</code><span>Workbook, layout, table, drawing, chart, formula, and optional Vision facts.</span></a>
+      <a href="https://github.com/aws-samples/sample-badgers/blob/v6.0.0/badgers/schemas/badgers-docx-native-evidence.xsd" data-schema-file="badgers-docx-native-evidence.xsd" target="_blank" rel="noopener noreferrer"><code>badgers-docx-native-evidence.xsd</code><span>Page coverage, block categories, relationships, charts, and embedded images.</span></a>
+      <a href="https://github.com/aws-samples/sample-badgers/blob/v6.0.0/badgers/schemas/badgers-pdf-native-evidence.xsd" data-schema-file="badgers-pdf-native-evidence.xsd" target="_blank" rel="noopener noreferrer"><code>badgers-pdf-native-evidence.xsd</code><span>Deterministic document and page facts from the PDF object model.</span></a>
+      <a href="https://github.com/aws-samples/sample-badgers/blob/v6.0.0/badgers/schemas/badgers-pptx-native-evidence.xsd" data-schema-file="badgers-pptx-native-evidence.xsd" target="_blank" rel="noopener noreferrer"><code>badgers-pptx-native-evidence.xsd</code><span>Slide visibility, background, topology, notes, and completeness facts.</span></a>
+      <a href="https://github.com/aws-samples/sample-badgers/blob/v6.0.0/badgers/schemas/badgers-xlsx-native-evidence.xsd" data-schema-file="badgers-xlsx-native-evidence.xsd" target="_blank" rel="noopener noreferrer"><code>badgers-xlsx-native-evidence.xsd</code><span>Workbook, layout, table, drawing, chart, formula, and optional Vision facts.</span></a>
     </div>
   </section>
 
@@ -76,9 +77,9 @@
     <h2>XSD source viewer</h2>
     <p>This pane shows the source used to build the tree. The declaration index identifies whether it loaded the complete XSD or the bundled snapshot. Use “Open the full XSD” to read the complete schema.</p>
     <pre class="xsd-source" id="xsd-source" aria-live="polite">Loading…</pre>
-    <details class="xsd-fallback">
+    <details class="xsd-fallback" hidden>
       <summary>View the raw XSD from this checkout</summary>
-      <iframe title="Raw BADGERS content-tree XSD" loading="lazy" src="../../../schemas/badgers-content-tree.xsd"></iframe>
+      <iframe title="Raw BADGERS content-tree XSD" loading="lazy"></iframe>
     </details>
   </section>
 
