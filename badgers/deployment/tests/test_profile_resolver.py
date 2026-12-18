@@ -70,6 +70,13 @@ def test_headless_profile_resolves_curated_packs_without_ui() -> None:
     assert resolved.capabilities["workflow_runner"] is True
 
 
+def test_profile_and_pack_lookups_require_a_single_definition_name() -> None:
+    with pytest.raises(ProfileResolutionError, match="name"):
+        resolve_profile("group/full")
+    with pytest.raises(ProfileResolutionError, match="name"):
+        resolve_profile("specialists", specialist_packs=("group/test",), selection_override=True)
+
+
 def test_profile_rejects_unknown_specialist(tmp_path: Path) -> None:
     profiles_dir = tmp_path / "profiles"
     packs_dir = profiles_dir / "specialist_packs"

@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .local_paths import local_json_path
     from .profile_resolver import (
         CONTAINER_SPECIALISTS,
         ProfileResolutionError,
@@ -26,6 +27,7 @@ try:
         resolve_profile,
     )
 except ImportError:
+    from local_paths import local_json_path
     from profile_resolver import (
         CONTAINER_SPECIALISTS,
         ProfileResolutionError,
@@ -95,7 +97,8 @@ def _catalog() -> dict[str, dict[str, Any]]:
 def _profile_defaults(profile_name: str) -> tuple[list[str], list[str]]:
     """Return the default pack and direct selections for a product profile."""
 
-    profile = _load_json(PROFILES_DIR / f"{profile_name}.json")
+    path = local_json_path(PROFILES_DIR, profile_name, SelectionError)
+    profile = _load_json(path)
     selection_kind = profile.get("specialist_selection")
     if selection_kind == "enabled":
         return [], list(resolve_profile(profile_name).specialists)
@@ -103,11 +106,11 @@ def _profile_defaults(profile_name: str) -> tuple[list[str], list[str]]:
         packs = profile.get("specialist_packs")
         if not isinstance(packs, list):
             raise SelectionError(
-                f"{PROFILES_DIR / f'{profile_name}.json'}: specialist_packs must be a list"
+                f"{path}: specialist_packs must be a list"
             )
         return list(packs), []
     raise SelectionError(
-        f"{PROFILES_DIR / f'{profile_name}.json'}: unknown specialist_selection"
+        f"{path}: unknown specialist_selection"
     )
 
 
@@ -276,6 +279,8 @@ def pack_definitions(profile_name: str | None = None) -> list[dict[str, Any]]:
     catalog = _catalog()
     definitions: list[dict[str, Any]] = []
     for path in sorted(PACKS_DIR.glob("*.json")):
+        if path.is_symlink():
+            continue
         pack = _load_json(path)
         name = pack.get("name")
         members = pack.get("specialists")
@@ -309,11 +314,17 @@ def pack_definitions(profile_name: str | None = None) -> list[dict[str, Any]]:
     return definitions
 
 
+def pack_path(name: str) -> Path:
+    """Resolve a pack name before any lookup, read, write or deletion."""
+    if not isinstance(name, str) or not _PACK_NAME.fullmatch(name):
+        raise SelectionError("Pack names use lowercase letters, digits, and hyphens only.")
+    return local_json_path(PACKS_DIR, name, SelectionError)
+
+
 def save_pack(name: str, description: str, specialists: list[str], *, version: int = 1) -> Path:
     """Create or replace a named pack after validating its members."""
 
-    if not _PACK_NAME.fullmatch(name):
-        raise SelectionError("Pack names use lowercase letters, digits, and hyphens only.")
+    path = pack_path(name)
     if not specialists:
         raise SelectionError("A pack must contain at least one specialist.")
     catalog = _catalog()
@@ -323,7 +334,6 @@ def save_pack(name: str, description: str, specialists: list[str], *, version: i
     disabled = sorted(name for name in specialists if not catalog[name].get("enabled", True))
     if disabled:
         raise SelectionError(f"Disabled specialists cannot be packed: {', '.join(disabled)}")
-    path = PACKS_DIR / f"{name}.json"
     _write_json(
         path,
         {
@@ -354,7 +364,7 @@ def pack_references(pack_name: str, state_dir: Path) -> list[str]:
 
 
 def delete_pack(name: str, state_dir: Path, *, confirmed: bool) -> list[str]:
-    path = PACKS_DIR / f"{name}.json"
+    path = pack_path(name)
     if not path.is_file():
         raise SelectionError(f"Pack does not exist: {name}")
     references = pack_references(name, state_dir)
@@ -510,7 +520,7 @@ def _interactive_pack_manager(state_dir: Path) -> None:
                 print(f"Saved {saved.name}.")
             elif action == "e":
                 name = _select_pack_name()
-                existing = _load_json(PACKS_DIR / f"{name}.json")
+                existing = _load_json(pack_path(name))
                 description = input(
                     f"Description [{existing.get('description', '')}]: "
                 ).strip() or str(existing.get("description", ""))
@@ -622,7 +632,7 @@ def main() -> int:
             print(json.dumps(pack_definitions(), indent=2, sort_keys=True))
             return 0
         if args.command in {"create-pack", "update-pack"}:
-            path = PACKS_DIR / f"{args.name}.json"
+            path = pack_path(args.name)
             version = 1
             if args.command == "update-pack" and path.is_file():
                 version = int(_load_json(path).get("version", 0)) + 1

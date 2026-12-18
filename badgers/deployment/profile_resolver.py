@@ -14,6 +14,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+try:
+    from .local_paths import local_json_path
+except ImportError:  # Direct CLI invocation.
+    from local_paths import local_json_path
+
 
 class ProfileResolutionError(ValueError):
     """Raised when a profile or specialist pack cannot be resolved safely."""
@@ -153,7 +158,7 @@ def _default_specialists(deployment_config: dict[str, Any]) -> set[str]:
 
 
 def _load_pack(pack_name: str, profiles_dir: Path, profile_name: str) -> list[str]:
-    pack_path = profiles_dir / "specialist_packs" / f"{pack_name}.json"
+    pack_path = local_json_path(profiles_dir / "specialist_packs", pack_name, ProfileResolutionError)
     pack = _load_json(pack_path)
     declared_name = _require_string(pack, "name", pack_path)
     if declared_name != pack_name:
@@ -206,7 +211,7 @@ def resolve_profile(
 ) -> ResolvedProfile:
     """Resolve a named profile without performing AWS or filesystem writes."""
 
-    profile_path = profiles_dir / f"{profile_name}.json"
+    profile_path = local_json_path(profiles_dir, profile_name, ProfileResolutionError)
     profile = _load_json(profile_path)
     declared_name = _require_string(profile, "name", profile_path)
     if declared_name != profile_name:

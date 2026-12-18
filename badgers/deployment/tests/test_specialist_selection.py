@@ -126,3 +126,30 @@ def test_pack_name_validation_uses_an_explicit_ascii_pattern(
     assert saved.name == "review-pack-2.json"
     with pytest.raises(SelectionError, match="lowercase letters"):
         save_pack("Review pack", "test pack", ["elements_specialist"])
+
+
+def test_planner_pack_lookup_and_delete_require_a_valid_name(tmp_path: Path, monkeypatch) -> None:
+    from deployment import configuration_ui
+
+    monkeypatch.setattr(specialist_selection, "PACKS_DIR", tmp_path)
+    with pytest.raises(SelectionError, match="lowercase letters"):
+        configuration_ui.save_pack(tmp_path, {"name": "group/review", "specialists": ["elements_specialist"]})
+    with pytest.raises(SelectionError, match="lowercase letters"):
+        specialist_selection.delete_pack("group/review", tmp_path, confirmed=True)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_pack_alias_is_excluded_from_listing_and_changes(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(specialist_selection, "PACKS_DIR", tmp_path)
+    original = save_pack("review-pack", "fixture", ["elements_specialist"])
+    alias = tmp_path / "alias.json"
+    try:
+        alias.symlink_to(original)
+    except OSError:
+        pytest.skip("symbolic links unavailable")
+    assert [item["name"] for item in specialist_selection.pack_definitions()] == ["review-pack"]
+    with pytest.raises(SelectionError, match="symbolic link"):
+        save_pack("alias", "new version", ["elements_specialist"])
+    with pytest.raises(SelectionError, match="symbolic link"):
+        specialist_selection.delete_pack("alias", tmp_path, confirmed=True)
+    assert json.loads(original.read_text())["description"] == "fixture"
